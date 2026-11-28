@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     BBB_URL: str = os.getenv("BBB_URL", "http://localhost:8080/bigbluebutton")
     BBB_SECRET: str = os.getenv("BBB_SECRET", "bbb_demo_secret_2026")
     LIVE_CLASS_ADAPTER: str = os.getenv("LIVE_CLASS_ADAPTER", "fake")
+    # OpenVidu Meet Community
+    OPENVIDU_MEET_API_URL: str = os.getenv(
+        "OPENVIDU_MEET_API_URL",
+        "http://localhost:9080/meet/api/v1"
+    )
+    OPENVIDU_MEET_API_KEY: str = os.getenv(
+        "OPENVIDU_MEET_API_KEY", ""
+    )
     # LiveKit (LIVE_CLASS_ADAPTER=livekit): open-source media server on its own node (infra/livekit).
     LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "http://localhost:7880")           # server API, as the API/workers reach it
     LIVEKIT_WS_URL: str = os.getenv("LIVEKIT_WS_URL", "ws://localhost:7880")        # as students' browsers reach it (wss:// in production)

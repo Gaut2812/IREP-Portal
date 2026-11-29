@@ -5485,6 +5485,70 @@
         }
       }
     },
+    "/api/v1/webhooks/openvidu": {
+      "post": {
+        "tags": [
+          "Live Classroom"
+        ],
+        "summary": "Openvidu Webhook",
+        "description": "OpenVidu Meet callbacks: x-signature = HMAC-SHA256('<x-timestamp>.<raw body>') keyed with the API key.",
+        "operationId": "openvidu_webhook_api_v1_webhooks_openvidu_post",
+        "parameters": [
+          {
+            "name": "x-timestamp",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Timestamp"
+            }
+          },
+          {
+            "name": "x-signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Signature"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/webhooks/bbb": {
       "post": {
         "tags": [

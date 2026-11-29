@@ -832,7 +832,10 @@
     "end_for_all": "End for everyone",
     "end_confirm_title": "End the class for everyone?",
     "end_confirm_body": "Everyone leaves the room and attendance is worked out. You can still open the class's record from Live classroom.",
-    "keep_going": "Keep teaching"
+    "keep_going": "Keep teaching",
+    "ov_opening": "Opening the class video…",
+    "ov_attendance_note": "Attendance is taken from the video room: stay for at least 75% of the session.",
+    "ended_attendance_pending": "Class ended. Attendance will be updated shortly."
   },
   "labs": {
     "title": "Virtual Labs",

@@ -18,6 +18,9 @@ test.describe("Mock interview calendar", () => {
     await page.goto("/student/interviews");
     const cal = page.getByTestId("slot-calendar");
     await expect(cal).toBeVisible();
+    // the calendar opens on the earliest slot's month; near a month end the target can be in the next one
+    const next = page.getByRole("button", { name: /next month/i });
+    for (let i = 0; i < 3 && !(await page.getByTestId(`day-${localDay(target.starts_at)}`).count()); i++) await next.click();
     const day = page.getByTestId(`day-${localDay(target.starts_at)}`);
     await expect(day).toHaveAttribute("data-has-slots", "true");
     await day.click();

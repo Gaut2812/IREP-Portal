@@ -24,7 +24,7 @@ from services.live_sessions import join_enabled
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.teams import confirm_unmatched, queue_attendance_pull
-from services import livekit
+from services import livekit, openvidu
 
 router = APIRouter(tags=["Live Classroom"])
 
@@ -103,8 +103,8 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
 
     # participants currently in the room: last event per user is "joined"
     q = select(JoinEvent.user_id, JoinEvent.event, JoinEvent.at).where(JoinEvent.session_id == s.id)
-    if m and m.provider in ("livekit","openvidu"):
-        q = q.where(JoinEvent.source == m.provider)      # who is really connected, from LiveKit's webhooks
+    if m and m.provider in ("livekit", "openvidu"):
+        q = q.where(JoinEvent.source == m.provider)      # who is really connected, from the provider's webhooks
     rows = db.execute(q.order_by(JoinEvent.at)).all()
     last = {}
     for uid, ev, at in rows:
@@ -385,39 +385,19 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
     elif not m.started_at and not join_enabled(s, now):
         raise HTTPException(status_code=409, detail="The room opens 10 minutes before the session starts")
     if m.provider == "openvidu":
-        from services.live_class import OpenViduAdapter
-
-        adapter = OpenViduAdapter()
-
-        url = adapter.join_url(
-            m.external_meeting_id,
-            current_user.sub,
-            current_user.name or "",
-            role,
-        )
-
-        if not url:
-            raise HTTPException(
-                status_code=502,
-                detail="OpenVidu meeting link unavailable",
-            )
-
-        record_join_event(
-            db, s, current_user.sub,
-            "joined", now, source="click"
-        )
-
+        # a personal member link (fixed name, own secret); attendance comes from OpenVidu's webhooks
+        me = db.execute(select(User).where(User.id == current_user.sub, User.college_id == current_user.college_id)).scalar_one_or_none()
+        if me is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        try:
+            url = openvidu.join_link(db, s, m, me, role)
+        except openvidu.OpenViduError:
+            db.rollback()
+            raise HTTPException(status_code=503, detail={"message": "The video room is not available right now. Try again in a minute.",
+                                                         "message_ta": "வீடியோ அறை இப்போது கிடைக்கவில்லை. ஒரு நிமிடத்தில் மீண்டும் முயலுங்கள்."})
+        record_join_event(db, s, current_user.sub, "joined", now, source="click")     # kept for support only
         db.commit()
-        _publish(s.id, "participants")
-
-        return {
-            "success": True,
-            "session_id": s.id,
-            "join_url": url,
-            "provider": "openvidu",
-            "meeting_state": _meeting_state(m),
-            }
-    
+        return {"success": True, "session_id": s.id, "join_url": url, "provider": "openvidu", "meeting_state": _meeting_state(m)}
     if m.provider == "teams":
         # attendance comes from the Teams report; the click is kept for support only
         record_join_event(db, s, current_user.sub, "joined", now, source="click")
@@ -462,37 +442,6 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
         raise HTTPException(status_code=409, detail="The session has not started")
     now = _now()
 
-    if m.provider == "openvidu":
-        from services.live_class import OpenViduAdapter
-        import httpx
-
-        if not m.ended_at:
-            try:
-                OpenViduAdapter().end_meeting(
-                    m.external_meeting_id
-                )
-            except httpx.HTTPError:
-                raise HTTPException(
-                    status_code=502,
-                    detail="Unable to end OpenVidu meeting",
-                )
-
-            m.ended_at = now
-
-        record_audit(
-            db, current_user,
-            "live.end", "session", s.id,
-            {"attendance": "pending_openvidu"}
-        )
-
-        db.commit()
-        _publish(s.id, "ended")
-
-        return {
-            "success": True,
-            "attendance": {"pending": True},
-        }
-
     if m.provider == "teams":
         # Teams publishes the attendance report a few minutes after the meeting:
         # the outbox pulls it and applies the 75% rule then.
@@ -507,6 +456,8 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
         m.ended_at = now
         if m.provider == "livekit":
             livekit.queue_end_room(db, s, m)      # disconnects everyone, after commit (rule 3)
+        elif m.provider == "openvidu":
+            openvidu.queue_end_meeting(db, s, m)  # same, through the outbox
         else:
             get_live_adapter(m.provider).end_meeting(m.external_meeting_id)
     summary = finalize_session(db, s, m, now)
@@ -671,6 +622,29 @@ async def livekit_webhook(request: Request, authorization: Optional[str] = Heade
         db.close()
     if result["session_id"] and result["applied"]:
         kind = "ended" if result["event"] == "room_finished" else "participants"
+        await hub.publish(f"live:{result['session_id']}", {"type": kind, "session_id": result["session_id"]})
+    return {"success": True, **result}
+
+
+@router.post("/webhooks/openvidu")
+async def openvidu_webhook(request: Request, x_timestamp: Optional[str] = Header(default=None, alias="x-timestamp"),
+                           x_signature: Optional[str] = Header(default=None, alias="x-signature")):
+    """OpenVidu Meet callbacks: x-signature = HMAC-SHA256('<x-timestamp>.<raw body>') keyed with the API key."""
+    body = await request.body()
+    if not openvidu.verify_webhook(body, x_timestamp, x_signature):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    try:
+        payload = json.loads(body or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON")
+    db = SessionLocal()
+    try:
+        result = openvidu.handle_webhook(db, payload)
+        db.commit()
+    finally:
+        db.close()
+    if result["session_id"] and result["applied"]:
+        kind = "ended" if result["event"] == "meetingEnded" else "participants"
         await hub.publish(f"live:{result['session_id']}", {"type": kind, "session_id": result["session_id"]})
     return {"success": True, **result}
 

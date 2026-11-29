@@ -106,23 +106,16 @@ class LiveKitAdapter(LiveClassAdapter):
     def join_url(self, meeting_id, user_id, full_name, role):
         return None
 class OpenViduAdapter(LiveClassAdapter):
+    """Self-hosted OpenVidu Meet (services/openvidu.py). The room is created at the first join, and each person
+    gets their own member link from the join route; there is no shared URL."""
     name = "openvidu"
 
     def create_meeting(self, session: SessionItem) -> str:
-        from services.openvidu import create_room
-
-        room = create_room(session.title)
-        return room["roomId"]
+        from services.openvidu import PENDING
+        return f"{PENDING}{session.id}"[:128]   # no network call here: viewing the page must not create rooms
 
     def join_url(self, meeting_id, user_id, full_name, role):
-        from services.openvidu import get_join_url
-
-        return get_join_url(meeting_id, role)
-
-    def end_meeting(self, meeting_id: str) -> None:
-        from services.openvidu import end_meeting
-
-        end_meeting(meeting_id)
+        return None
 
 
 def get_live_adapter(provider: Optional[str] = None) -> LiveClassAdapter:
@@ -206,7 +199,7 @@ def session_window(session: SessionItem, meeting: Optional[LiveMeeting]) -> Tupl
 def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime.datetime,
                   meeting: Optional[LiveMeeting] = None) -> dict:
     q = select(JoinEvent.event, JoinEvent.at).where(JoinEvent.session_id == session.id, JoinEvent.user_id == user_id)
-    if meeting is not None and meeting.provider in ("teams", "livekit","openvidu"):
+    if meeting is not None and meeting.provider in ("teams", "livekit", "openvidu"):
         q = q.where(JoinEvent.source == meeting.provider)   # a join click is not attendance; the provider's record is
     events = db.execute(q).all()
     start, end = session_window(session, meeting)

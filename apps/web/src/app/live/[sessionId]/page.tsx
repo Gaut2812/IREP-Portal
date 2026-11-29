@@ -185,7 +185,7 @@ export default function LiveClassroomPage() {
       });
 
       if (res.attendance.pending) {
-        setToast("Class ended. Attendance verification pending.");
+        setToast(t("live_class.ended_attendance_pending"));
       } else {
         setToast(
           fill(t("live_class.present_on_end"), {
@@ -369,22 +369,18 @@ export default function LiveClassroomPage() {
                 {!isTrainer && <p className="text-caption text-subtle max-w-sm" data-testid="teams-name-rule">{t("live_class.teams_name_rule")}</p>}
               </div>
             ) : joinUrl && joinProvider === "openvidu" ? (
-              <OpenViduStage roomUrl={joinUrl} />
+              <OpenViduStage roomUrl={joinUrl} waitingText={t("live_class.ov_opening")} title={st.title} />
             ) : lk ? (
               <LiveKitStage wsUrl={lk.ws_url} token={lk.token} isTrainer={isTrainer} canShare={!!st.share_granted}
                 shareGrants={st.share_grants ?? []} t={t} onModerate={moderate} onToast={setToast} onDisconnected={onLkGone} />
             ) : st.provider === "openvidu" ? (
-              <div className="flex-1 flex flex-col items-center justify-center gap-3">
-                <p className="text-sm text-gray-300">
-                  Connect to the OpenVidu classroom
-                </p>
-                <button
-                  onClick={join}
-                  disabled={busy || !st.can_join}
-                  className="px-4 py-2 bg-teal rounded-card text-white disabled:opacity-40"
-                >
-                  Connect to Meeting
+              <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" data-testid="ov-connect-panel">
+                <p className="text-sm text-line font-semibold">{t("live_class.lk_not_connected")}</p>
+                <button onClick={join} disabled={busy || !st.can_join} data-testid="ov-connect"
+                  className="px-4 py-2.5 bg-teal hover:bg-teal-hover text-white text-xs font-semibold rounded-card disabled:opacity-40">
+                  {t("live_class.lk_connect")}
                 </button>
+                <p className="text-caption text-subtle max-w-sm">{t("live_class.ov_attendance_note")}</p>
               </div>
             ) : st.provider === "livekit" ? (
               <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" data-testid="lk-reconnect">

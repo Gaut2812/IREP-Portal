@@ -53,3 +53,6 @@ infra/judge0/judge0.conf
 *.db.before-*
 apps/api/links.json
 apps/web/debug.log
+
+# OpenVidu local deployment (cloned for development; not part of this repo)
+openvidu-local-deployment/

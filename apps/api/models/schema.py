@@ -1286,7 +1286,7 @@ class LiveMeeting(TenantModel):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("sessions.id"), unique=True, index=True)
-    provider: Mapped[str] = mapped_column(String(16), default="fake")            # fake, bbb, teams, livekit
+    provider: Mapped[str] = mapped_column(String(16), default="fake")            # fake, bbb, teams, livekit, openvidu
     external_meeting_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     ended_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
@@ -1318,10 +1318,24 @@ class JoinEvent(TenantModel):
     user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
     event: Mapped[str] = mapped_column(String(16), nullable=False)               # joined, left
     at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, index=True)
-    source: Mapped[str] = mapped_column(String(16), default="portal")            # portal, webhook, click, teams, livekit
+    source: Mapped[str] = mapped_column(String(16), default="portal")            # portal, webhook, click, teams, livekit, openvidu
     external_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # provider webhook id (LiveKit retries)
 
     __table_args__ = (UniqueConstraint("external_id", name="uq_join_events_external_id"),)
+
+
+class LiveMeetingMember(TenantModel):
+    """OpenVidu Meet: one room member per person per class. The member's personal link (fixed name, own secret) is
+    fetched from OpenVidu at each join and never stored; webhooks name the member (participantIdentity == member id)."""
+    __tablename__ = "live_meeting_members"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    meeting_id: Mapped[str] = mapped_column(String(64), ForeignKey("live_meetings.id", name="fk_live_meeting_members_meeting_id_live_meetings"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", name="fk_live_meeting_members_user_id_users"), index=True)
+    provider_member_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)          # moderator (trainer) or speaker (student)
+
+    __table_args__ = (UniqueConstraint("meeting_id", "user_id", name="uq_live_meeting_members_meeting_user"),)
 
 
 class LivePoll(TenantModel):

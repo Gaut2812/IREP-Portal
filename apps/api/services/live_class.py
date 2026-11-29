@@ -105,17 +105,46 @@ class LiveKitAdapter(LiveClassAdapter):
 
     def join_url(self, meeting_id, user_id, full_name, role):
         return None
+class OpenViduAdapter(LiveClassAdapter):
+    name = "openvidu"
+
+    def create_meeting(self, session: SessionItem) -> str:
+        from services.openvidu import create_room
+
+        room = create_room(session.title)
+        return room["roomId"]
+
+    def join_url(self, meeting_id, user_id, full_name, role):
+        from services.openvidu import get_join_url
+
+        return get_join_url(meeting_id, role)
+
+    def end_meeting(self, meeting_id: str) -> None:
+        from services.openvidu import end_meeting
+
+        end_meeting(meeting_id)
 
 
-def get_live_adapter() -> LiveClassAdapter:
-    name = (getattr(settings, "LIVE_CLASS_ADAPTER", None) or "fake").lower()
+def get_live_adapter(provider: Optional[str] = None) -> LiveClassAdapter:
+    name = (
+        provider or getattr(settings, "LIVE_CLASS_ADAPTER", None) or "fake"
+    ).lower()
+
+    if name == "openvidu":
+        return OpenViduAdapter()
+
     if name == "teams":
         return TeamsAdapter()
+
     if name == "livekit":
         return LiveKitAdapter()
+
     if name == "bbb" and settings.BBB_SECRET:
         return BBBAdapter(settings.BBB_URL, settings.BBB_SECRET)
+
     return FakeLiveClassAdapter()
+
+
 
 
 def webhook_signature(body: bytes) -> str:
@@ -177,7 +206,7 @@ def session_window(session: SessionItem, meeting: Optional[LiveMeeting]) -> Tupl
 def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime.datetime,
                   meeting: Optional[LiveMeeting] = None) -> dict:
     q = select(JoinEvent.event, JoinEvent.at).where(JoinEvent.session_id == session.id, JoinEvent.user_id == user_id)
-    if meeting is not None and meeting.provider in ("teams", "livekit"):
+    if meeting is not None and meeting.provider in ("teams", "livekit","openvidu"):
         q = q.where(JoinEvent.source == meeting.provider)   # a join click is not attendance; the provider's record is
     events = db.execute(q).all()
     start, end = session_window(session, meeting)

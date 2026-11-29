@@ -103,8 +103,8 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
 
     # participants currently in the room: last event per user is "joined"
     q = select(JoinEvent.user_id, JoinEvent.event, JoinEvent.at).where(JoinEvent.session_id == s.id)
-    if m and m.provider == "livekit":
-        q = q.where(JoinEvent.source == "livekit")      # who is really connected, from LiveKit's webhooks
+    if m and m.provider in ("livekit","openvidu"):
+        q = q.where(JoinEvent.source == m.provider)      # who is really connected, from LiveKit's webhooks
     rows = db.execute(q.order_by(JoinEvent.at)).all()
     last = {}
     for uid, ev, at in rows:
@@ -384,6 +384,40 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
             record_audit(db, current_user, "live.start", "session", s.id)
     elif not m.started_at and not join_enabled(s, now):
         raise HTTPException(status_code=409, detail="The room opens 10 minutes before the session starts")
+    if m.provider == "openvidu":
+        from services.live_class import OpenViduAdapter
+
+        adapter = OpenViduAdapter()
+
+        url = adapter.join_url(
+            m.external_meeting_id,
+            current_user.sub,
+            current_user.name or "",
+            role,
+        )
+
+        if not url:
+            raise HTTPException(
+                status_code=502,
+                detail="OpenVidu meeting link unavailable",
+            )
+
+        record_join_event(
+            db, s, current_user.sub,
+            "joined", now, source="click"
+        )
+
+        db.commit()
+        _publish(s.id, "participants")
+
+        return {
+            "success": True,
+            "session_id": s.id,
+            "join_url": url,
+            "provider": "openvidu",
+            "meeting_state": _meeting_state(m),
+            }
+    
     if m.provider == "teams":
         # attendance comes from the Teams report; the click is kept for support only
         record_join_event(db, s, current_user.sub, "joined", now, source="click")
@@ -404,7 +438,7 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
     record_join_event(db, s, current_user.sub, "joined", now)
     db.commit()
     _publish(s.id, "participants")
-    adapter = get_live_adapter()
+    adapter = get_live_adapter(m.provider)
     url = adapter.join_url(m.external_meeting_id, current_user.sub, current_user.name or "", role)
     return {"success": True, "session_id": s.id, "join_url": url, "provider": adapter.name, "meeting_state": _meeting_state(m)}
 
@@ -413,7 +447,7 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
 def leave_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)), db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     m = _meeting(db, s)
-    source = "click" if m and m.provider in ("teams", "livekit") else "portal"
+    source = "click" if m and m.provider in ("teams", "livekit", "openvidu") else "portal"
     record_join_event(db, s, current_user.sub, "left", _now(), source=source)
     db.commit()
     _publish(s.id, "participants")
@@ -427,6 +461,38 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
     if not m.started_at:
         raise HTTPException(status_code=409, detail="The session has not started")
     now = _now()
+
+    if m.provider == "openvidu":
+        from services.live_class import OpenViduAdapter
+        import httpx
+
+        if not m.ended_at:
+            try:
+                OpenViduAdapter().end_meeting(
+                    m.external_meeting_id
+                )
+            except httpx.HTTPError:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Unable to end OpenVidu meeting",
+                )
+
+            m.ended_at = now
+
+        record_audit(
+            db, current_user,
+            "live.end", "session", s.id,
+            {"attendance": "pending_openvidu"}
+        )
+
+        db.commit()
+        _publish(s.id, "ended")
+
+        return {
+            "success": True,
+            "attendance": {"pending": True},
+        }
+
     if m.provider == "teams":
         # Teams publishes the attendance report a few minutes after the meeting:
         # the outbox pulls it and applies the 75% rule then.
@@ -442,7 +508,7 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
         if m.provider == "livekit":
             livekit.queue_end_room(db, s, m)      # disconnects everyone, after commit (rule 3)
         else:
-            get_live_adapter().end_meeting(m.external_meeting_id)
+            get_live_adapter(m.provider).end_meeting(m.external_meeting_id)
     summary = finalize_session(db, s, m, now)
     record_audit(db, current_user, "live.end", "session", s.id, summary)
     db.commit()

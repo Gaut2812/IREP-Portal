@@ -101,6 +101,15 @@ def test_first_admin_sets_up_a_new_college(college):
     assert client.get("/api/v1/college/structure", headers=college["h"]).json()["students_total"] == 0      # dry run wrote nothing
     done = _import(college, rows, False).json()
     assert done["imported"] is True
+    invites = done["invitations"]
+    assert [(invite["register_no"], invite["email"]) for invite in invites] == [
+        (f"R{tag}01", f"anu.{tag}@stu.example"), (f"R{tag}02", f"bala.{tag}@stu.example"),
+    ]
+    password = set_password(invites[0])
+    for identifier in (invites[0]["email"], invites[0]["register_no"]):
+        login = client.post("/api/v1/auth/login",
+                            json={"role": "student", "identifier": identifier, "password": password})
+        assert login.status_code == 200
     st = client.get("/api/v1/college/structure", headers=college["h"]).json()
     assert st["students_total"] == 2 and st["branches"][0]["batches"][0]["students"] == 2
     # staff see the onboarded college with its students (45 <- 03)
@@ -123,6 +132,7 @@ def test_reimport_updates_and_reports_row_errors(college):
     _import(college, f"R{tag}01,Anu K,anu.{tag}@stu.example,,CSE,CSE-A,5,,,,,\n", False)
     again = _import(college, f"R{tag}01,Anu Kumari,anu.{tag}@stu.example,9876501002,CSE,CSE-A,5,,,,,\n", False).json()
     assert again["summary"]["new"] == 0 and again["summary"]["updated"] == 1
+    assert again["invitations"] == []
     db = SessionLocal()
     try:
         s = db.execute(select(Student).where(Student.college_id == college["id"])).scalars().all()

@@ -13,7 +13,12 @@ interface BatchRow { id: string; short_name: string; name: string; semester: num
 interface BranchRow { id: string; name: string; code: string; track: string; hod_name: string | null; batches: BatchRow[] }
 interface Structure { students_total: number; unassigned_students: number; branches: BranchRow[] }
 interface RosterReq { id: string; kind: "move" | "remove"; student_name: string | null; from_batch: string | null; to_batch: string | null; reason: string; status: string; decision_note: string | null }
-interface ImportResult { dry_run: boolean; can_import?: boolean; imported?: boolean; summary: { rows: number; errors: number; new: number; updated: number; parents_linked: number }; errors: { row: number; register_no: string; error: string }[] }
+interface StudentInvitation {
+  register_no: string;
+  email: string;
+  invite_link?: string;
+}
+interface ImportResult { invitations?: StudentInvitation[]; dry_run: boolean; can_import?: boolean; imported?: boolean; summary: { rows: number; errors: number; new: number; updated: number; parents_linked: number }; errors: { row: number; register_no: string; error: string }[] }
 
 function currentYear(): string {
   const d = new Date();
@@ -245,6 +250,27 @@ export default function CollegeStructurePage() {
                   {t("structure.summary").replace("{new}", String(result.summary.new)).replace("{updated}", String(result.summary.updated))
                     .replace("{parents}", String(result.summary.parents_linked)).replace("{errors}", String(result.summary.errors))}
                 </p>
+                {!!result.invitations?.length && (
+                  <details className="mt-3 space-y-2">
+                    <summary className="cursor-pointer font-semibold">{t("structure.student_invitations")}</summary>
+                    <p>{t(result.invitations.some((invite) => invite.invite_link)
+                      ? "structure.student_invite_help"
+                      : "structure.student_invite_email")}</p>
+                    <ul className="space-y-2">
+                      {result.invitations.map((invite) => (
+                        <li key={invite.register_no}>
+                          <label className="block">
+                            {invite.register_no} · {invite.email}
+                            {invite.invite_link && (
+                              <input className={inputCls} readOnly value={invite.invite_link}
+                                onFocus={(event) => event.currentTarget.select()} />
+                            )}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {result.errors.length > 0 && (
                   <ul className="text-red-700 space-y-0.5" data-testid="import-errors">
                     {result.errors.map((er) => <li key={er.row}>{t("structure.row")} {er.row} ({er.register_no || "—"}): {er.error}</li>)}

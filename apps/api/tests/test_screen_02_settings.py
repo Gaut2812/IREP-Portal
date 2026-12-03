@@ -15,7 +15,7 @@ from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
 from main import app
 from models.schema import (Invitation, AuditLog, Batch, BatchTrainer, Branch, College, ConsentRecord, DataRequest, MouTerm, Notification, OutboxEvent,
-                           ParentStudent, Student, User)
+                           ParentStudent, Student, Trainer, User)
 from services import outbox
 
 from tests.invite_helpers import set_password
@@ -52,6 +52,7 @@ def college():
         db.execute(delete(Branch).where(Branch.college_id == cid))
         db.execute(delete(Notification).where(Notification.college_id == cid))
         db.execute(delete(Invitation).where(Invitation.college_id == cid))
+        db.execute(delete(Trainer).where(Trainer.college_id == cid))
         db.execute(delete(User).where(User.college_id == cid))
         db.execute(delete(MouTerm).where(MouTerm.college_id == cid))
         db.execute(delete(College).where(College.id == cid))
@@ -77,6 +78,32 @@ def test_add_a_placement_officer_who_signs_in_to_the_college_ui(college):
     users = {u["email"]: u for u in client.get("/api/v1/college/settings", headers=college["h"]).json()["users"]}
     assert users[f"placement.{tag}@college.example"]["role"] == "placement_officer"
     assert users[f"admin.{tag}@college.example"]["is_me"] is True
+
+
+def test_invite_trainer_and_map_to_batch(college):
+    headers = college["h"]
+    email = f"trainer.{college['code'].lower()}@college.example"
+    created = client.post("/api/v1/college/users", json={"name": "Trainer Test", "email": email, "role": "trainer"},
+                          headers=headers)
+    assert created.status_code == 201
+    trainers = client.get("/api/v1/college/trainers", headers=headers).json()["trainers"]
+    trainer_id = next(trainer["id"] for trainer in trainers if trainer["email"] == email)
+    assert all(trainer["id"] != trainer_id for trainer in
+               client.get("/api/v1/college/trainers", headers=KAVITHA).json()["trainers"])
+    password = set_password(created.json())
+    login = _login(email, password, role="trainer")
+    assert login.status_code == 200 and login.json()["user"]["role"] == "trainer"
+    branch = client.post("/api/v1/college/branches", json={"name": "Data Science", "code": "ADS"},
+                         headers=headers).json()
+    batch = client.post("/api/v1/college/batches", json={"branch_id": branch["id"], "short_name": "ADS-A",
+                        "semester": 6, "academic_year": "2026-27"}, headers=headers).json()
+    mapped = client.post(f"/api/v1/college/batches/{batch['id']}/trainers",
+                         json={"trainer_id": trainer_id, "role": "primary"}, headers=headers)
+    assert mapped.status_code == 201
+    trainer_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    batches = client.get("/api/v1/trainer/batches", headers=trainer_headers)
+    assert batches.status_code == 200
+    assert [item["id"] for item in batches.json()["batches"]] == [batch["id"]]
 
 
 def test_deactivation_rules_and_sign_in(college):

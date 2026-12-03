@@ -23618,7 +23618,7 @@
           },
           "role": {
             "type": "string",
-            "pattern": "^(college_admin|placement_officer)$",
+            "pattern": "^(college_admin|placement_officer|trainer)$",
             "title": "Role"
           }
         },

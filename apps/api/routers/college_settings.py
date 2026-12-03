@@ -15,14 +15,14 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.security import TokenPayload, get_password_hash, keycloak_mode, require_role
-from models.schema import College, Student, User
+from models.schema import College, Student, Trainer, User
 from services.audit import record_audit
 from services.invitations import INVITE_HOURS, create_invitation, get_invitation, list_invitations, resend_invitation, revoke_invitation
 from services.outbox import emit
 
 router = APIRouter(prefix="/college", tags=["Screen 02 · College settings"])
 COLLEGE = require_role(["college_admin"])
-STAFF_ROLES = ("college_admin", "placement_officer")
+STAFF_ROLES = ("college_admin", "placement_officer", "trainer")
 LOGO_RE = re.compile(r"^(https://[^\s]+|/[A-Za-z0-9_\-./]+)$")
 
 
@@ -35,7 +35,7 @@ class CollegeUserIn(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     email: str = Field(min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     phone: Optional[str] = Field(default=None, max_length=32)
-    role: str = Field(pattern="^(college_admin|placement_officer)$")
+    role: str = Field(pattern="^(college_admin|placement_officer|trainer)$")
 
 
 def _college(db: Session, college_id: str) -> College:
@@ -91,6 +91,9 @@ def add_user(req: CollegeUserIn, current_user: TokenPayload = Depends(COLLEGE), 
              hashed_password=get_password_hash(secrets.token_urlsafe(32)))
     db.add(u)
     db.flush()
+    if u.role == "trainer":
+        db.add(Trainer(id=f"trn_{uuid.uuid4().hex[:16]}", college_id=cid, user_id=u.id,
+                       designation="Trainer", specialization=""))
     record_audit(db, current_user, "college.user_created", "user", u.id, {"role": req.role})
     invite = create_invitation(db, u, current_user)       # Phase 5: a set-password link, not a temporary password
     db.commit()

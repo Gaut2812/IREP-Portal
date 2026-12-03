@@ -7935,6 +7935,68 @@
         }
       }
     },
+    "/api/v1/trainer/groups": {
+      "post": {
+        "tags": [
+          "Discussion Groups"
+        ],
+        "summary": "Create Group",
+        "operationId": "create_group_api_v1_trainer_groups_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/student/discussions/groups": {
       "get": {
         "tags": [
@@ -24136,6 +24198,28 @@
         },
         "type": "object",
         "title": "GenerateReportRequest"
+      },
+      "GroupIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "batch_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "batch_id"
+        ],
+        "title": "GroupIn"
       },
       "HTTPValidationError": {
         "properties": {

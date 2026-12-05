@@ -18,7 +18,7 @@ from models.schema import (
     TestAttempt, AttemptAnswer, ProctorEvent, TopicScore,
     StudentProject, StudentSkill, ProjectDemoEvent, UsageLedger
 )
-from services.judge0_service import get_execution_engine
+from services.judge0_service import UNAVAILABLE, RunnerBusy, get_execution_engine
 from services.code_harness import STDIO_TEMPLATES, wrap_python
 from services.ai_reviewer_service import get_ai_reviewer_engine
 from schemas.coding import (
@@ -292,6 +292,47 @@ def _program_for_tests(engine, prob: CodingProblem, code: str, language: str) ->
     return wrap_python(code)
 
 
+def _coding_error(status_code: int, code: str, message: str, message_ta: str, retry_after: Optional[int] = None):
+    """A structured error the coding page shows as-is (the web picks message_ta in Tamil)."""
+    return HTTPException(status_code=status_code, detail={"code": code, "message": message, "message_ta": message_ta},
+                         headers={"Retry-After": str(retry_after)} if retry_after else None)
+
+
+def _runner_unavailable() -> HTTPException:
+    return _coding_error(
+        503, "runner_unavailable",
+        "The code runner is not answering right now. Your code was not judged and no attempt was counted. "
+        "Try again in a minute.",
+        "குறியீடு இயக்கி இப்போது பதிலளிக்கவில்லை. உங்கள் குறியீடு மதிப்பிடப்படவில்லை, முயற்சியாகவும் "
+        "கணக்கிடப்படவில்லை. ஒரு நிமிடம் கழித்து மீண்டும் முயலவும்.",
+        retry_after=30)
+
+
+def _runner_busy() -> HTTPException:
+    return _coding_error(
+        429, "runner_busy",
+        "The code runner is busy with other students' code. Try again in a few seconds.",
+        "குறியீடு இயக்கி மற்ற மாணவர்களின் குறியீட்டை இயக்குவதில் மும்முரமாக உள்ளது. சில வினாடிகள் கழித்து மீண்டும் முயலவும்.",
+        retry_after=3)
+
+
+def _run_suite(engine, **kwargs):
+    """Run a suite; Judge0 busy -> 429, Judge0 down -> 503 (nothing is graded or saved)."""
+    try:
+        execution = engine.execute_suite(**kwargs)
+    except RunnerBusy:
+        raise _runner_busy()
+    if execution.status == UNAVAILABLE:
+        raise _runner_unavailable()
+    return execution
+
+
+def _demo_note(engine) -> Optional[str]:
+    """The fake engine pattern-matches and never runs code: say so instead of looking like a real sandbox."""
+    return None if engine.runs_real_code else (
+        "Demo runner: this server does not execute code (JUDGE0_ADAPTER=fake). Results are simulated.")
+
+
 TERMINAL_MIN_GAP_SEC = 2
 TERMINAL_RUNS_PER_HOUR = 60
 
@@ -335,8 +376,11 @@ def execute_program(
     reads_stdin = "input(" in req.code or "sys.stdin" in req.code
     code = wrap_python(req.code) if (engine.runs_real_code and prob.io_mode == "function" and req.language == "python"
                                      and req.stdin.strip() and "class " in req.code and not reads_stdin) else req.code
-    out = engine.run_program(code, req.language, req.stdin, time_limit_ms=max(prob.time_limit_ms or 2000, 5000),
-                             memory_limit_mb=prob.memory_limit_mb or 256)
+    try:
+        out = engine.run_program(code, req.language, req.stdin, time_limit_ms=max(prob.time_limit_ms or 2000, 5000),
+                                 memory_limit_mb=prob.memory_limit_mb or 256)
+    except RunnerBusy:
+        raise _runner_busy()
     if me is not None and out.status != "Unavailable":
         db.add(UsageLedger(id=f"ul_{uuid.uuid4().hex[:18]}", college_id=me.college_id, student_id=me.id, kind="code_runs", amount=1,
                            period=datetime.datetime.utcnow().strftime("%Y-%m"), ref_type="terminal", ref_id=prob.id))
@@ -367,33 +411,16 @@ def run_code_sample(
         ).order_by(TestCase.test_order)
     ).scalars().all()
     
-    # Fallback to simulated sample cases if DB has no explicit sample records
     if not sample_cases:
-        sample_cases = [
-            TestCase(
-                id="tc_sample_01",
-                college_id=current_user.college_id,
-                problem_id=prob.id,
-                test_order=1,
-                is_hidden=False,
-                name="Sample case 1",
-                input_data=prob.example_input or "5\n[[0,1],[1,2],[3,4]]",
-                expected_output=prob.example_output or "2"
-            ),
-            TestCase(
-                id="tc_sample_02",
-                college_id=current_user.college_id,
-                problem_id=prob.id,
-                test_order=2,
-                is_hidden=False,
-                name="Sample case 2",
-                input_data="5\n[[0,1],[1,2],[2,3],[3,4]]",
-                expected_output="1"
-            )
-        ]
+        raise _coding_error(
+            422, "no_sample_tests",
+            "This problem has no sample tests yet. Use the Terminal tab to run your code on your own input.",
+            "இந்தப் பிரச்சினைக்கு இன்னும் மாதிரி சோதனைகள் இல்லை. உங்கள் சொந்த உள்ளீட்டில் குறியீட்டை இயக்க "
+            "Terminal தாவலைப் பயன்படுத்தவும்.")
 
     engine = get_execution_engine()
-    execution = engine.execute_suite(
+    execution = _run_suite(
+        engine,
         code=_program_for_tests(engine, prob, req.code, req.language),
         language=req.language,
         test_cases=sample_cases,
@@ -411,13 +438,15 @@ def run_code_sample(
             "error": c.error_output,
             "input_data": getattr(tc, "input_data", "") if tc else "",
             "expected_output": getattr(tc, "expected_output", "") if tc else "",
-            "actual_output": c.actual_output or ("2" if c.status in ["Passed", "Accepted"] else None),
+            "actual_output": c.actual_output,
         })
 
+    demo = _demo_note(engine)
     stdout_log = (
-        f"Compiling and executing {req.language} solution...\n"
-        f"Sandbox isolation: active (network disabled, memory limit: {prob.memory_limit_mb} MB)\n"
-        f"Executed {len(execution.cases)} sample case(s) in {execution.runtime_ms} ms.\n"
+        (f"{demo}\n" if demo else
+         f"Compiling and executing {req.language} solution...\n"
+         f"Sandbox isolation: active (network disabled, memory limit: {prob.memory_limit_mb} MB)\n")
+        + f"Executed {len(execution.cases)} sample case(s) in {execution.runtime_ms} ms.\n"
         f"Peak memory: {execution.memory_mb:.1f} MB.\n"
         + ("\n[OK] All sample test cases passed." if execution.status in ["Accepted", "Passed"] else f"\n[!] Diagnostics: {execution.error_message or 'Test failure detected.'}")
     )
@@ -428,7 +457,8 @@ def run_code_sample(
         "memory_mb": execution.memory_mb,
         "error_message": execution.error_message,
         "stdout": stdout_log,
-        "cases": cases_output
+        "cases": cases_output,
+        "simulated": demo is not None,
     }
 
 @router.post("/coding/{problem_id}/review")
@@ -495,33 +525,19 @@ def submit_code(
         ).order_by(TestCase.test_order)
     ).scalars().all()
 
-    # If DB doesn't have 18 cases yet, build synthetic suite to match the 18 cases specification
-    if len(all_cases) < 18:
-        sample_count = len([tc for tc in all_cases if not tc.is_hidden]) or 2
-        needed_hidden = 18 - sample_count
-        synthetic_cases = list(all_cases)
-        for i in range(len(synthetic_cases) + 1, 19):
-            synthetic_cases.append(
-                TestCase(
-                    id=f"tc_syn_{i}",
-                    college_id=current_user.college_id,
-                    problem_id=prob.id,
-                    test_order=i,
-                    is_hidden=True,
-                    name=f"Hidden Test {i}",
-                    input_data=f"graph_edge_{i}",
-                    expected_output="1"
-                )
-            )
-        eval_cases = synthetic_cases
-    else:
-        eval_cases = all_cases
+    if not all_cases:
+        raise _coding_error(
+            422, "no_tests",
+            "This problem has no tests yet, so it cannot be submitted. Please tell your trainer.",
+            "இந்தப் பிரச்சினைக்கு இன்னும் சோதனைகள் சேர்க்கப்படவில்லை, எனவே சமர்ப்பிக்க முடியாது. "
+            "உங்கள் பயிற்சியாளரிடம் தெரிவிக்கவும்.")
 
     engine = get_execution_engine()
-    execution = engine.execute_suite(
+    execution = _run_suite(
+        engine,
         code=_program_for_tests(engine, prob, req.code, req.language),
         language=req.language,
-        test_cases=eval_cases,
+        test_cases=all_cases,
         time_limit_ms=prob.time_limit_ms,
         memory_limit_mb=prob.memory_limit_mb
     )
@@ -564,7 +580,7 @@ def submit_code(
             id=f"res_{submission_id}_{idx}",
             college_id=current_user.college_id,
             submission_id=submission.id,
-            test_case_id=case_res.test_case_id if not case_res.test_case_id.startswith("tc_syn_") else all_cases[0].id if all_cases else prob.id,
+            test_case_id=case_res.test_case_id,
             status=case_res.status,
             runtime_ms=case_res.runtime_ms,
             memory_mb=case_res.memory_mb,
@@ -612,6 +628,7 @@ def submit_code(
         "message": msg,
         "cases": sample_cases_output,
         "submitted_at": submission.created_at.isoformat(),
+        "simulated": _demo_note(engine) is not None,
         "next_problem": {
             "id": next_prob.id,
             "title": next_prob.title,

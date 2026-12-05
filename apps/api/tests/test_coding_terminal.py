@@ -40,8 +40,17 @@ class FakeJudge0:
     def __exit__(self, *a): return False
 
     def post(self, url, json=None, headers=None):
+        if "/submissions/batch" in url:                      # a suite: one token per case, results fetched by get()
+            FakeJudge0.sent.extend(json["submissions"])
+            return httpx.Response(201, json=[{"token": f"t{i}"} for i in range(len(json["submissions"]))],
+                                  request=httpx.Request("POST", url))
         FakeJudge0.sent.append(json)
         return httpx.Response(200, json=FakeJudge0.answer, request=httpx.Request("POST", url))
+
+    def get(self, url, params=None, headers=None):
+        tokens = params["tokens"].split(",")
+        return httpx.Response(200, json={"submissions": [{**FakeJudge0.answer, "token": t} for t in tokens]},
+                              request=httpx.Request("GET", url))
 
 
 @pytest.fixture(autouse=True)

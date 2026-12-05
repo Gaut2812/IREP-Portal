@@ -58,6 +58,26 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await expect(page.getByText(/Memory/i)).toBeVisible();
   });
 
+  test("the demo runner says it does not execute code", async ({ page }) => {
+    await page.goto("/student/coding/prob_connected_components");
+    const run = page.waitForResponse((r) => r.url().includes("/coding/prob_connected_components/run"));
+    await page.getByRole("button", { name: /Run/i }).click();
+    const body = await (await run).json();
+    // on a server with a real Judge0 runner there is nothing to announce
+    await expect(page.getByTestId("demo-runner-note")).toHaveCount(body.simulated ? 1 : 0);
+  });
+
+  test("a code runner that is down or busy is explained, never shown as a wrong answer", async ({ page }) => {
+    await page.goto("/student/coding/prob_connected_components");
+    await page.route("**/api/v1/student/coding/*/submit", (r) => r.fulfill({
+      status: 503, contentType: "application/json", headers: { "Retry-After": "30" },
+      body: JSON.stringify({ detail: { code: "runner_unavailable", message: "The code runner is not answering right now. Your code was not judged and no attempt was counted. Try again in a minute.", message_ta: "குறியீடு இயக்கி இப்போது பதிலளிக்கவில்லை." } }),
+    }));
+    await page.getByTestId("submit-button").click();
+    await expect(page.getByText(/code runner is not answering/i)).toBeVisible();
+    await expect(page.getByText(/Accepted|Wrong Answer/)).toHaveCount(0);
+  });
+
   test("should unlock progressive AI hints on request", async ({ page }) => {
     await page.goto("/student/coding/prob_connected_components");
 

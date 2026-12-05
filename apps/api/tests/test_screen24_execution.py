@@ -118,15 +118,15 @@ def test_shared_adapter_contract(adapter_cls):
         with patch("httpx.Client") as mock_client_cls:
             mock_client = MagicMock()
             mock_client_cls.return_value.__enter__.return_value = mock_client
-            mock_resp = MagicMock()
-            mock_resp.json.return_value = {
-                "status": {"id": 3, "description": "Accepted"},
-                "time": "0.042",
-                "memory": 16480,
-                "stdout": None
-            }
-            mock_resp.raise_for_status = MagicMock()
-            mock_client.post.return_value = mock_resp
+            # a suite goes to Judge0 as a batch: POST returns tokens, GET returns the judged results
+            posted = MagicMock()
+            posted.json.return_value = [{"token": "t1"}, {"token": "t2"}]
+            mock_client.post.return_value = posted
+            judged = MagicMock()
+            judged.json.return_value = {"submissions": [
+                {"token": t, "status": {"id": 3, "description": "Accepted"}, "time": "0.042", "memory": 16480, "stdout": None}
+                for t in ("t1", "t2")]}
+            mock_client.get.return_value = judged
 
             summary = adapter.execute_suite(code=code, language="python", test_cases=dummy_cases)
     else:

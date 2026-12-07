@@ -65,16 +65,12 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
     await expect(open).toHaveAttribute("href", /^\/trainer\/assessments\?problem=/);
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("dashboard remains English despite an old Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer");
-    await expect(page.getByRole("heading", { name: "பயிற்சியாளர் டாஷ்போர்டு" })).toBeVisible();
-    await expect(page.getByText("பேட்ச் தயார்நிலை மதிப்பெண்")).toBeVisible();
-    await expect(page.getByText("ஆதரவு தேவைப்படும் மாணவர்கள்")).toBeVisible();
-    // the weekly DSA widget is translated too (column heads and week filter)
-    const dsa = page.getByTestId("trainer-dsa-widget");
-    await expect(dsa).toContainText("சமர்ப்பிப்புகள்");
-    await expect(dsa.getByRole("combobox")).toContainText("எல்லா வாரங்களும் (1–8)");
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("blocks the student role", async ({ page }) => {

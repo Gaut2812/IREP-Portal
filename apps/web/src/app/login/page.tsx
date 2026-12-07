@@ -6,13 +6,13 @@ import { useAuth, Role } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 import { fetchApi, ApiError } from "@/lib/api";
 import { AuthConfig, getAuthConfig, startKeycloakSignIn } from "@/lib/oidc";
-import { GraduationCap, Users, UserCheck, Building2, Languages, ArrowRight, ShieldCheck } from "lucide-react";
+import { GraduationCap, Users, UserCheck, Building2, ArrowRight, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/ui/BrandMark";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const { language, setLanguage, t } = useLanguage();
+  const { t } = useLanguage();
 
   const [selectedRole, setSelectedRole] = useState<Role>("student");
   const [identifier, setIdentifier] = useState("priya.r@demo.edu");
@@ -25,7 +25,6 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
-  const [langTouched, setLangTouched] = useState(false);
   const [authCfg, setAuthCfg] = useState<AuthConfig>({ provider: "local" });
   const [reauth2fa, setReauth2fa] = useState(false);
 
@@ -76,9 +75,6 @@ export default function LoginPage() {
 
   const finish = (data: { access_token: string; user: any }) => {
     login(data.access_token, data.user);
-    const pref = data.user?.language_pref;
-    if (langTouched) setLanguage(language, true);            // choice made on this screen is saved
-    else if (pref === "en" || pref === "ta") setLanguage(pref, false);   // otherwise use the saved preference
   };
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -88,7 +84,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       if (sso) {
-        await startKeycloakSignIn(authCfg, language, { forceLogin: reauth2fa });   // leaves the page
+        await startKeycloakSignIn(authCfg, "en", { forceLogin: reauth2fa });   // leaves the page
         return;
       }
       if (selectedRole === "parent") {
@@ -166,18 +162,6 @@ export default function LoginPage() {
 
       {/* RIGHT PANEL: Pink Background with Centered White Card */}
       <div className="flex-1 bg-danger-soft flex items-center justify-center p-6 md:p-12 relative">
-        {/* Language switch button top right */}
-        <div className="absolute top-6 right-6">
-          <button
-            onClick={() => { setLangTouched(true); setLanguage(language === "en" ? "ta" : "en", false); }}
-            data-testid="login-lang"
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white shadow-card border border-line rounded-tile text-xs font-semibold text-ink hover:bg-surface-2 transition-all"
-          >
-            <Languages className="w-3.5 h-3.5 text-brand" />
-            <span>{language === "en" ? "தமிழ்" : "English"}</span>
-          </button>
-        </div>
-
         {/* Centered White Card (PDF 1) */}
         <div className="w-full max-w-md bg-white rounded-card shadow-pop border border-line p-8 space-y-6">
           <div>

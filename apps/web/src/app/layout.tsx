@@ -30,11 +30,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${tamil.variable}`}>
       <body className="antialiased font-sans">
-        <LanguageProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <LanguageProvider>
             {children}
-          </AuthProvider>
-        </LanguageProvider>
+          </LanguageProvider>
+        </AuthProvider>
       </body>
     </html>
   );

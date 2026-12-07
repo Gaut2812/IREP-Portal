@@ -61,6 +61,7 @@ export async function loginAs(
   const user = { ...data.user, role: toWebRole(data.user.role), super_admin: data.user.role === "super_admin" };
   const token: string = data.access_token;
   const lang = options.lang || "en";
+  if (role === "parent") user.language_pref = lang;
 
   await page.addInitScript(
     ({ token, user, lang }) => {

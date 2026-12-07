@@ -34,7 +34,7 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true }) => {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const { language, toggleLanguage, t } = useLanguage();
+  const { language, canUseTamil, toggleLanguage, t } = useLanguage();
   const [profileOpen, setProfileOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   // desktop sidebar: full (labels) or a narrow icon rail; remembered in this browser
@@ -230,11 +230,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-            <button onClick={toggleLanguage} title="Tamil / English" data-testid="lang-toggle"
+            {canUseTamil && <button onClick={toggleLanguage} title="Tamil / English" data-testid="lang-toggle"
               className="flex items-center gap-1.5 h-9 px-3 bg-white/60 hover:bg-white/90 text-ink text-label font-medium rounded-tile transition-colors border border-white/80">
               <Languages className="w-4 h-4 text-brand" />
               <span>{language === "en" ? "தமிழ்" : "English"}</span>
-            </button>
+            </button>}
 
             <NotificationBell />
 

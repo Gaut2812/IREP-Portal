@@ -25,7 +25,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 
 export default function SetPasswordPage() {
   const { login } = useAuth();
-  const { t, language, setLanguage } = useLanguage();
+  const { t } = useLanguage();
   const token = useRef<string>("");
   const [invite, setInvite] = useState<Invite | null>(null);
   const [problem, setProblem] = useState<"" | "invalid" | "expired" | "sso">("");
@@ -58,7 +58,6 @@ export default function SetPasswordPage() {
     setBusy(true);
     try {
       const data = await post<{ access_token: string; user: never }>("/auth/invitations/accept", { token: token.current, password: pw });
-      setLanguage(language, true);
       login(data.access_token, data.user);
     } catch (err) {
       const ex = err as { status?: number; detail?: string };
@@ -76,8 +75,6 @@ export default function SetPasswordPage() {
       <div className="w-full max-w-sm bg-white rounded-card shadow-pop border border-line p-8 space-y-5" data-testid="set-password">
         <div className="flex items-center justify-between">
           <BrandMark className="w-10 h-10" />
-          <button type="button" onClick={() => setLanguage(language === "ta" ? "en" : "ta", false)} data-testid="set-password-lang"
-            className="text-caption font-semibold text-brand">{language === "ta" ? "English" : "தமிழ்"}</button>
         </div>
         {problem ? (
           <div className="space-y-3 text-center" role="alert" data-testid={`set-password-${problem}`}>

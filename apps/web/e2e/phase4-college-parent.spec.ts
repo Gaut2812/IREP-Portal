@@ -17,10 +17,12 @@ test.describe("College certifications: who holds which certificate", () => {
     await expect(page.getByTestId("cert-holders")).toContainText("No earned certificates match.");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("college certifications remain English", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/certifications");
-    await expect(page.getByTestId("cert-holders")).toContainText("யாரிடம் எந்தச் சான்றிதழ்");
+    await expect(page.getByTestId("cert-holders")).toBeVisible();
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("parents cannot open it", async ({ page }) => {

@@ -45,6 +45,9 @@ test.describe("Screen 15: Parent View (/parent)", () => {
     await expect(page.getByText("மாதாந்திர முன்னேற்ற அட்டை")).toBeVisible();
     await expect(page.getByTestId("monthly-card")).toContainText("அக்டோபர்");
     await expect(page.getByTestId("readiness-card")).toContainText("கிட்டத்தட்ட தயார்");
+    await page.getByTestId("lang-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("monthly-card")).toContainText("October");
   });
 
   test("another parent sees only their own child", async ({ page }) => {

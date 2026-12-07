@@ -201,7 +201,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   );
 
   return (
-    <div className="flex h-screen bg-canvas overflow-hidden">
+    <div className="irep-app-shell fixed inset-0 flex bg-canvas overflow-hidden">
       {/* Desktop sidebar */}
       <aside data-testid="desktop-sidebar" data-collapsed={collapsed ? "true" : "false"}
         className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 transition-[width] duration-300 ease-out", collapsed ? "w-[72px]" : "w-[240px]")}>
@@ -217,7 +217,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       )}
 
       {/* the whole right side scrolls, so the page passes under the frosted top bar */}
-      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden" data-testid="app-scroll">
+      <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain" data-testid="app-scroll">
         <header className="sticky top-0 z-30 px-3 pt-2 sm:px-4 lg:px-6">
         <div className="glass-bar h-14 rounded-card px-3 sm:px-4 flex items-center justify-between gap-3" data-testid="top-bar">
           <div className="flex items-center gap-2 min-w-0 flex-1">

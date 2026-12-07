@@ -153,3 +153,10 @@
 
 /* app sidebar: light blue at the top to dark blue at the bottom (tokens side / side-2) */
 .side-gradient { background: linear-gradient(180deg, var(--color-side) 0%, var(--color-side-2) 100%); }
+
+/* Dashboard routes scroll inside AppShell, not the document. Public pages keep
+   normal document scrolling. The fixed shell also fits the visible viewport. */
+html:has(.irep-app-shell),
+body:has(.irep-app-shell) {
+  overflow: hidden;
+}

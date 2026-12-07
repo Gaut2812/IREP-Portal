@@ -66,6 +66,26 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
     await expect(open).toHaveAttribute("href", /^\/trainer\/assessments\?problem=/);
   });
 
+  test("trainer dashboard scrolls internally without scrolling the document", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await loginAs(page, "trainer");
+    await page.goto("/trainer");
+    await expect(page.getByTestId("trainer-dsa-widget")).toBeVisible();
+    const content = page.getByTestId("app-scroll");
+    await expect.poll(() => content.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    const bar = page.getByTestId("top-bar");
+    const initialTop = (await bar.boundingBox())!.y;
+    await content.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => {
+      const root = document.scrollingElement!;
+      return root.scrollHeight - root.clientHeight;
+    })).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect.poll(async () => Math.abs((await bar.boundingBox())!.y - initialTop)).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("desktop-sidebar")).toBeInViewport();
+  });
+
   test("dashboard remains English despite an old Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer");

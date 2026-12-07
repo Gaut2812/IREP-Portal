@@ -21,8 +21,10 @@ import { BrandMark } from "@/components/ui/BrandMark";
 
 interface AppShellProps {
   children: React.ReactNode;
-  /** The screen's h1, shown at the top of the page body. */
+  /** The screen's h1, shown in the page body or top bar. */
   pageTitle?: string;
+  /** Move the page title into the sticky top bar instead of the body. */
+  titleInTopBar?: boolean;
   /** One line under the title. */
   pageSubtitle?: React.ReactNode;
   /** Buttons on the right of the title. */
@@ -31,7 +33,7 @@ interface AppShellProps {
   header?: boolean;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = false }) => {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { language, canUseTamil, toggleLanguage, t } = useLanguage();
@@ -222,6 +224,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
             <button onClick={() => setNavOpen(true)} className="lg:hidden p-2 -ml-1 rounded-tile hover:bg-white/70" aria-label={t("shell.open_menu")} data-testid="open-nav">
               <Menu className="w-5 h-5 text-ink" />
             </button>
+            {header && titleInTopBar && <h1 className="text-heading font-semibold text-ink truncate" title={pageTitle}>{pageTitle}</h1>}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
@@ -272,8 +275,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         </div>
         </header>
 
-        <main className="px-4 pt-5 pb-6 sm:px-6 lg:px-8 lg:pt-6 lg:pb-8">
-          {header && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
+        <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
+          {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
           {children}
         </main>
       </div>

@@ -6,7 +6,13 @@ test.describe("Screen 12: Student Dashboard (/student)", () => {
     await loginAs(page, "student");
     await page.goto("/student");
 
-    await expect(page.getByText(/Good (morning|afternoon|evening), Priya/)).toBeVisible();
+    const topBar = page.getByTestId("top-bar");
+    await expect(topBar.getByRole("heading", { level: 1, name: "Student Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Student Dashboard" })).toHaveCount(1);
+    const greeting = page.getByTestId("student-greeting");
+    await expect(greeting.getByText(/Good (morning|afternoon|evening), Priya/)).toBeVisible();
+    await expect(greeting.getByText(/Semester 5/)).toBeVisible();
+    await expect(page.getByTestId("student-dashboard").locator(":scope > div").first()).toHaveAttribute("data-testid", "student-greeting");
 
     // Row 1 KPI cards
     const readiness = page.getByTestId("readiness-card");

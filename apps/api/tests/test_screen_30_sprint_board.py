@@ -10,12 +10,12 @@ if api_root not in sys.path:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, delete
 
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import SprintTask, BuildRun, User, PullRequest
+from models.schema import SprintTask, BuildRun, User, PullRequest, AuditLog
 from services.sprint_board import github_signature
 from seed.seed_screen30 import seed_screen30
 
@@ -35,6 +35,7 @@ def board_state():
     db = SessionLocal()
     try:
         seed_screen30(db)
+        db.execute(delete(AuditLog).where(AuditLog.action == "github.pr_merged", AuditLog.entity_id.in_(["pr_39", "pr_41"])))
         db.commit()
     finally:
         db.close()
@@ -42,6 +43,7 @@ def board_state():
     db = SessionLocal()
     try:
         seed_screen30(db)
+        db.execute(delete(AuditLog).where(AuditLog.action == "github.pr_merged", AuditLog.entity_id.in_(["pr_39", "pr_41"])))
         db.commit()
     finally:
         db.close()
@@ -83,12 +85,27 @@ def test_move_reorders_and_persists():
 def test_done_requires_approved_pull_request():
     r = client.patch("/api/v1/tasks/task_08/move", json={"column": "done"}, headers=PRIYA)
     assert r.status_code == 409
-    # trainer approves PR #39 (Screen 31) -> the card reaches Done
-    client.post("/api/v1/trainer/reviews/pr_39/action", json={"action": "approve", "review_feedback": "Good"}, headers=ARUN)
+    # Trainer approval alone cannot prove a GitHub merge.
+    assert client.post("/api/v1/trainer/reviews/pr_39/action", json={"action": "approve", "review_feedback": "Good"}, headers=ARUN).status_code == 200
     cols = _cols(client.get("/api/v1/teams/team_phoenix/board", headers=PRIYA).json())
-    assert "task_08" in cols["done"]
-    # cards without a PR move freely
-    assert client.patch("/api/v1/tasks/task_09/move", json={"column": "todo"}, headers=PRIYA).status_code == 200
+    assert "task_08" in cols["code_review"]
+    payload = {"action": "closed", "repository": {"full_name": "irep-demo/clinic-appointment-system"},
+               "pull_request": {"number": 39, "merged": True}}
+    body = json.dumps(payload).encode()
+    assert client.post("/api/v1/webhooks/github", content=body,
+        headers={"X-GitHub-Event": "pull_request", "X-Hub-Signature-256": github_signature(body)}).status_code == 200
+    assert "task_08" in _cols(client.get("/api/v1/teams/team_phoenix/board", headers=PRIYA).json())["done"]
+    assert client.patch("/api/v1/tasks/task_09/move", json={"column": "todo"}, headers=PRIYA).status_code == 409
+
+
+def test_students_cannot_skip_review_and_completed_tasks_are_locked():
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=PRIYA).status_code == 409
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "in_progress"}, headers=PRIYA).status_code == 200
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "code_review"}, headers=PRIYA).status_code == 200
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=PRIYA).status_code == 409
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=ARUN).status_code == 200
+    assert client.patch("/api/v1/tasks/task_03", json={"story_points": 13}, headers=PRIYA).status_code == 403
+    assert client.delete("/api/v1/tasks/task_03", headers=ARUN).status_code == 403
 
 
 def test_standup_upsert_and_list():
@@ -122,7 +139,8 @@ def test_github_webhook_signed_events():
     repo = {"full_name": "irep-demo/clinic-appointment-system"}
     assert post("pull_request", {"action": "closed", "repository": repo, "pull_request": {"number": 41, "merged": True}}, sign=False).status_code == 401
     r = post("pull_request", {"action": "closed", "repository": repo, "pull_request": {"number": 41, "merged": True}})
-    assert r.status_code == 200 and r.json()["column"] == "done"
+    assert r.status_code == 200 and r.json()["column"] == "code_review"
+    assert client.post("/api/v1/trainer/reviews/pr_41/action", json={"action": "approve", "review_feedback": "Reviewed"}, headers=ARUN).status_code == 200
     r = post("workflow_run", {"action": "completed", "repository": repo, "workflow_run": {"run_number": 449, "name": "CI", "conclusion": "failure", "html_url": "https://example.com/449"}})
     assert r.json()["build"] == "failing"
     d = client.get("/api/v1/teams/team_phoenix/board", headers=PRIYA).json()

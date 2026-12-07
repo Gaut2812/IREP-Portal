@@ -14,7 +14,7 @@ import { FolderKanban, Pencil, Plus, SkipForward, ExternalLink } from "lucide-re
 interface Member { student_id: string; name: string; initials: string; role: string; batch: string | null }
 interface Project {
   id: string; name: string; project_title: string; client: string; description: string | null; goals: string | null; repo: string | null;
-  members: Member[]; sprint: { id: string; number: number; total: number; goal: string | null } | null; progress_pct: number; tasks: number; has_history: boolean;
+  members: Member[]; sprint: { id: string; number: number; total: number; goal: string | null; status: string } | null; progress_pct: number; tasks: number; has_history: boolean;
 }
 interface StudentRow { student_id: string; name: string; batch: string | null; team_id: string | null }
 
@@ -43,7 +43,13 @@ export default function TrainerProjectsPage() {
       setError(e instanceof ApiError ? e.detail : t("projects.load_failed"));
     }
   }, [t]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 10000);
+    const refresh = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [load]);
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError(""); setMsg("");
@@ -67,8 +73,7 @@ export default function TrainerProjectsPage() {
       const details = { name: form.name, project_title: form.project_title, client_name: form.client_name || "Trainer", description: form.description,
         goals: form.goals, repo_full_name: form.repo_full_name, sprint_goal: form.sprint_goal };
       if (editing) {
-        await fetchApi(`/trainer/projects/${editing}`, { method: "PUT", body: JSON.stringify(details) });
-        await fetchApi(`/trainer/projects/${editing}/members`, { method: "PUT", body: JSON.stringify({ member_ids: form.member_ids, lead_id: form.lead_id || null }) });
+        await fetchApi(`/trainer/projects/${editing}`, { method: "PUT", body: JSON.stringify({ ...details, member_ids: form.member_ids, lead_id: form.lead_id || null }) });
         setMsg(t("projects.saved"));
       } else {
         await fetchApi("/trainer/projects", { method: "POST", body: JSON.stringify({ ...details, repo_full_name: form.repo_full_name || null,
@@ -83,7 +88,7 @@ export default function TrainerProjectsPage() {
 
   const startNext = () => nextFor && run(async () => {
     await fetchApi(`/trainer/projects/${nextFor.id}/next-sprint`, { method: "POST", body: JSON.stringify({ goal: nextGoal }) });
-    setMsg(t("projects.next_started"));
+    setMsg(nextFor.sprint?.number === nextFor.sprint?.total ? "Project completed." : t("projects.next_started"));
     setNextFor(null);
     setNextGoal("");
     await load();
@@ -125,7 +130,8 @@ export default function TrainerProjectsPage() {
                     <div className="text-sm font-semibold text-ink flex items-center gap-1.5"><FolderKanban className="w-4 h-4 text-brand" />{p.project_title}</div>
                     <div className="text-caption text-muted">{p.name} · {t("projects.client")}: {p.client}</div>
                   </div>
-                  {p.sprint && <span className="chip-purple shrink-0">{t("projects.sprint_of").replace("{n}", String(p.sprint.number)).replace("{t}", String(p.sprint.total))}</span>}
+                  {p.sprint?.status === "closed" && <span className="chip-green">Completed</span>}
+                  {p.sprint && p.sprint.status !== "closed" && <span className="chip-purple shrink-0">{t("projects.sprint_of").replace("{n}", String(p.sprint.number)).replace("{t}", String(p.sprint.total))}</span>}
                 </div>
                 {p.description && <p className="text-xs text-ink-soft line-clamp-2">{p.description}</p>}
                 <div className="flex flex-wrap gap-1">{p.members.map((m) => <span key={m.student_id} className={m.role === "lead" ? "chip-blue" : "chip-green"}>{m.name}</span>)}</div>
@@ -135,9 +141,9 @@ export default function TrainerProjectsPage() {
                   <Link href={`/student/projects/${p.id}/board`} className="px-2.5 py-1 border border-brand text-brand text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-open-board">
                     <ExternalLink className="w-3.5 h-3.5" />{t("projects.open_board")}
                   </Link>
-                  <button type="button" onClick={() => openEdit(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-edit"><Pencil className="w-3.5 h-3.5" />{t("projects.edit")}</button>
-                  {p.sprint && p.sprint.number < p.sprint.total && (
-                    <button type="button" onClick={() => setNextFor(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-next-sprint"><SkipForward className="w-3.5 h-3.5" />{t("projects.next_sprint")}</button>
+                  {p.sprint?.status !== "closed" && <button type="button" onClick={() => openEdit(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-edit"><Pencil className="w-3.5 h-3.5" />{t("projects.edit")}</button>}
+                  {p.sprint?.status === "active" && (p.sprint.number < p.sprint.total || (p.tasks > 0 && p.progress_pct === 100)) && (
+                    <button type="button" onClick={() => setNextFor(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-next-sprint"><SkipForward className="w-3.5 h-3.5" />{p.sprint.number === p.sprint.total ? "Complete project" : t("projects.next_sprint")}</button>
                   )}
                   {!p.has_history && <DeleteButton onClick={() => setDel(p)} testId="project-delete" className="ml-auto" />}
                 </div>
@@ -201,19 +207,19 @@ export default function TrainerProjectsPage() {
         {nextFor && (
           <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="next-sprint-title">
             <div className="bg-white rounded-card border border-line shadow-pop max-w-md w-full p-5 space-y-3">
-              <h2 id="next-sprint-title" className="text-heading font-semibold text-ink">{t("projects.next_sprint")}: {nextFor.project_title}</h2>
-              <p className="text-xs text-ink-soft">{t("projects.next_sprint_help")}</p>
-              <label className="block text-caption font-semibold text-ink-soft">{t("projects.sprint_goal")}<input className={cls} value={nextGoal} onChange={(e) => setNextGoal(e.target.value)} data-testid="next-sprint-goal" /></label>
+              <h2 id="next-sprint-title" className="text-heading font-semibold text-ink">{nextFor.sprint?.number === nextFor.sprint?.total ? "Complete project" : t("projects.next_sprint")}: {nextFor.project_title}</h2>
+              <p className="text-xs text-ink-soft">{nextFor.sprint?.number === nextFor.sprint?.total ? "Close the final sprint and preserve the completed board as read-only." : t("projects.next_sprint_help")}</p>
+              {nextFor.sprint?.number !== nextFor.sprint?.total && <label className="block text-caption font-semibold text-ink-soft">{t("projects.sprint_goal")}<input className={cls} value={nextGoal} onChange={(e) => setNextGoal(e.target.value)} data-testid="next-sprint-goal" /></label>}
               <div className="flex gap-2">
                 <button type="button" onClick={() => setNextFor(null)} className="flex-1 py-2 border border-line-strong text-xs font-semibold rounded-tile">{t("projects.cancel")}</button>
-                <button type="button" onClick={startNext} disabled={busy} className="flex-1 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="next-sprint-start">{t("projects.start_sprint")}</button>
+                <button type="button" onClick={startNext} disabled={busy} className="flex-1 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="next-sprint-start">{nextFor.sprint?.number === nextFor.sprint?.total ? "Complete project" : t("projects.start_sprint")}</button>
               </div>
             </div>
           </div>
         )}
 
         {del && (
-          <ConfirmDelete itemName={del.project_title} note={t("projects.delete_note")}
+          <ConfirmDelete itemName={del.project_title} note="Its cards and sprints will be deleted. Projects with completed work, pull requests or stand-ups cannot be deleted."
             onConfirm={async () => { await fetchApi(`/trainer/projects/${del.id}`, { method: "DELETE" }); setMsg(t("projects.deleted")); await load(); }}
             onClose={() => setDel(null)} />
         )}

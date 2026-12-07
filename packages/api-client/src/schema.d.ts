@@ -6563,6 +6563,10 @@ export interface components {
             repo_full_name?: string | null;
             /** Sprint Goal */
             sprint_goal?: string | null;
+            /** Member Ids */
+            member_ids?: string[] | null;
+            /** Lead Id */
+            lead_id?: string | null;
         };
         /** ProjectIn */
         ProjectIn: {

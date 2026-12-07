@@ -42,8 +42,8 @@ test.describe("Screen 30: Sprint Board (/student/projects/:teamId/board)", () =>
     await expect(page.getByTestId("count-todo")).toHaveText("2");
 
     // keyboard-friendly menu: a card with a pending PR cannot jump to Done
-    await page.getByTestId("move-task_08").selectOption("done");
-    await expect(page.getByTestId("toast")).toContainText("pull request is approved");
+    await expect(page.getByTestId("move-task_08")).toBeDisabled();
+    await expect(page.getByTestId("move-task_08").locator('option[value="done"]')).toHaveCount(0);
     await expect(page.getByTestId("col-code_review")).toContainText("Unit tests – booking service");
 
     // stand-up
@@ -65,20 +65,23 @@ test.describe("Screen 30: Sprint Board (/student/projects/:teamId/board)", () =>
     await student.page.getByTestId("move-task_02").selectOption("in_progress");
     await expect(trainer.page.getByTestId("col-in_progress")).toContainText("Doctor availability calendar", { timeout: 16000 });
 
-    // trainer approves PR #39 on Screen 31 -> the student's card moves to Done
-    await trainer.page.goto("/trainer/reviews");
-    await trainer.page.getByRole("button", { name: "Approve & Merge" }).click();
-    await expect(student.page.getByTestId("col-done")).toContainText("Unit tests – booking service", { timeout: 16000 });
+    // Non-PR task: submit for review, then trainer approves it on the shared board.
+    await student.page.getByTestId("move-task_02").selectOption("code_review");
+    await expect(trainer.page.getByTestId("col-code_review")).toContainText("Doctor availability calendar", { timeout: 16000 });
+    await trainer.page.getByTestId("move-task_02").selectOption("done");
+    await expect(student.page.getByTestId("col-done")).toContainText("Doctor availability calendar", { timeout: 16000 });
+    await expect(trainer.page.getByTestId("standup-button")).toHaveCount(0);
+    await expect(trainer.page.getByTestId("view-standups")).toBeVisible();
 
     await student.context.close();
     await trainer.context.close();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("student board remains English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/projects/team_phoenix/board");
-    await expect(page.getByTestId("col-todo")).toContainText("செய்ய வேண்டியவை");
-    await expect(page.getByTestId("board-metrics")).toContainText("ஸ்பிரிண்ட் முன்னேற்றம்");
+    await expect(page.getByTestId("col-todo")).toContainText("To Do");
+    await expect(page.getByTestId("board-metrics")).toContainText("Sprint progress");
   });
 
   test("blocks the parent role", async ({ page }) => {

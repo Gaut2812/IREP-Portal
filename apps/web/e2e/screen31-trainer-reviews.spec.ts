@@ -10,7 +10,7 @@ test.describe("Screen 31: Trainer Code Reviews (/trainer/reviews)", () => {
     await page.goto("/trainer/reviews");
 
     // 1. Header & Workspace Panels
-    await expect(page.getByRole("main").getByRole("heading", { name: "Trainer Code Reviews" })).toBeVisible();
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Trainer Code Reviews" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Pull Request Queue" })).toBeVisible();
 
     // 2. PR Queue list items
@@ -33,26 +33,26 @@ test.describe("Screen 31: Trainer Code Reviews (/trainer/reviews)", () => {
     await expect(page.getByText("Test Coverage & Edge Cases")).toBeVisible();
 
     // 6. Action Button & Approval Flow
-    const approveBtn = page.getByRole("button", { name: "Approve & Merge" });
+    const approveBtn = page.getByRole("button", { name: "Approve review" });
     await expect(approveBtn).toBeVisible();
     await approveBtn.click();
 
     // Verify confirmation feedback toast appears
     await expect(
-      page.getByText(/Pull Request approved|Sprint task moved to 'Done'/i)
+      page.getByText(/Review approved/i)
     ).toBeVisible();
   });
 
-  test("should render bilingual Tamil translation on trainer reviews", async ({ page }) => {
+  test("trainer reviews remain English", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("irep_lang", "ta");
     });
 
     await page.goto("/trainer/reviews");
 
-    await expect(page.getByRole("main").getByRole("heading", { name: "பயிற்சியாளர் குறியீடு மதிப்பாய்வுகள்" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "புல் ரிக்வெஸ்ட் வரிசை" })).toBeVisible();
-    await expect(page.getByText("அனைத்து தானியங்கு சோதனைகளும் வெற்றி")).toBeVisible();
-    await expect(page.getByRole("button", { name: "ஒப்புதல் அளித்து இணைக்க" })).toBeVisible();
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Trainer Code Reviews" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Pull Request Queue" })).toBeVisible();
+    await expect(page.getByText("All Automated Checks Passed")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve review" })).toBeVisible();
   });
 });

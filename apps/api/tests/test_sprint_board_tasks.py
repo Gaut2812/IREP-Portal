@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from core.database import SessionLocal
 from core.security import create_access_token
 from main import app
-from models.schema import Notification, PullRequest, Sprint, SprintTask, Team, TeamMember
+from models.schema import Notification, PullRequest, Sprint, SprintTask, Team, TeamMember, Student
 
 client = TestClient(app)
 
@@ -82,6 +82,25 @@ def test_card_rules():
     assert client.delete(f"/api/v1/tasks/{with_pr.id}", headers=ARUN).status_code == 409           # review history points at it
 
 
+def test_member_permissions(cleanup_tasks):
+    with SessionLocal() as db:
+        member = db.execute(select(TeamMember).filter_by(team_id=TEAM, role="developer")).scalars().first()
+        student = db.get(Student, member.student_id)
+        auth = _h(student.user_id, "student")
+        sid = student.id
+    r = client.post(f"/api/v1/teams/{TEAM}/tasks", headers=auth, json={"title": "Individual contribution"})
+    assert r.status_code == 201
+    tid = r.json()["task_id"]
+    cleanup_tasks.append(tid)
+    with SessionLocal() as db:
+        assert db.get(SprintTask, tid).assignee_student_id == sid
+    assert client.patch(f"/api/v1/tasks/{tid}", headers=auth, json={"story_points": 8}).status_code == 403
+    assert client.patch(f"/api/v1/tasks/{tid}", headers=auth, json={"title": "Updated task title"}).status_code == 200
+    assert client.patch("/api/v1/tasks/task_04", headers=auth, json={"title": "Not my task"}).status_code == 403
+    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=auth,
+        json={"title": "Assign to lead", "assignee_student_id": "std_priya_01"}).status_code == 403
+
+
 def test_trainer_creates_runs_and_deletes_a_project():
     listing = client.get("/api/v1/trainer/projects", headers=ARUN).json()
     assert any(p["id"] == TEAM for p in listing["projects"])
@@ -98,7 +117,17 @@ def test_trainer_creates_runs_and_deletes_a_project():
     pid = made.json()["id"]
     try:
         assert made.json()["sprint"]["number"] == 1 and made.json()["members"][0]["role"] == "lead"
-        task = client.post(f"/api/v1/teams/{pid}/tasks", headers=ARUN, json={"title": "Seat map UI"}).json()["task_id"]
+        task = client.post(f"/api/v1/teams/{pid}/tasks", headers=ARUN,
+                           json={"title": "Seat map UI", "assignee_student_id": free[1]}).json()["task_id"]
+        bad = client.put(f"/api/v1/trainer/projects/{pid}", headers=ARUN,
+                         json={"name": "Should not save", "member_ids": ["not-a-member"]})
+        assert bad.status_code == 422
+        assert client.get(f"/api/v1/teams/{pid}/board", headers=ARUN).json()["team"]["name"] == body["name"]
+        valid = client.put(f"/api/v1/trainer/projects/{pid}", headers=ARUN,
+                           json={"description": "Updated members", "member_ids": [free[0]], "lead_id": free[0]})
+        assert valid.status_code == 200
+        with SessionLocal() as db:
+            assert db.get(SprintTask, task).assignee_student_id is None
         nxt = client.post(f"/api/v1/trainer/projects/{pid}/next-sprint", headers=ARUN, json={"goal": "Live availability"}).json()
         assert nxt["sprint"]["number"] == 2
         with SessionLocal() as db:
@@ -117,4 +146,34 @@ def test_trainer_creates_runs_and_deletes_a_project():
             db.execute(delete(TeamMember).where(TeamMember.team_id == pid))
             db.execute(delete(Team).where(Team.id == pid))
             db.execute(delete(Notification).where(Notification.title_en == "New project: Library seat booking"))
+            db.commit()
+
+
+def test_final_sprint_closes_and_protects_completed_work():
+    listing = client.get("/api/v1/trainer/projects", headers=ARUN).json()
+    student = next(s["student_id"] for s in listing["students"] if not s["team_id"])
+    made = client.post("/api/v1/trainer/projects", headers=ARUN, json={
+        "name": "Completion test", "project_title": "Complete project", "total_sprints": 1,
+        "member_ids": [student], "lead_id": student})
+    assert made.status_code == 201
+    pid = made.json()["id"]
+    try:
+        task = client.post(f"/api/v1/teams/{pid}/tasks", headers=ARUN,
+                           json={"title": "Final task", "assignee_student_id": student}).json()["task_id"]
+        assert client.post(f"/api/v1/trainer/projects/{pid}/next-sprint", headers=ARUN, json={}).status_code == 409
+        for col in ("in_progress", "code_review", "done"):
+            assert client.patch(f"/api/v1/tasks/{task}/move", headers=ARUN, json={"column": col}).status_code == 200
+        closed = client.post(f"/api/v1/trainer/projects/{pid}/next-sprint", headers=ARUN, json={})
+        assert closed.status_code == 200 and closed.json()["sprint"]["status"] == "closed"
+        board = client.get(f"/api/v1/teams/{pid}/board", headers=ARUN).json()
+        assert board["metrics"]["progress_pct"] == 100 and board["sprint"]["status"] == "closed"
+        assert client.patch(f"/api/v1/tasks/{task}", headers=ARUN, json={"title": "Do not change"}).status_code == 409
+        assert client.delete(f"/api/v1/trainer/projects/{pid}", headers=ARUN).status_code == 409
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(SprintTask).where(SprintTask.team_id == pid))
+            db.execute(delete(Sprint).where(Sprint.team_id == pid))
+            db.execute(delete(TeamMember).where(TeamMember.team_id == pid))
+            db.execute(delete(Team).where(Team.id == pid))
+            db.execute(delete(Notification).where(Notification.title_en == "New project: Complete project"))
             db.commit()

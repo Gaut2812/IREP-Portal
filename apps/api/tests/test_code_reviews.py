@@ -1,18 +1,21 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, delete
 
+import json
+from seed.seed_screen30 import seed_screen30
+from services.sprint_board import github_signature
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import PullRequest, PullRequestFile, PullRequestComment, SprintTask, StudentProject
+from models.schema import PullRequest, PullRequestFile, PullRequestComment, SprintTask, StudentProject, AuditLog
 
 client = TestClient(app)
 
 @pytest.fixture
 def trainer_auth_headers():
     token = create_access_token(data={
-        "sub": "usr_trainer_01",
+        "sub": "usr_arun_01",
         "role": "trainer",
         "college_id": "col_demo_001",
         "name": "Arun Kumar"
@@ -36,7 +39,7 @@ def test_list_trainer_reviews_success(trainer_auth_headers):
 
     assert "prs" in data
     assert "counts" in data
-    assert data["counts"]["total"] >= 4
+    assert data["counts"]["total"] >= 2
 
     pr_numbers = [p["pr_number"] for p in data["prs"]]
     assert "#39" in pr_numbers
@@ -78,6 +81,10 @@ def test_get_pr_detail_with_diff_and_checks(trainer_auth_headers):
 
 @pytest.mark.link("L14")
 def test_approve_pr_advances_sprint_task_and_verifies_portfolio(trainer_auth_headers):
+    with SessionLocal() as db:
+        seed_screen30(db)
+        db.execute(delete(AuditLog).where(AuditLog.action == "github.pr_merged", AuditLog.entity_id == "pr_39"))
+        db.commit()
     # Approve PR #39 (linked to task_08 on Sprint Board & proj_clinic_02 in Portfolio)
     action_payload = {
         "action": "approve",
@@ -91,6 +98,13 @@ def test_approve_pr_advances_sprint_task_and_verifies_portfolio(trainer_auth_hea
     assert res.status_code == 200
     assert res.json()["success"] is True
     assert res.json()["status"] == "approved"
+    with SessionLocal() as db:
+        assert db.get(SprintTask, "task_08").column_name == "code_review"
+    payload = {"action": "closed", "repository": {"full_name": "irep-demo/clinic-appointment-system"},
+               "pull_request": {"number": 39, "merged": True}}
+    body = json.dumps(payload).encode()
+    assert client.post("/api/v1/webhooks/github", content=body, headers={
+        "X-GitHub-Event": "pull_request", "X-Hub-Signature-256": github_signature(body)}).status_code == 200
 
     # Verify database state updates
     db = SessionLocal()
@@ -117,6 +131,9 @@ def test_approve_pr_advances_sprint_task_and_verifies_portfolio(trainer_auth_hea
 
 @pytest.mark.link("L14")
 def test_request_changes_pr_moves_task_to_in_progress(trainer_auth_headers):
+    with SessionLocal() as db:
+        seed_screen30(db)
+        db.commit()
     action_payload = {
         "action": "request_changes",
         "review_feedback": "Please add unit tests for token expiry edge case before merging.",
@@ -177,3 +194,11 @@ def test_tenant_scoping_isolation(trainer_auth_headers, other_tenant_auth_header
     }
     res_act = client.post("/api/v1/trainer/reviews/pr_39/action", json=action_payload, headers=other_tenant_auth_headers)
     assert res_act.status_code == 404
+
+
+def test_other_trainer_cannot_access_team_review():
+    token = create_access_token(data={"sub": "usr_meena_01", "role": "trainer", "college_id": "col_demo_001", "name": "Meena"})
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/trainer/reviews/pr_39", headers=headers).status_code == 404
+    assert client.post("/api/v1/trainer/reviews/pr_39/action", headers=headers,
+                       json={"action": "approve", "review_feedback": "Unauthorized"}).status_code == 404

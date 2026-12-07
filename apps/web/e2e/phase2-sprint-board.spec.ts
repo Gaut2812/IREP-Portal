@@ -42,11 +42,11 @@ test.describe("Sprint Board: project details and cards", () => {
     await expect(todo).not.toContainText(title);
   });
 
-  test("the Tamil board labels", async ({ page }) => {
+  test("student board remains English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/projects/board");
-    await expect(page.getByTestId("add-task")).toContainText("பணியைச் சேர்");
-    await expect(page.getByTestId("project-details")).toContainText("புராஜெக்ட் விவரங்கள்");
+    await expect(page.getByTestId("add-task")).toContainText("Add task");
+    await expect(page.getByTestId("project-details")).toContainText("Project details");
   });
 });
 

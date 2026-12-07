@@ -16,6 +16,17 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     expect(await page.evaluate(() => localStorage.getItem("irep_token"))).toBeNull();
   });
 
+  test("desktop top bar retains account controls without a search field", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAs(page, "student");
+    await page.goto("/student");
+    const topBar = page.getByTestId("top-bar");
+    await expect(topBar).toBeVisible();
+    await expect(topBar.locator("input")).toHaveCount(0);
+    await expect(topBar.getByTestId("notification-bell")).toBeVisible();
+    await expect(topBar.getByTestId("profile-button")).toBeVisible();
+  });
+
   test("signed-out visitors are sent to the login page", async ({ page }) => {
     await page.goto("/trainer");
     await page.waitForURL("**/login");

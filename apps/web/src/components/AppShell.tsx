@@ -13,7 +13,7 @@ import { KeyRound,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
   KanbanSquare, Video, Bot, Award, Briefcase, Radio,
   MessageSquare, Calendar, Users, ClipboardCheck,
-  Search, ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2,
+  ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2,
 } from "lucide-react";
 
 const COLLAPSE_KEY = "irep_sidebar_collapsed";
@@ -222,11 +222,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
             <button onClick={() => setNavOpen(true)} className="lg:hidden p-2 -ml-1 rounded-tile hover:bg-white/70" aria-label={t("shell.open_menu")} data-testid="open-nav">
               <Menu className="w-5 h-5 text-ink" />
             </button>
-            <div className="relative hidden lg:block w-full max-w-sm">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
-              <input type="text" placeholder={t("shell.search")} aria-label={t("shell.search")}
-                className="w-full h-9 pl-9 pr-3 bg-white/60 border border-white/80 rounded-tile text-body text-ink placeholder:text-subtle focus:outline-none focus:border-brand focus:bg-surface focus:ring-2 focus:ring-brand/15" />
-            </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">

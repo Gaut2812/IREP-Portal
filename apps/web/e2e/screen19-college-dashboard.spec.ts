@@ -33,6 +33,8 @@ test.describe("Screen 19: College Dashboard (/college)", () => {
     expect(download.suggestedFilename()).toMatch(/\.pdf$/);
 
     // semester filter changes the enrolled count
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: /Program Overview/ })).toBeVisible();
+    await expect(page.getByTestId("top-bar-page-details").getByTestId("semester-filter")).toBeVisible();
     await page.getByTestId("semester-filter").selectOption("6");
     await expect(kpis).toContainText("112");
   });

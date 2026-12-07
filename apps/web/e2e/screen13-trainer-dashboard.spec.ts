@@ -11,6 +11,7 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
 
     await page.goto("/trainer");
 
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: "Trainer Dashboard" })).toBeVisible();
     const kpis = page.getByTestId("trainer-kpis");
     await expect(kpis).toContainText(String(expected.kpis.active_batches.value));
     await expect(kpis).toContainText(`${expected.kpis.active_batches.students} students`);

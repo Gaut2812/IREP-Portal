@@ -8,6 +8,8 @@ test.describe("Screen 15: Parent View (/parent)", () => {
     await loginAs(page, "parent");
     await page.goto("/parent");
 
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: "Parent View" })).toBeVisible();
+    await expect(page.getByTestId("top-bar").getByTestId("lang-toggle")).toBeVisible();
     await expect(page.getByTestId("ward-name")).toContainText("Priya R · Sem 5 · AI & DS");
     const readiness = page.getByTestId("readiness-card");
     await expect(readiness).toContainText("74");

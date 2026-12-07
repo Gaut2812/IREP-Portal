@@ -277,6 +277,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
         <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
           {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
+          {header && titleInTopBar && (pageSubtitle || pageActions) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">
+              {pageSubtitle && <p className="text-body text-muted min-w-0">{pageSubtitle}</p>}
+              {pageActions && <div className="flex items-center gap-2 ml-auto">{pageActions}</div>}
+            </div>
+          )}
           {children}
         </main>
       </div>

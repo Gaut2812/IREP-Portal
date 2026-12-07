@@ -27,6 +27,12 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     await expect(topBar.getByTestId("profile-button")).toBeVisible();
   });
 
+  test("IREP staff landing page title is in the top bar", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges");
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: "Colleges and MoU terms" })).toBeVisible();
+  });
+
   test("signed-out visitors are sent to the login page", async ({ page }) => {
     await page.goto("/trainer");
     await page.waitForURL("**/login");

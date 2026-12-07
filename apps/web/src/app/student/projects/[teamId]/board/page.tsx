@@ -227,7 +227,7 @@ export default function SprintBoardPage() {
   };
 
   const openNewTask = () => setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3,
-    assignee: board?.can_plan ? "" : board?.viewer_student_id || "", canAssign: !!board?.can_plan, canEstimate: !!board?.can_plan });
+    assignee: board?.viewer_student_id || "", canAssign: !!board?.can_plan, canEstimate: !!board?.can_plan });
   const openEditTask = (task: Task) => setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
     assignee: task.assignee_student_id || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
   const saveTask = async () => {
@@ -438,7 +438,7 @@ export default function SprintBoardPage() {
                 <select disabled={!taskForm.canAssign} value={taskForm.assignee} onChange={(e) => setTaskForm({ ...taskForm, assignee: e.target.value })} data-testid="task-assignee"
                   className="mt-1 w-full px-2 py-2 border border-line rounded-tile bg-surface-2 font-normal">
                   <option value="">{t("board.unassigned")}</option>
-                  {board.member_list.map((mm) => <option key={mm.student_id} value={mm.student_id}>{mm.name}</option>)}
+                  {board.member_list.map((mm) => <option key={mm.student_id} value={mm.student_id}>{mm.name}{mm.student_id === board.viewer_student_id ? " (You)" : ""}</option>)}
                 </select>
               </label>
               <div className="flex gap-2 pt-1">

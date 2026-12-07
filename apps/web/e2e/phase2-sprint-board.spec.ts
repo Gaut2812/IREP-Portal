@@ -22,6 +22,8 @@ test.describe("Sprint Board: project details and cards", () => {
     await page.goto("/student/projects/board");
     const title = `Seat booking tests ${stamp()}`;
     await page.getByTestId("add-task").click();
+    await expect(page.getByTestId("task-assignee")).toHaveValue("std_priya_01");
+    await expect(page.getByTestId("task-assignee").locator("option:checked")).toHaveText("Priya R (You)");
     await page.getByTestId("task-title").fill(title);
     await page.getByTestId("task-tag").selectOption("qa");
     await page.getByTestId("task-points").selectOption("5");
@@ -59,6 +61,8 @@ test.describe("Trainer · Projects", () => {
 
     await page.goto("/trainer/projects");
     await page.getByTestId("project-new").click();
+    await expect(page.getByTestId("member-std_priya_01")).toBeDisabled();
+    await expect(page.getByTestId("project-members")).toContainText("Assigned to Team Phoenix");
     await page.getByTestId("project-name").fill(`Team ${stamp()}`);
     await page.getByTestId("project-title").fill(title);
     await page.getByTestId("project-description-input").fill("Book a reading-room seat from the phone.");

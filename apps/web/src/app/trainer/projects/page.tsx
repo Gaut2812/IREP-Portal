@@ -94,15 +94,14 @@ export default function TrainerProjectsPage() {
     await load();
   });
 
-  // students free to join, plus the ones already in the team being edited, grouped by batch
+  // Show all students in assigned batches; existing memberships remain visible but unavailable.
   const pickable = useMemo(() => {
     const groups: Record<string, StudentRow[]> = {};
     for (const s of students) {
-      if (s.team_id && s.team_id !== editing) continue;
       (groups[s.batch || "—"] ||= []).push(s);
     }
     return groups;
-  }, [students, editing]);
+  }, [students]);
 
   const toggleMember = (id: string) => form && setForm({
     ...form,
@@ -176,15 +175,21 @@ export default function TrainerProjectsPage() {
 
               <fieldset className="space-y-2">
                 <legend className="text-caption font-semibold text-ink-soft">{t("projects.members")} ({form.member_ids.length})</legend>
+                <p className="text-caption text-muted">Students already assigned to another project are shown but cannot be added to a second team.</p>
                 <div className="max-h-56 overflow-y-auto border border-line rounded-tile p-2 space-y-2" data-testid="project-members">
                   {Object.entries(pickable).map(([batch, rows]) => (
                     <div key={batch}>
                       <div className="text-caption font-semibold text-muted">{batch}</div>
-                      {rows.map((s) => (
-                        <label key={s.student_id} className="flex items-center gap-2 text-xs py-0.5">
-                          <input type="checkbox" checked={form.member_ids.includes(s.student_id)} onChange={() => toggleMember(s.student_id)} data-testid={`member-${s.student_id}`} />{s.name}
-                        </label>
-                      ))}
+                      {rows.map((s) => {
+                        const unavailable = !!s.team_id && s.team_id !== editing;
+                        const existing = projects.find(p => p.id === s.team_id);
+                        return (
+                          <label key={s.student_id} className="flex items-center gap-2 text-xs py-0.5">
+                            <input type="checkbox" disabled={unavailable} checked={form.member_ids.includes(s.student_id)} onChange={() => toggleMember(s.student_id)} data-testid={`member-${s.student_id}`} />
+                            <span className="min-w-0">{s.name}{unavailable && <span className="block text-caption text-muted">Assigned to {existing?.name || "another project"}{existing ? ` · ${existing.project_title}` : ""}</span>}</span>
+                          </label>
+                        );
+                      })}
                     </div>
                   ))}
                 </div>

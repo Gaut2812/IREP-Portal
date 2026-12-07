@@ -172,7 +172,7 @@ export default function StudentDashboardPage() {
               <div className="flex flex-wrap items-center justify-between gap-3" data-testid="student-greeting">
                 <div className="min-w-0">
                   <h2 className="text-heading font-semibold text-ink">{data.student.greeting}</h2>
-                  <p className="text-label text-muted mt-0.5">
+                  <p className="text-label text-ink mt-0.5">
                     {t("dashboard.semester")} {data.student.semester} · {data.student.track}{data.student.week_label ? ` · ${data.student.week_label}` : ""}
                   </p>
                 </div>

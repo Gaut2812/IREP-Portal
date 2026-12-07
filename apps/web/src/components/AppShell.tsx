@@ -180,8 +180,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
               title={compact ? item.label : undefined} aria-label={compact ? item.label : undefined}
               className={cn("flex items-center min-h-9 py-2 rounded-tile text-body leading-5 font-medium transition-colors",
                 compact ? "justify-center px-0" : "gap-3 px-3",
-                isActive ? "bg-white/20 text-white shadow-card ring-1 ring-white/25" : "text-white/90 hover:bg-white/15 hover:text-white")}>
-              <Icon className={cn("w-4 h-4 flex-shrink-0", isActive ? "text-white" : "text-white/85")} />
+                isActive ? "bg-black/20 text-white shadow-card ring-1 ring-white/25" : "text-white hover:bg-black/10 hover:text-white")}>
+              <Icon className={cn("w-4 h-4 flex-shrink-0", "text-white")} />
               {!compact && <span className="min-w-0 break-words">{item.label}</span>}
             </Link>
           );
@@ -279,7 +279,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
           {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
           {header && titleInTopBar && (pageSubtitle || pageActions) && (
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">
-              {pageSubtitle && <p className="text-body text-muted min-w-0">{pageSubtitle}</p>}
+              {pageSubtitle && <p className="text-body text-ink min-w-0">{pageSubtitle}</p>}
               {pageActions && <div className="flex items-center gap-2 ml-auto">{pageActions}</div>}
             </div>
           )}

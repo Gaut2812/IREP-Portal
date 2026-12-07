@@ -45,6 +45,9 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
       await loginAs(page, role);
       for (const route of routes) {
         await page.goto(route);
+        await expect(page.locator(".irep-app-shell")).toHaveCSS("background-color", "rgb(0, 179, 167)");
+        await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-color", "rgb(30, 111, 217)");
+        await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-image", "none");
         const bar = page.getByTestId("top-bar");
         const title = bar.getByRole("heading", { level: 1 });
         await expect(title).toBeVisible();
@@ -103,6 +106,7 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     await page.getByTestId("open-nav").click();
     const nav = page.getByTestId("mobile-nav");
     await expect(nav).toBeVisible();
+    await expect(nav).toHaveCSS("background-color", "rgb(30, 111, 217)");
     await nav.getByRole("link", { name: "Message Trainer" }).click();
     await page.waitForURL("**/parent/messages");
     await expect(page.getByTestId("mobile-nav")).toHaveCount(0);

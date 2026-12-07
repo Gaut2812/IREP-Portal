@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 export function BrandMark({ className, rounded = "rounded-tile" }: { className?: string; rounded?: string }) {
   return (
     <span className={cn("relative inline-flex shrink-0 items-center justify-center bg-white shadow-card overflow-hidden", rounded, className)}>
-      <Image src="/icons/logo-mark.png?v=2" alt="IREP" fill sizes="64px" className="object-contain p-[12%]" priority />
+      <Image src="/icons/logo-mark.png" alt="IREP" fill sizes="64px" className="object-contain p-[12%]" priority />
     </span>
   );
 }

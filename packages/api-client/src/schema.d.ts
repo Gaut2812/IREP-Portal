@@ -1805,7 +1805,7 @@ export interface paths {
         put?: never;
         /**
          * Add Task
-         * @description Any team member (or the team's trainer) adds a card to To do of the active sprint.
+         * @description Only an authorized trainer creates tasks in the active sprint.
          */
         post: operations["add_task_api_v1_teams__team_id__tasks_post"];
         delete?: never;
@@ -1826,15 +1826,14 @@ export interface paths {
         post?: never;
         /**
          * Delete Task
-         * @description A student deletes a card they created or own while it is open; the trainer any card. A card with a pull request
-         *     stays (the review history points at it).
+         * @description Only the trainer deletes open tasks; preserve review and change-request history.
          */
         delete: operations["delete_task_api_v1_tasks__task_id__delete"];
         options?: never;
         head?: never;
         /**
          * Edit Task
-         * @description Team members edit any card of their team (title, tag, points, assignee): it is a shared board.
+         * @description Only an authorized trainer may edit an open task.
          */
         patch: operations["edit_task_api_v1_tasks__task_id__patch"];
         trace?: never;

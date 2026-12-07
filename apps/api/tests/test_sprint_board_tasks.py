@@ -101,8 +101,11 @@ def test_trainer_creates_runs_and_deletes_a_project():
     body = {"name": f"Team {uuid.uuid4().hex[:4]}", "project_title": "Library seat booking", "description": "Book a reading-room seat.",
             "goals": "Book a seat\nSee free seats live", "total_sprints": 2, "sprint_goal": "Login and seat map",
             "member_ids": free, "lead_id": free[0]}
-    assert client.post("/api/v1/trainer/projects", headers=ARUN, json={**body, "member_ids": [taken]}).status_code == 409   # already in a team
-    assert client.post("/api/v1/trainer/projects", headers=ARUN, json={**body, "member_ids": ["std_not_mine"]}).status_code == 422
+    assert client.post("/api/v1/trainer/projects", headers=ARUN, json={**body, "member_ids": [taken], "lead_id": taken}).status_code == 409   # already in a team
+    assert client.post("/api/v1/trainer/projects", headers=ARUN, json={**body, "member_ids": ["std_not_mine"], "lead_id": "std_not_mine"}).status_code == 422
+    invalid_lead = client.post("/api/v1/trainer/projects", headers=ARUN, json={**body, "lead_id": taken})
+    assert invalid_lead.status_code == 422
+    assert "team lead must be a team member" in invalid_lead.json()["detail"]
     assert client.post("/api/v1/trainer/projects", headers=PRIYA, json=body).status_code == 403
     made = client.post("/api/v1/trainer/projects", headers=ARUN, json=body)
     assert made.status_code == 201

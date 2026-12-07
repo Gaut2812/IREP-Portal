@@ -16,7 +16,7 @@
   --color-subtle: #94A3B8;       /* placeholders, ids */
 
   /* surfaces and lines */
-  --color-canvas: #00B3A7;       /* page background: teal */
+  --color-canvas: #E8F4FF;       /* page background: light blue */
   --color-surface: #FFFFFF;      /* cards */
   --color-surface-2: #F8FAFC;    /* table head, tiles, hover */
   --color-line: #E2E8F0;         /* card and input borders */
@@ -82,7 +82,7 @@
 /* legacy names kept until every screen moves to the tokens above */
 :root {
   --sidebar-navy: #1E6FD9;
-  --page-bg: #00B3A7;
+  --page-bg: #E8F4FF;
   --card-white: #FFFFFF;
   --card-border: #E2E8F0;
   --heading-text: #0F1F3A;

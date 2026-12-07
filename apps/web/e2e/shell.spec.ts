@@ -45,7 +45,7 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
       await loginAs(page, role);
       for (const route of routes) {
         await page.goto(route);
-        await expect(page.locator(".irep-app-shell")).toHaveCSS("background-color", "rgb(0, 179, 167)");
+        await expect(page.locator(".irep-app-shell")).toHaveCSS("background-color", "rgb(232, 244, 255)");
         await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-color", "rgb(30, 111, 217)");
         await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-image", "none");
         const bar = page.getByTestId("top-bar");

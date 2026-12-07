@@ -23,7 +23,7 @@ interface AppShellProps {
   children: React.ReactNode;
   /** The screen's h1, shown in the page body or top bar. */
   pageTitle?: string;
-  /** Move the page title into the sticky top bar instead of the body. */
+  /** Defaults to true: show the page title in the sticky top bar. */
   titleInTopBar?: boolean;
   /** One line under the title. */
   pageSubtitle?: React.ReactNode;
@@ -33,7 +33,7 @@ interface AppShellProps {
   header?: boolean;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = false }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = true }) => {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { language, canUseTamil, toggleLanguage, t } = useLanguage();
@@ -275,7 +275,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         </div>
         </header>
 
-        <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
+        <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
           {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
           {header && titleInTopBar && (pageSubtitle || pageActions) && (
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">

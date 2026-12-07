@@ -33,6 +33,34 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: "Colleges and MoU terms" })).toBeVisible();
   });
 
+  for (const [role, routes] of [
+    ["student", ["/student/courses", "/student/coding", "/student/tests"]],
+    ["trainer", ["/trainer/batches", "/trainer/live"]],
+    ["college", ["/college/structure", "/college/readiness"]],
+    ["parent", ["/parent/reports", "/parent/attendance"]],
+    ["admin", ["/admin/usage", "/admin/content"]],
+  ] as const) {
+    test(`${role} modules show one page title in the top bar`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAs(page, role);
+      for (const route of routes) {
+        await page.goto(route);
+        const bar = page.getByTestId("top-bar");
+        const title = bar.getByRole("heading", { level: 1 });
+        await expect(title).toBeVisible();
+        await expect(title).not.toBeEmpty();
+        await expect(page.locator("main h1")).toHaveCount(0);
+        await expect(bar.locator("input")).toHaveCount(0);
+        await expect(bar.getByTestId("notification-bell")).toBeVisible();
+        await expect(bar.getByTestId("profile-button")).toBeVisible();
+        await expect(bar.getByTestId("lang-toggle")).toHaveCount(role === "parent" ? 1 : 0);
+        if (route === "/college/structure" || route === "/trainer/live") {
+          await expect(page.getByTestId("top-bar-page-details")).toBeVisible();
+        }
+      }
+    });
+  }
+
   test("signed-out visitors are sent to the login page", async ({ page }) => {
     await page.goto("/trainer");
     await page.waitForURL("**/login");

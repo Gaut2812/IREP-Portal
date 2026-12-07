@@ -40,6 +40,18 @@ test.describe("Screen 01: Sign-in (/login)", () => {
     await page.waitForURL("**/trainer");
   });
 
+  test("login uses the shared Azure Blue and Light Blue theme", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/login");
+    await expect(page.getByTestId("login-brand-panel")).toHaveCSS("background-color", "rgb(30, 111, 217)");
+    await expect(page.getByTestId("login-form-panel")).toHaveCSS("background-color", "rgb(232, 244, 255)");
+    await expect(page.getByTestId("login-brand-panel").getByText("IREP Portal", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId("login-brand-panel")).toBeHidden();
+    await expect(page.getByTestId("login-form-panel")).toHaveCSS("background-color", "rgb(232, 244, 255)");
+    await expect(page.getByTestId("login-submit")).toBeVisible();
+  });
+
   test("empty fields show inline errors", async ({ page }) => {
     await page.goto("/login");
     await page.getByTestId("login-identifier").fill("");

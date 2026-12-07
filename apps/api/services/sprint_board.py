@@ -74,17 +74,20 @@ def is_team_lead(db: Session, team: Team, student_id: Optional[str]) -> bool:
         team_id=team.id, student_id=student_id, role="lead")).first())
 
 
-def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool, lead: bool, active: bool, has_pr: bool):
-    owner = bool(student_id and student_id == (task.assignee_student_id or task.created_by_student_id))
-    manage = trainer or lead
-    editable = active and task.column_name in ("todo", "in_progress") and (manage or owner)
+def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool, active: bool, has_pr: bool):
+    # Team lead is a team designation, not a grant of trainer privileges.
+    owner = bool(student_id and student_id == task.assignee_student_id)
+    manage = trainer
+    editable = active and task.column_name in ("todo", "in_progress") and trainer
     # A submitted task is locked until the trainer requests changes or approves it.
     allowed = [task.column_name]
     if active:
         if task.column_name == "todo" and (manage or owner):
             allowed.append("in_progress")
         elif task.column_name == "in_progress" and (manage or owner):
-            allowed.extend(["todo", "code_review"])
+            if trainer:
+                allowed.append("todo")
+            allowed.append("code_review")
         elif task.column_name == "code_review" and trainer:
             allowed.append("in_progress")
             if not has_pr:
@@ -109,12 +112,8 @@ def initials(name: str) -> str:
 
 
 def can_delete_task(task: SprintTask, has_pr: bool, viewer_student_id: Optional[str], is_trainer: bool) -> bool:
-    """Trainers delete any task without a pull request; students delete their own (created or assigned) open ones."""
-    if has_pr or task.column_name not in ("todo", "in_progress"):
-        return False
-    if is_trainer:
-        return True
-    return bool(viewer_student_id) and task.column_name != "done" and viewer_student_id in (task.created_by_student_id, task.assignee_student_id)
+    """Only trainers may delete open tasks without review history."""
+    return bool(is_trainer and not has_pr and task.column_name in ("todo", "in_progress"))
 
 
 def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None,
@@ -122,7 +121,6 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
     now = now or datetime.datetime.now()
     sprint = visible_sprint(db, team)
     active = bool(sprint and sprint.status == "active")
-    lead = is_team_lead(db, team, viewer_student_id)
     tasks = db.execute(
         select(SprintTask).where(SprintTask.team_id == team.id, SprintTask.sprint_id == (sprint.id if sprint else None))
         .order_by(SprintTask.position, SprintTask.id)
@@ -138,7 +136,7 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
             "pr_number": t.pr_number, "pr_status": pr.status if pr else None, "pr_id": pr.id if pr else None, "position": t.position,
             "assignee_student_id": t.assignee_student_id, "created_by_student_id": t.created_by_student_id,
             "can_delete": bool(active and t.id not in change_tasks and can_delete_task(t, bool(pr or t.pr_number), viewer_student_id, is_trainer)),
-            **task_permissions(t, viewer_student_id, is_trainer, lead, active, bool(pr or t.pr_number)),
+            **task_permissions(t, viewer_student_id, is_trainer, active, bool(pr or t.pr_number)),
         })
     total = sum(t.story_points for t in tasks)
     done = sum(t.story_points for t in tasks if t.column_name == "done")
@@ -163,7 +161,7 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
                  "goals": [g.strip(" -•\t") for g in (team.goals or "").splitlines() if g.strip(" -•\t")]},
         "member_list": team_members(db, team),
         "can_manage": is_trainer,
-        "can_plan": is_trainer or lead,
+        "can_plan": is_trainer,
         "viewer_student_id": viewer_student_id,
         "standup_submitted": bool(viewer_student_id and active and db.execute(select(Standup.id).filter_by(sprint_id=sprint.id, student_id=viewer_student_id, standup_date=now.date())).first()),
         "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "ends_week": sprint.ends_week, "goal": sprint.goal, "status": sprint.status} if sprint else None,

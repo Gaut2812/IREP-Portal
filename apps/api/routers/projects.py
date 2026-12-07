@@ -15,7 +15,7 @@ from core.tenant import get_student_for_user
 from models.schema import Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User, StudentProject
 from core.tenant import get_trainer_batch_ids, get_trainer_for_user
 from services.sprint_board import (team_for_user, active_sprint, build_board, move_task, verify_github, team_members, initials,
-                                   can_delete_task, visible_sprint, require_active_task, is_team_lead, task_permissions, has_verified_merge)
+                                   can_delete_task, visible_sprint, require_active_task, task_permissions, has_verified_merge)
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.notifications import notify_user
@@ -105,22 +105,18 @@ def _task_for_member(db: Session, task_id: str, user: TokenPayload):
 
 
 @router.post("/teams/{team_id}/tasks", status_code=201)
-def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """Any team member (or the team's trainer) adds a card to To do of the active sprint."""
+def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only an authorized trainer creates tasks in the active sprint."""
     team = team_for_user(db, team_id, current_user)
     sprint = active_sprint(db, team)
     if sprint is None:
         raise HTTPException(status_code=409, detail="This project has no active sprint; ask your trainer to start one")
-    viewer, trainer = _viewer(db, current_user)
-    lead = is_team_lead(db, team, viewer)
-    if not trainer and not lead and (req.assignee_student_id not in (None, viewer) or req.story_points != 3):
-        raise HTTPException(status_code=403, detail="Students can create self-assigned tasks with the default estimate")
     if len(req.title.strip()) < 3:
         raise HTTPException(status_code=422, detail="Enter a task title")
     task = SprintTask(id=f"task_{uuid.uuid4().hex[:12]}", college_id=team.college_id, project_id=team.project_id or team.id,
                       title=req.title.strip(), tag=TAG_TYPES[req.tag_type], tag_type=req.tag_type, column_name="todo",
-                      story_points=req.story_points, team_id=team.id, sprint_id=sprint.id, position=999, created_by_student_id=viewer)
-    _assign(db, team, task, req.assignee_student_id or (viewer if not trainer and not lead else None))
+                      story_points=req.story_points, team_id=team.id, sprint_id=sprint.id, position=999, created_by_student_id=None)
+    _assign(db, team, task, req.assignee_student_id)
     db.add(task)
     db.flush()
     move_task(db, task, "todo", 0)
@@ -131,19 +127,18 @@ def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(req
 
 
 @router.patch("/tasks/{task_id}")
-def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """Only authorized members may edit open tasks; planning controls are restricted."""
+def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only an authorized trainer may edit an open task."""
     task, team = _task_for_member(db, task_id, current_user)
     require_active_task(db, team, task)
     viewer, trainer = _viewer(db, current_user)
-    lead = is_team_lead(db, team, viewer)
-    permissions = task_permissions(task, viewer, trainer, lead, True, bool(task.pr_number))
+    permissions = task_permissions(task, viewer, trainer, True, bool(task.pr_number))
     if not permissions["can_edit"]:
         raise HTTPException(status_code=403, detail="This task cannot be edited by you")
     if req.story_points is not None and req.story_points != task.story_points and not permissions["can_estimate"]:
-        raise HTTPException(status_code=403, detail="Only the trainer or team lead can estimate To Do tasks")
+        raise HTTPException(status_code=403, detail="Only the trainer can estimate To Do tasks")
     if (req.unassign or (req.assignee_student_id and req.assignee_student_id != task.assignee_student_id)) and not permissions["can_assign"]:
-        raise HTTPException(status_code=403, detail="Only the trainer or team lead can reassign tasks")
+        raise HTTPException(status_code=403, detail="Only the trainer can reassign tasks")
     if req.title is not None:
         if len(req.title.strip()) < 3:
             raise HTTPException(status_code=422, detail="Enter a task title")
@@ -163,16 +158,15 @@ def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(
 
 
 @router.delete("/tasks/{task_id}")
-def delete_task(task_id: str, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """A student deletes a card they created or own while it is open; the trainer any card. A card with a pull request
-    stays (the review history points at it)."""
+def delete_task(task_id: str, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only the trainer deletes open tasks; preserve review and change-request history."""
     task, team = _task_for_member(db, task_id, current_user)
     require_active_task(db, team, task)
     viewer, trainer = _viewer(db, current_user)
     has_pr = bool(task.pr_number) or db.execute(select(PullRequest.id).where(PullRequest.task_id == task.id)).first() is not None
     if not can_delete_task(task, has_pr, viewer, trainer):
         raise HTTPException(status_code=403 if not has_pr else 409,
-                            detail="This card has a pull request, so it stays" if has_pr else "You can delete only your own open cards")
+                            detail="This card has a pull request, so it stays" if has_pr else "Only open tasks can be deleted")
     if db.execute(select(ChangeRequest.id).where(ChangeRequest.task_id == task.id)).first():
         raise HTTPException(status_code=409, detail="This card came from a change request; close the request instead")
     record_audit(db, current_user, "board.task_deleted", "sprint_task", task.id, {"team_id": team.id, "title": task.title})
@@ -424,9 +418,10 @@ def move(task_id: str, req: MoveRequest, current_user: TokenPayload = Depends(re
     if req.column not in ("todo", "in_progress", "code_review", "done"):
         raise HTTPException(status_code=422, detail="Unknown column")
     viewer, trainer = _viewer(db, current_user)
-    lead = is_team_lead(db, team, viewer)
+    if not trainer and task.assignee_student_id != viewer:
+        raise HTTPException(status_code=403, detail="You can update only tasks assigned to you")
     has_pr = bool(task.pr_number) or db.execute(select(PullRequest.id).filter_by(task_id=task.id)).first() is not None
-    allowed = task_permissions(task, viewer, trainer, lead, True, has_pr)["allowed_columns"]
+    allowed = task_permissions(task, viewer, trainer, True, has_pr)["allowed_columns"]
     if req.column not in allowed:
         raise HTTPException(status_code=409, detail="Invalid transition; submit work for trainer review before completion")
     if req.column == task.column_name:

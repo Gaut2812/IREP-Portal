@@ -17,37 +17,19 @@ test.describe("Sprint Board: project details and cards", () => {
     await expect(details.getByRole("link", { name: /irep-demo\/clinic-appointment-system/ })).toBeVisible();
   });
 
-  test("a student adds a card, edits it and deletes it", async ({ page }) => {
+  test("student lead has no task planning controls", async ({ page }) => {
     await loginAs(page, "student");
     await page.goto("/student/projects/board");
-    const title = `Seat booking tests ${stamp()}`;
-    await page.getByTestId("add-task").click();
-    await expect(page.getByTestId("task-assignee")).toHaveValue("std_priya_01");
-    await expect(page.getByTestId("task-assignee").locator("option:checked")).toHaveText("Priya R (You)");
-    await page.getByTestId("task-title").fill(title);
-    await page.getByTestId("task-tag").selectOption("qa");
-    await page.getByTestId("task-points").selectOption("5");
-    await page.getByTestId("task-save").click();
-    const todo = page.getByTestId("col-todo");
-    await expect(todo).toContainText(title);
-    const card = todo.locator("[data-testid^='card-']").filter({ hasText: title });
-    await expect(card).toContainText("5 pts");
-
-    await card.locator("[data-testid^='edit-']").click();
-    await page.getByTestId("task-title").fill(`${title} (edited)`);
-    await page.getByTestId("task-save").click();
-    await expect(todo).toContainText(`${title} (edited)`);
-
-    await todo.locator("[data-testid^='card-']").filter({ hasText: `${title} (edited)` }).locator("[data-testid^='delete-']").click();
-    await expect(page.getByTestId("confirm-delete-name")).toContainText(title);
-    await page.getByTestId("confirm-delete-ok").click();
-    await expect(todo).not.toContainText(title);
+    await expect(page.getByTestId("board-header")).toBeVisible();
+    await expect(page.getByTestId("add-task")).toHaveCount(0);
+    await expect(page.locator('[data-testid^="edit-task_"]')).toHaveCount(0);
+    await expect(page.getByTestId("standup-button")).toBeVisible();
   });
 
   test("student board remains English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/projects/board");
-    await expect(page.getByTestId("add-task")).toContainText("Add task");
+    await expect(page.getByTestId("add-task")).toHaveCount(0);
     await expect(page.getByTestId("project-details")).toContainText("Project details");
   });
 });
@@ -76,6 +58,7 @@ test.describe("Trainer · Projects", () => {
     await expect(card).toContainText("Sprint 1 of 3");
     await card.getByTestId("project-open-board").click();
     await expect(page.getByTestId("project-description")).toContainText("reading-room seat");
+    await expect(page.getByTestId("add-task")).toBeVisible();
     await page.goBack();
 
     await page.getByTestId("project-card").filter({ hasText: title }).getByTestId("project-delete").click();

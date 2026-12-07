@@ -46,32 +46,27 @@ def test_board_shows_project_details_and_members():
     assert client.get(f"/api/v1/teams/{TEAM}/board", headers=ARUN).json()["can_manage"] is True
 
 
-def test_student_adds_edits_and_deletes_own_card(cleanup_tasks):
-    board = client.get(f"/api/v1/teams/{TEAM}/board", headers=PRIYA).json()
-    other = next(m for m in board["member_list"] if m["name"] != "Priya R")
-    r = client.post(f"/api/v1/teams/{TEAM}/tasks", headers=PRIYA,
-                    json={"title": "Write booking API tests", "tag_type": "qa", "story_points": 2, "assignee_student_id": other["student_id"]})
+def test_trainer_creates_and_edits_card_student_cannot(cleanup_tasks):
+    body = {"title": "Write booking API tests", "tag_type": "qa", "story_points": 2, "assignee_student_id": "std_priya_01"}
+    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=PRIYA, json=body).status_code == 403
+    r = client.post(f"/api/v1/teams/{TEAM}/tasks", headers=ARUN, json=body)
     assert r.status_code == 201
     tid = r.json()["task_id"]
     cleanup_tasks.append(tid)
-    todo = next(c for c in client.get(f"/api/v1/teams/{TEAM}/board", headers=PRIYA).json()["columns"] if c["key"] == "todo")
-    card = next(t for t in todo["tasks"] if t["id"] == tid)
-    assert card["tag"] == "QA" and card["assignee_name"] == other["name"] and card["can_delete"] is True and todo["tasks"][0]["id"] == tid
-
-    assert client.patch(f"/api/v1/tasks/{tid}", headers=PRIYA, json={"title": "Write booking API tests (pytest)", "story_points": 3, "unassign": True}).status_code == 200
-    with SessionLocal() as db:
-        t = db.get(SprintTask, tid)
-        assert t.title.endswith("(pytest)") and t.story_points == 3 and t.assignee_student_id is None and t.created_by_student_id == "std_priya_01"
-    assert client.delete(f"/api/v1/tasks/{tid}", headers=PRIYA).status_code == 200
-    with SessionLocal() as db:
-        assert db.get(SprintTask, tid) is None
+    assert client.patch(f"/api/v1/tasks/{tid}", headers=PRIYA, json={"story_points": 8}).status_code == 403
+    assert client.delete(f"/api/v1/tasks/{tid}", headers=PRIYA).status_code == 403
+    assert client.patch(f"/api/v1/tasks/{tid}", headers=ARUN, json={"story_points": 5}).status_code == 200
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=PRIYA, json={"column": "in_progress"}).status_code == 200
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=PRIYA, json={"column": "code_review"}).status_code == 200
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=PRIYA, json={"column": "done"}).status_code == 409
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=ARUN, json={"column": "done"}).status_code == 200
 
 
 def test_card_rules():
-    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=PRIYA,
+    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=ARUN,
                        json={"title": "Assign outside", "assignee_student_id": "std_cse_2_001_6c05"}).status_code == 422   # not a member
     assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=RAMESH, json={"title": "Parent card"}).status_code == 403
-    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=_h("usr_priya_01", "student", "col_other_999"), json={"title": "x y z"}).status_code == 404
+    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=_h("usr_priya_01", "student", "col_other_999"), json={"title": "x y z"}).status_code == 403
     with SessionLocal() as db:
         cards = db.execute(select(SprintTask).where(SprintTask.team_id == TEAM)).scalars().all()
         reviewed = set(db.execute(select(PullRequest.task_id)).scalars())
@@ -88,17 +83,14 @@ def test_member_permissions(cleanup_tasks):
         student = db.get(Student, member.student_id)
         auth = _h(student.user_id, "student")
         sid = student.id
-    r = client.post(f"/api/v1/teams/{TEAM}/tasks", headers=auth, json={"title": "Individual contribution"})
+    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=auth, json={"title": "Individual contribution"}).status_code == 403
+    r = client.post(f"/api/v1/teams/{TEAM}/tasks", headers=ARUN, json={"title": "Assigned contribution", "assignee_student_id": sid})
     assert r.status_code == 201
     tid = r.json()["task_id"]
     cleanup_tasks.append(tid)
-    with SessionLocal() as db:
-        assert db.get(SprintTask, tid).assignee_student_id == sid
-    assert client.patch(f"/api/v1/tasks/{tid}", headers=auth, json={"story_points": 8}).status_code == 403
-    assert client.patch(f"/api/v1/tasks/{tid}", headers=auth, json={"title": "Updated task title"}).status_code == 200
-    assert client.patch("/api/v1/tasks/task_04", headers=auth, json={"title": "Not my task"}).status_code == 403
-    assert client.post(f"/api/v1/teams/{TEAM}/tasks", headers=auth,
-        json={"title": "Assign to lead", "assignee_student_id": "std_priya_01"}).status_code == 403
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=PRIYA, json={"column": "in_progress"}).status_code == 403
+    assert client.patch(f"/api/v1/tasks/{tid}", headers=auth, json={"title": "Not allowed"}).status_code == 403
+    assert client.patch(f"/api/v1/tasks/{tid}/move", headers=auth, json={"column": "in_progress"}).status_code == 200
 
 
 def test_trainer_creates_runs_and_deletes_a_project():

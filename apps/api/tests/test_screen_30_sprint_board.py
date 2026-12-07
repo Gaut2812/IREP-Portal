@@ -68,7 +68,7 @@ def test_board_matches_pdf6():
 
 
 def test_move_reorders_and_persists():
-    r = client.patch("/api/v1/tasks/task_03/move", json={"column": "in_progress", "position": 0}, headers=PRIYA)
+    r = client.patch("/api/v1/tasks/task_03/move", json={"column": "in_progress", "position": 0}, headers=ARUN)
     assert r.status_code == 200 and r.json()["position"] == 0
     cols = _cols(client.get("/api/v1/teams/team_phoenix/board", headers=PRIYA).json())
     assert cols["in_progress"][0] == "task_03" and "task_03" not in cols["todo"]
@@ -99,13 +99,13 @@ def test_done_requires_approved_pull_request():
 
 
 def test_students_cannot_skip_review_and_completed_tasks_are_locked():
-    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=PRIYA).status_code == 409
-    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "in_progress"}, headers=PRIYA).status_code == 200
-    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "code_review"}, headers=PRIYA).status_code == 200
-    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=PRIYA).status_code == 409
-    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "done"}, headers=ARUN).status_code == 200
-    assert client.patch("/api/v1/tasks/task_03", json={"story_points": 13}, headers=PRIYA).status_code == 403
-    assert client.delete("/api/v1/tasks/task_03", headers=ARUN).status_code == 403
+    assert client.patch("/api/v1/tasks/task_03/move", json={"column": "in_progress"}, headers=PRIYA).status_code == 403
+    assert client.patch("/api/v1/tasks/task_04/move", json={"column": "done"}, headers=PRIYA).status_code == 409
+    assert client.patch("/api/v1/tasks/task_04/move", json={"column": "code_review"}, headers=PRIYA).status_code == 200
+    assert client.patch("/api/v1/tasks/task_04/move", json={"column": "done"}, headers=PRIYA).status_code == 409
+    assert client.patch("/api/v1/tasks/task_04/move", json={"column": "done"}, headers=ARUN).status_code == 200
+    assert client.patch("/api/v1/tasks/task_04", json={"story_points": 13}, headers=PRIYA).status_code == 403
+    assert client.delete("/api/v1/tasks/task_04", headers=ARUN).status_code == 403
 
 
 def test_standup_upsert_and_list():

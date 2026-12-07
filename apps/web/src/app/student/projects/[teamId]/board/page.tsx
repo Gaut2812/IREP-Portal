@@ -49,8 +49,8 @@ function fill(template: string, vars: Record<string, string | number>) {
   return Object.entries(vars).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), template);
 }
 
-function Card({ task, col, onMove, onEdit, onDelete, t }: {
-  task: Task; col: ColKey; onMove: (id: string, to: ColKey) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
+function Card({ task, col, canManage, viewerId, onMove, onEdit, onDelete, t }: {
+  task: Task; col: ColKey; canManage: boolean; viewerId: string | null; onMove: (id: string, to: ColKey) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id, data: { col }, disabled: task.allowed_columns.length <= 1 });
   const style = { transform: CSS.Translate.toString(transform), zIndex: isDragging ? 50 : undefined };
@@ -63,8 +63,8 @@ function Card({ task, col, onMove, onEdit, onDelete, t }: {
       </div>
       <div className="flex items-center gap-1 justify-end -mt-1">
         <span className="text-caption text-subtle mr-auto">{task.story_points} {t("board.pts")}</span>
-        {task.can_edit && <button type="button" onClick={() => onEdit(task)} className="p-1 rounded-tile text-subtle hover:text-brand hover:bg-brand-soft" aria-label={`${t("board.edit_task")}: ${task.title}`} data-testid={`edit-${task.id}`}><Pencil className="w-3.5 h-3.5" /></button>}
-        {task.can_delete && <button type="button" onClick={() => onDelete(task)} className="p-1 rounded-tile text-subtle hover:text-danger hover:bg-danger-soft" aria-label={`${t("board.delete_task")}: ${task.title}`} data-testid={`delete-${task.id}`}><Trash2 className="w-3.5 h-3.5" /></button>}
+        {canManage && task.can_edit && <button type="button" onClick={() => onEdit(task)} className="p-1 rounded-tile text-subtle hover:text-brand hover:bg-brand-soft" aria-label={`${t("board.edit_task")}: ${task.title}`} data-testid={`edit-${task.id}`}><Pencil className="w-3.5 h-3.5" /></button>}
+        {canManage && task.can_delete && <button type="button" onClick={() => onDelete(task)} className="p-1 rounded-tile text-subtle hover:text-danger hover:bg-danger-soft" aria-label={`${t("board.delete_task")}: ${task.title}`} data-testid={`delete-${task.id}`}><Trash2 className="w-3.5 h-3.5" /></button>}
       </div>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -77,11 +77,20 @@ function Card({ task, col, onMove, onEdit, onDelete, t }: {
         </div>
         <span className={`w-6 h-6 rounded-full ${AVATAR[col]} text-white text-caption font-semibold flex items-center justify-center flex-shrink-0`} title={task.assignee_name}>{task.assignee_initials}</span>
       </div>
+      <p className="text-caption text-muted">Assigned to: {task.assignee_name}{viewerId && task.assignee_student_id === viewerId ? " (You)" : ""}</p>
+      {canManage ? <>
       <label className="sr-only" htmlFor={`move-${task.id}`}>{t("board.move_to")}</label>
       <select id={`move-${task.id}`} value={col} disabled={task.allowed_columns.length <= 1} onChange={(e) => onMove(task.id, e.target.value as ColKey)}
         className="w-full text-caption text-muted bg-surface-2 border border-line rounded px-1 py-0.5 focus:outline-none focus:border-brand" data-testid={`move-${task.id}`}>
         {task.allowed_columns.map((c) => <option key={c} value={c}>{t("board.move_to")}: {t(`board.col_${c}`)}</option>)}
       </select>
+      {col === "code_review" && task.allowed_columns.includes("done") && <button type="button" onClick={() => onMove(task.id, "done")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`approve-${task.id}`}>Approve task</button>}
+      {col === "code_review" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile border border-line text-xs font-semibold" data-testid={`request-changes-${task.id}`}>Request changes</button>}
+      </> : <>
+        {col === "todo" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`start-${task.id}`}>Start task</button>}
+        {col === "in_progress" && task.allowed_columns.includes("code_review") && <button type="button" onClick={() => onMove(task.id, "code_review")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`submit-${task.id}`}>Submit for review</button>}
+        {col === "code_review" && <p className="text-caption text-muted">Awaiting trainer review{task.pr_status === "approved" ? " / GitHub merge" : ""}</p>}
+      </>}
     </div>
   );
 }
@@ -226,12 +235,17 @@ export default function SprintBoardPage() {
     }
   };
 
-  const openNewTask = () => setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3,
-    assignee: board?.viewer_student_id || "", canAssign: !!board?.can_plan, canEstimate: !!board?.can_plan });
-  const openEditTask = (task: Task) => setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
-    assignee: task.assignee_student_id || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
+  const openNewTask = () => {
+    if (!board?.can_manage || board.sprint?.status !== "active") return;
+    setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3, assignee: "", canAssign: true, canEstimate: true });
+  };
+  const openEditTask = (task: Task) => {
+    if (!board?.can_manage || !task.can_edit) return;
+    setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
+      assignee: task.assignee_student_id || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
+  };
   const saveTask = async () => {
-    if (!taskForm || taskForm.title.trim().length < 3) return;
+    if (!board?.can_manage || !taskForm || taskForm.title.trim().length < 3) return;
     setSavingTask(true);
     try {
       const body = { title: taskForm.title.trim(), tag_type: taskForm.tag_type, ...(taskForm.canEstimate || !taskForm.id ? { story_points: taskForm.story_points } : {}) };
@@ -290,9 +304,9 @@ export default function SprintBoardPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                <button onClick={openNewTask} disabled={board.sprint?.status !== "active"} className="px-3.5 py-1.5 border border-brand text-brand hover:bg-brand-soft text-xs font-semibold rounded-tile flex items-center gap-1.5 disabled:opacity-50" data-testid="add-task">
+                {board.can_manage && <button onClick={openNewTask} disabled={board.sprint?.status !== "active"} className="px-3.5 py-1.5 border border-brand text-brand hover:bg-brand-soft text-xs font-semibold rounded-tile flex items-center gap-1.5 disabled:opacity-50" data-testid="add-task">
                   <Plus className="w-3.5 h-3.5" /><span>{t("board.add_task")}</span>
-                </button>
+                </button>}
                 {board.can_manage ? <button onClick={viewStandups} disabled={!board.sprint || standupLoading} className="px-3.5 py-1.5 border border-brand text-brand text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="view-standups">View stand-ups ({board.standups_today})</button> : <button disabled={board.sprint?.status !== "active"} onClick={() => setStandupOpen(true)} className="px-3.5 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-tile shadow-card flex items-center gap-1.5" data-testid="standup-button">
                   {board.standup_submitted ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
                   <span>{board.standup_submitted ? t("board.standup_done") : t("board.daily_standup")}</span>
@@ -333,7 +347,7 @@ export default function SprintBoardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {board.columns.map((c) => (
                     <Column key={c.key} col={c.key} tasks={c.tasks} t={t}>
-                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} onMove={(id, to) => move(id, to)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
+                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} canManage={board.can_manage} viewerId={board.viewer_student_id} onMove={(id, to) => move(id, to)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
                     </Column>
                   ))}
                 </div>
@@ -412,7 +426,7 @@ export default function SprintBoardPage() {
           </div>
         )}
 
-        {taskForm && board && (
+        {taskForm && board?.can_manage && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" data-testid="task-dialog">
             <div className="bg-white rounded-card max-w-md w-full p-6 space-y-3 shadow-pop border border-line">
               <h3 id="task-dialog-title" className="text-base font-semibold text-ink">{taskForm.id ? t("board.edit_task") : t("board.add_task")}</h3>
@@ -449,7 +463,7 @@ export default function SprintBoardPage() {
           </div>
         )}
 
-        {delTask && (
+        {delTask && board?.can_manage && (
           <ConfirmDelete itemName={delTask.title}
             onConfirm={async () => { await fetchApi(`/tasks/${delTask.id}`, { method: "DELETE" }); setToast({ text: t("board.task_deleted"), ok: true }); await load(); }}
             onClose={() => setDelTask(null)} />

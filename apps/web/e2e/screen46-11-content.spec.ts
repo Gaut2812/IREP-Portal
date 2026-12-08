@@ -3,7 +3,7 @@ import { loginAs } from "./helpers/auth";
 
 /** Screens 46 Content library and 11 My courses. Spec: docs/screens/46-11-content-and-courses.md */
 test.describe("Screens 46 and 11: content library (/admin/content) and my courses (/student/courses)", () => {
-  test("staff publish a course; the student reads it and finishing a lesson raises the skill bar", { tag: ["@L12", "@L33"] }, async ({ page, browser }) => {
+  test("staff publish a course; the student reads it and finishing a lesson records learning progress", { tag: ["@L12", "@L33"] }, async ({ page, browser }) => {
     const title = `Presenting your project ${Date.now().toString(36).slice(-5)}`;
     await loginAs(page, "admin");
     await page.goto("/admin/content");
@@ -34,7 +34,7 @@ test.describe("Screens 46 and 11: content library (/admin/content) and my course
     await student.getByRole("button", { name: /Structure a five-minute demo/ }).click();
     await expect(student.getByTestId("lesson-body")).toContainText("Problem, approach");
     await student.getByTestId("lesson-complete").click();
-    await expect(student.getByTestId("skill-updated")).toHaveText("Your skill bar is now 100%");
+    await expect(student.getByTestId("progress-updated")).toHaveText("Learning progress: 100%");
     await expect(student.getByTestId("lesson-done")).toBeVisible();
     await ctx.close();
 

@@ -1,6 +1,6 @@
 "use client";
 
-/** Screen 11 · a course's lessons; completing one feeds the dashboard skill bar (link L33). The intro video plays at
+/** Screen 11 · a course's lessons; completion records learning progress only. The intro video plays at
  *  the top, a lesson's video inside it, `?lesson=<id>` opens that lesson, and "Next lesson" moves on. */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -22,7 +22,8 @@ export default function CoursePage() {
   const { courseId } = useParams<{ courseId: string }>();
   const [data, setData] = useState<Data | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [skill, setSkill] = useState<number | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const opened = useRef(false);
 
@@ -45,12 +46,17 @@ export default function CoursePage() {
   useEffect(() => { if (open) document.getElementById(`lesson-${open}`)?.scrollIntoView({ block: "start", behavior: "smooth" }); }, [open]);
 
   const complete = async (l: LessonRow) => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
     try {
-      const r = await fetchApi<{ skill_pct: number }>(`/student/lessons/${l.id}/complete`, { method: "POST" });
-      setSkill(r.skill_pct);
+      const r = await fetchApi<{ course_pct: number }>(`/student/lessons/${l.id}/complete`, { method: "POST" });
+      setProgress(r.course_pct);
       await load();
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : t("courses.save_failed"));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -74,7 +80,12 @@ export default function CoursePage() {
               <PlayCircle className="w-4 h-4" />{t("courses.continue_where")}
             </button>
           )}
-          {skill !== null && <p className="text-xs text-success font-semibold" data-testid="skill-updated">{t("courses.skill_now")} {skill}%</p>}
+          {data && <div className="bg-white rounded-card border border-line p-4 space-y-2">
+            <div className="flex justify-between text-sm"><span className="font-semibold">Learning progress</span><span>{data.lessons.filter((l) => l.completed).length}/{data.lessons.length} lessons</span></div>
+            <div className="h-2 bg-line-soft rounded-full overflow-hidden"><div className="h-full bg-brand" style={{ width: `${data.lessons.length ? Math.round(100 * data.lessons.filter((l) => l.completed).length / data.lessons.length) : 0}%` }} /></div>
+            <p className="text-xs text-muted">Completing lessons does not change assessed skill scores.</p>
+          </div>}
+          {progress !== null && <p role="status" className="text-xs text-success font-semibold" data-testid="progress-updated">Learning progress: {progress}%</p>}
           <ol className="space-y-2" data-testid="lessons">
             {data?.lessons.map((l) => (
               <li key={l.id} id={`lesson-${l.id}`} className="bg-white rounded-card border border-line scroll-mt-24" data-testid="lesson">
@@ -94,7 +105,7 @@ export default function CoursePage() {
                     )}
                     <div className="text-xs text-ink-soft whitespace-pre-wrap leading-relaxed" data-testid="lesson-body">{l.body}</div>
                     <div className="flex flex-wrap gap-2">
-                      {!l.completed && <button type="button" onClick={() => complete(l)} data-testid="lesson-complete" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile">{t("courses.mark_done")}</button>}
+                      {!l.completed && <button type="button" onClick={() => complete(l)} disabled={saving} data-testid="lesson-complete" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile">{t("courses.mark_done")}</button>}
                       {nextAfter(l) && (
                         <button type="button" onClick={() => setOpen(nextAfter(l)!.id)} data-testid="lesson-next"
                           className="px-3 py-1.5 border border-brand text-brand text-xs font-semibold rounded-tile inline-flex items-center gap-1">

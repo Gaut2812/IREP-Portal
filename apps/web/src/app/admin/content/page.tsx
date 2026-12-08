@@ -124,7 +124,7 @@ export default function ContentLibraryPage() {
                   <input className={cls} placeholder={t("content.title_ta")} value={courseForm.title_ta} data-testid="course-title-ta" onChange={(e) => setCourseForm({ ...courseForm, title_ta: e.target.value })} />
                   <div className="grid grid-cols-3 gap-2">
                     <select className={cls} value={courseForm.semester} onChange={(e) => setCourseForm({ ...courseForm, semester: e.target.value })} aria-label={t("content.semester")} data-testid="course-semester">
-                      {[2, 3, 4, 5, 6, 7].map((s) => <option key={s} value={s}>{t("content.sem")} {s}</option>)}
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>{t("content.sem")} {s}</option>)}
                     </select>
                     <input className={cls} value={courseForm.track} onChange={(e) => setCourseForm({ ...courseForm, track: e.target.value })} aria-label={t("content.track")} />
                     <select className={cls} value={courseForm.skill_key} onChange={(e) => setCourseForm({ ...courseForm, skill_key: e.target.value })} aria-label={t("content.skill")}>
@@ -165,7 +165,7 @@ export default function ContentLibraryPage() {
                       <li key={l.id} className="px-3 py-2 text-xs flex items-start justify-between gap-2" data-testid="lesson-row">
                         <div className="min-w-0">
                           <div className="font-semibold">{l.position}. {l.title_en} <span className="font-normal text-muted">/ {l.title_ta || "—"} · {l.duration_min} {t("content.min")}</span></div>
-                          {!l.body_ta && <div className="text-caption text-warning">{t("content.missing_ta")}</div>}
+                          {!l.body_ta && <div className="text-caption text-muted">Tamil translation optional</div>}
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <LessonVideo lessonId={l.id} hasVideo={!!l.video_url} t={t} onChange={loadLessons} />

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     JUDGE0_ADAPTER: str = os.getenv("JUDGE0_ADAPTER", "fake")
     JUDGE0_AUTH_TOKEN: str = os.getenv("JUDGE0_AUTH_TOKEN", "")
     JUDGE0_AUTH_HEADER: str = os.getenv("JUDGE0_AUTH_HEADER", "X-Auth-Token")
+    JUDGE0_MAX_CONCURRENT: int = int(os.getenv("JUDGE0_MAX_CONCURRENT", "8"))                # Judge0 calls at once per API process
+    JUDGE0_QUEUE_WAIT_SECONDS: float = float(os.getenv("JUDGE0_QUEUE_WAIT_SECONDS", "5"))   # wait for a free slot, then 429
+    JUDGE0_BATCH_SIZE: int = int(os.getenv("JUDGE0_BATCH_SIZE", "20"))                      # Judge0's MAX_SUBMISSION_BATCH_SIZE
+    JUDGE0_POLL_SECONDS: float = float(os.getenv("JUDGE0_POLL_SECONDS", "0.25"))            # first wait between batch polls
+    JUDGE0_SUITE_TIMEOUT_SECONDS: float = float(os.getenv("JUDGE0_SUITE_TIMEOUT_SECONDS", "60"))
     SUBMISSION_RATE_LIMIT_SECONDS: int = int(os.getenv("SUBMISSION_RATE_LIMIT_SECONDS", "5"))
     
     # BigBlueButton / Live class service

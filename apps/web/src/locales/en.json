@@ -164,6 +164,7 @@
     "error_title": "Failed to load coding challenge",
     "request_failed": "Could not run your code: the request did not reach the code runner. Nothing was run; try again.",
     "submit_failed": "We could not confirm your submission: the request failed. Reload the page to see your last result, then try again.",
+    "demo_runner": "Demo runner: this server does not execute code, so these results are simulated. Real results need the Judge0 code runner.",
     "review_failed": "The code review is unavailable right now. Try again in a moment.",
     "hint_failed": "Could not unlock a hint. Your hint count did not change.",
     "retry": "Retry",

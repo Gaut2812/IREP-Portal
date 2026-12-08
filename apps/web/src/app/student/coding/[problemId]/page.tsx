@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { MonacoEditorWrapper } from "@/components/MonacoEditorWrapper";
 import { useLanguage } from "@/lib/LanguageContext";
-import { fetchApi } from "@/lib/api";
+import { ApiError, fetchApi } from "@/lib/api";
 import {
   Play,
   Send,
@@ -157,6 +157,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
     tests_passed?: number;
     tests_total?: number;
     stdout?: string;
+    simulated?: boolean;
     next_problem?: { id: string; title: string; week_info?: string } | null;
   } | null>(null);
 
@@ -308,6 +309,10 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
   };
   const judged = !problem?.judged_languages || problem.judged_languages.includes(language);
 
+  // The API explains runner problems itself (unavailable, busy, no tests), in the reader's language
+  const runnerError = (err: unknown, fallback: string) =>
+    err instanceof ApiError && err.code ? err.detail : `${fallback} (${(err as Error)?.message || "network"})`;
+
   // Run sample cases
   const handleRun = async () => {
     setIsRunning(true);
@@ -324,6 +329,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
         cases: res.cases || [],
         error_message: res.error_message,
         is_submit: false,
+        simulated: res.simulated,
         stdout: res.stdout || res.stdout_log || `# Execution finished\nStatus: ${res.status}\nRuntime: ${res.runtime_ms} ms`
       });
     } catch (err: any) {
@@ -331,7 +337,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
         status: "Error",
         is_submit: false,
         cases: [],
-        error_message: `${t("coding.request_failed")} (${err?.message || "network"})`,
+        error_message: runnerError(err, t("coding.request_failed")),
       });
     } finally {
       setIsRunning(false);
@@ -354,6 +360,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
         is_submit: true,
         tests_passed: res.tests_passed,
         tests_total: res.tests_total,
+        simulated: res.simulated,
         stdout: res.stdout || `# Official Submission Evaluated\nStatus: ${res.status}\nPassed: ${res.tests_passed}/${res.tests_total} tests`,
         next_problem: res.next_problem || problem?.next_problem
       });
@@ -366,7 +373,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
         status: "Error",
         is_submit: true,
         cases: [],
-        error_message: `${t("coding.submit_failed")} (${err?.message || "network"})`,
+        error_message: runnerError(err, t("coding.submit_failed")),
       });
     } finally {
       setIsSubmitting(false);
@@ -742,6 +749,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                   {activeTab === "cases" && (
                     <div className="h-full flex flex-col p-3 gap-2 overflow-y-auto">
                       {!judged && <p className="text-caption text-warning" data-testid="not-judged-note">{t("coding.not_judged_lang")}</p>}
+                      {runResult?.simulated && <p className="text-caption text-warning" data-testid="demo-runner-note">{t("coding.demo_runner")}</p>}
                       {/* a failed run shows its error AND which cases failed (it used to hide the cases) */}
                       {runResult?.error_message && (
                         <div className="p-2.5 rounded-tile bg-danger-faint border border-danger-line text-xs text-danger font-mono">

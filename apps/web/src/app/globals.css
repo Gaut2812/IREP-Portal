@@ -8,6 +8,7 @@
 @theme {
   /* Inter for Latin, Noto Sans Tamil picks up Tamil glyphs (set in layout.tsx) */
   --font-sans: var(--font-inter), var(--font-tamil), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Mono", Consolas, monospace;   /* terminal and editor */
 
   /* text */
   --color-ink: #0F1F3A;          /* headings, values */
@@ -34,6 +35,16 @@
   --color-brand-line: #BFDBFE;
   --color-teal: #2BB3A0;
   --color-teal-hover: #249B8A;
+  /* labs (docs/labs/LABS_FRONTEND_PLAN.md §8.1): primary lab actions need 4.5:1 with white text; teal is 2.6:1 */
+  --color-action: #0D7F6E;       /* Launch, Start assessment, Submit, Publish */
+  --color-action-hover: #0A6B5D;
+  /* lab terminal and dark lab panes */
+  --color-term-bg: #1E2235;
+  --color-term-chrome: #171B2B;
+  --color-term-line: #2A3047;
+  --color-term-text: #E2E8F0;
+  --color-term-prompt: #34D399;
+  --color-term-path: #93C5FD;
 
   /* status: text / fill / soft background / faint panel / border */
   --color-success: #15803D;

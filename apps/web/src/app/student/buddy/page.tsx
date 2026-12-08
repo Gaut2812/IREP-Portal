@@ -21,10 +21,20 @@ function MessageBody({ text, t }: { text: string; t: (k: string) => string }) {
   const parts = text.split(/```(\w*)\n?([\s\S]*?)```/g);
   const out: React.ReactNode[] = [];
   for (let i = 0; i < parts.length; i += 3) {
-    if (parts[i]) out.push(<span key={`t${i}`} className="whitespace-pre-wrap">{parts[i]}</span>);
+    if (parts[i]) out.push(<span key={`t${i}`} className="whitespace-pre-wrap">{inline(parts[i])}</span>);
     if (i + 2 < parts.length) out.push(<CodeBlock key={`c${i}`} lang={parts[i + 1]} code={parts[i + 2]} t={t} />);
   }
   return <>{out}</>;
+}
+
+/** Light inline markdown from the model: **strong** and `code`, as React nodes (never raw HTML). */
+function inline(text: string): React.ReactNode[] {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((s, i) => {
+    if (s.startsWith("**") && s.endsWith("**") && s.length > 4) return <strong key={i} className="font-medium">{s.slice(2, -2)}</strong>;
+    if (s.startsWith("`") && s.endsWith("`") && s.length > 2)
+      return <code key={i} className="font-mono text-caption bg-line px-1 rounded">{s.slice(1, -1)}</code>;
+    return s;
+  });
 }
 
 function CodeBlock({ lang, code, t }: { lang: string; code: string; t: (k: string) => string }) {

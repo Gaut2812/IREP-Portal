@@ -43,6 +43,43 @@ JUDGE0_ADAPTER=judge0 JUDGE0_URL=http://localhost:2358 JUDGE0_AUTH_TOKEN=<AUTHN_
 
 **Docker Desktop on Windows (WSL 2):** Judge0 1.13's sandbox (`isolate`) expects cgroup v1, and WSL 2 uses cgroup v2 by default. When that bites, every submission comes back as *Internal Error* ("No such file or directory @ rb_sysopen - /box/script.py"; `isolate --cg --init` fails on `/sys/fs/cgroup/memory/box-0/`), and Run, Submit and the Terminal answer "Unavailable". Setting `kernelCommandLine = systemd.unified_cgroup_hierarchy=0` in `%UserProfile%\.wslconfig` was tried on 5 Dec 2026 (WSL 2.6.3, kernel 6.6.87) and did **not** help: the flag reaches the kernel, but Docker Desktop's VM has no systemd and still mounts cgroup v2 only. Use a Linux VM for real execution.
 
+## Judge0 on its own VM (AWS or Oracle)
+
+This is the way to get real execution from a Windows PC, and the production layout. Nothing is compiled: the VM pulls the official `judge0/judge0:1.13.1` image.
+
+**1. Create the VM.** Ubuntu 22.04 LTS, **x86_64** (Judge0's images are x86 only), 2 vCPU, 4 GB RAM, 30 GB disk.
+
+- AWS: EC2, `t3.medium`, Ubuntu Server 22.04 LTS (64-bit x86). Security group: SSH (22) from your IP only.
+- Oracle: Compute instance, AMD shape `VM.Standard.E4.Flex` (or `E5.Flex`) with 1 OCPU (= 2 vCPU) and 4 GB, image Canonical Ubuntu 22.04 (not the free Ampere/ARM shape). Ingress rule: 22 from your IP only.
+- No database, no secrets, nothing else on this VM. Do **not** open port 2358 to the internet.
+
+**2. Set it up** from the repo root in **Git Bash** on your PC (the `{a,b,c}` file list is bash syntax). The user is `ubuntu` on both clouds' Ubuntu images; add `-i <key.pem>` to `ssh`/`scp` if the cloud gave you a key file.
+
+```bash
+ssh ubuntu@<vm-ip> mkdir -p judge0
+scp infra/judge0/{docker-compose.yml,judge0.conf.example,setup-ubuntu.sh} ubuntu@<vm-ip>:judge0/
+ssh ubuntu@<vm-ip>
+cd ~/judge0 && sudo bash setup-ubuntu.sh   # Docker + cgroup v1; says "sudo reboot"
+sudo reboot
+ssh ubuntu@<vm-ip>
+cd ~/judge0 && sudo bash setup-ubuntu.sh   # writes judge0.conf, starts Judge0, runs print(6*7)
+sudo grep AUTHN_TOKEN judge0.conf          # the token for the API
+```
+
+**3. Connect your development API through an SSH tunnel.** Judge0 stays on the VM's `127.0.0.1`; nothing is exposed. Local port 12358 avoids a clash with a Docker Desktop Judge0 on 2358.
+
+```bash
+ssh -N -L 12358:127.0.0.1:2358 ubuntu@<vm-ip>      # keep this window open
+cd apps/api
+venv/Scripts/python ops/judge0_check.py --url http://localhost:12358 --token <AUTHN_TOKEN>   # all checks must pass
+```
+
+Then set in `apps/api/.env` and restart the API: `JUDGE0_ADAPTER=judge0`, `JUDGE0_URL=http://localhost:12358`, `JUDGE0_AUTH_TOKEN=<AUTHN_TOKEN>`. The coding lab's Run, Submit and Terminal now execute code, and the "Demo runner" notice disappears.
+
+**4. Production (API on another VM in the same network).** On the Judge0 VM, put `JUDGE0_BIND=<this VM's private IP>` in `~/judge0/.env` and run `sudo docker compose up -d`. In the cloud firewall (AWS security group / Oracle security list), allow TCP 2358 **only from the API VM's private IP**. Set the API's `JUDGE0_URL=http://<judge0-private-ip>:2358`, then run `docker compose run --rm api python ops/judge0_check.py`.
+
+`ops/judge0_check.py` proves, one line each: reach, token required, the four languages, the sandbox runs code, Java/C++/Node.js compile, the batch API, **no network from the sandbox**, and endless loops stopped. A failure line says what to fix.
+
 ## Production
 
 Production runs Judge0 on its own node, with no database, no secrets and a firewall that allows only the API.

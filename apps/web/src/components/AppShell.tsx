@@ -8,12 +8,13 @@ import { useLanguage } from "@/lib/LanguageContext";
 import { NotificationBell } from "@/components/NotificationBell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
+import { useProfilePhoto } from "@/lib/useProfilePhoto";
 import { KeyRound,
   LifeBuoy,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
   KanbanSquare, Video, Bot, Award, Briefcase, Radio,
   MessageSquare, Calendar, Users, ClipboardCheck,
-  ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2,
+  ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2, UserCog,
 } from "lucide-react";
 
 const COLLAPSE_KEY = "irep_sidebar_collapsed";
@@ -38,6 +39,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   const { user, logout } = useAuth();
   const { language, canUseTamil, toggleLanguage, t } = useLanguage();
   const [profileOpen, setProfileOpen] = useState(false);
+  const photo = useProfilePhoto(user?.id, user?.role === "student");
+  /** The student's photo, else their initials, inside a round avatar of the given classes. */
+  const avatar = (cls: string) => photo
+    ? <img src={photo} alt="" className={cn(cls, "object-cover")} data-testid="avatar-photo" />
+    : <span className={cn(cls, "flex items-center justify-center font-semibold")}>{user?.avatar || "?"}</span>;
   const [navOpen, setNavOpen] = useState(false);
   // desktop sidebar: full (labels) or a narrow icon rail; remembered in this browser
   const [collapsed, setCollapsed] = useState(false);
@@ -189,7 +195,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       </nav>
       <div className={cn("flex items-center gap-3 py-4 border-t border-white/15 flex-shrink-0", compact ? "justify-center px-2" : "px-5")}
         data-testid="sidebar-user" title={compact ? `${user?.name || ""} · ${roleLabel[role]}` : undefined}>
-        <span className="w-9 h-9 rounded-full bg-white/15 ring-1 ring-white/20 text-white flex items-center justify-center font-semibold text-label flex-shrink-0">{user?.avatar || "?"}</span>
+        {avatar("w-9 h-9 rounded-full bg-white/15 ring-1 ring-white/20 text-white text-label flex-shrink-0")}
         {!compact && (
           <div className="min-w-0">
             <div className="text-label font-semibold text-white truncate">{user?.name || ""}</div>
@@ -204,7 +210,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     <div className="irep-app-shell fixed inset-0 flex bg-canvas overflow-hidden">
       {/* Desktop sidebar */}
       <aside data-testid="desktop-sidebar" data-collapsed={collapsed ? "true" : "false"}
-        className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 transition-[width] duration-300 ease-out", collapsed ? "w-[72px]" : "w-[240px]")}>
+        className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 my-2 ml-3 rounded-card overflow-hidden shadow-card transition-[width] duration-300 ease-out", collapsed ? "w-[72px]" : "w-[240px]")}>
         {sidebar(collapsed)}
       </aside>
 
@@ -212,7 +218,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       {navOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label={t("shell.main_menu")}>
           <div className="absolute inset-0 bg-ink/50" onClick={() => setNavOpen(false)} />
-          <aside className="relative w-[260px] max-w-[80vw] side-gradient text-white flex flex-col shadow-pop" data-testid="mobile-nav">{sidebar(false, true)}</aside>
+          <aside className="relative w-[260px] max-w-[80vw] m-2 side-gradient text-white flex flex-col rounded-card overflow-hidden shadow-pop" data-testid="mobile-nav">{sidebar(false, true)}</aside>
         </div>
       )}
 
@@ -240,13 +246,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
             <div className="relative" ref={profileRef}>
               <button onClick={() => setProfileOpen(!profileOpen)} aria-haspopup="menu" aria-expanded={profileOpen} data-testid="profile-button"
                 className="flex items-center gap-1.5 p-0.5 sm:pr-2 rounded-full hover:bg-white/70 transition-colors" aria-label={t("shell.profile")}>
-                <span className="w-8 h-8 rounded-full bg-teal text-white flex items-center justify-center font-semibold text-caption">{user?.avatar || "?"}</span>
+                {avatar("w-8 h-8 rounded-full bg-teal text-white text-caption")}
                 <ChevronDown className="w-4 h-4 text-muted hidden sm:block" />
               </button>
               {profileOpen && (
                 <div role="menu" data-testid="profile-menu" className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-24px)] bg-surface rounded-card shadow-pop border border-line z-50 overflow-hidden">
                   <div className="p-4 border-b border-line flex items-center gap-3">
-                    <span className="w-10 h-10 rounded-full bg-teal text-white flex items-center justify-center font-semibold text-label flex-shrink-0">{user?.avatar || "?"}</span>
+                    {avatar("w-10 h-10 rounded-full bg-teal text-white text-label flex-shrink-0")}
                     <div className="min-w-0">
                       <div className="font-semibold text-body text-ink truncate" data-testid="profile-name">{user?.name}</div>
                       <div className="text-caption text-muted">{roleLabel[role]}</div>
@@ -258,6 +264,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
                     <div className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-subtle" /><span>{t("shell.language")}: {language === "ta" ? "தமிழ்" : "English"}</span></div>
                   </div>
                   <div className="border-t border-line p-1.5">
+                    {role === "student" && (
+                      <Link role="menuitem" href="/student/profile" data-testid="profile-settings"
+                        className="w-full text-left px-3 h-9 text-label text-ink-soft hover:bg-line-soft rounded-tile flex items-center gap-2.5 font-medium">
+                        <UserCog className="w-4 h-4" /><span>{t("shell.profile_settings")}</span>
+                      </Link>
+                    )}
                     {/* L39: report a problem from any screen (screen 49) */}
                     <Link role="menuitem" href={`/support?from=${encodeURIComponent(pathname || "/")}`} data-testid="report-problem"
                       className="w-full text-left px-3 h-9 text-label text-ink-soft hover:bg-line-soft rounded-tile flex items-center gap-2.5 font-medium">

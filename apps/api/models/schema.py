@@ -52,6 +52,7 @@ class User(TenantModel):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    avatar_key: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)   # profile photo (storage key), else initials
 
 class Student(TenantModel):
     __tablename__ = "students"
@@ -932,6 +933,23 @@ class DataRequest(TenantModel):
     decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class ProfileChangeRequest(TenantModel):
+    """Student settings: a student asks to change their email, college name or department; it applies
+    only after a college admin approves it (the student cannot change tenant, class lists or sign-in alone)."""
+    __tablename__ = "profile_change_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_profile_change_requests_student_id_students"), index=True)
+    field: Mapped[str] = mapped_column(String(32), nullable=False)                 # email, college_name, department
+    current_value: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    requested_value: Mapped[str] = mapped_column(String(255), nullable=False)     # department: the branch id
+    reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)  # pending, approved, rejected, cancelled
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    decided_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+
 class OutboxEvent(TenantModel):
     """Transactional outbox (Master Plan S1): written in the same transaction
     as the state change; side effects (SMS, email, push, fan-out) run in the
@@ -1403,6 +1421,11 @@ class LabSession(TenantModel):
     cpu_seconds: Mapped[float] = mapped_column(Float, default=0, server_default="0")
     mem_peak_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     metered_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    # Labs v1.6 (docs/labs/LABS_FRONTEND_PLAN.md §11.3): practice, assessment or trainer preview
+    mode: Mapped[str] = mapped_column(String(16), default="practice", server_default="practice", index=True)
+    attempt_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    extended_min: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class LabExercise(TenantModel):
@@ -1445,6 +1468,123 @@ class LabApproval(TenantModel):
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     decided_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Screens 29 and 50: trainer-set lab assessments (Linux, Docker & K8s), labs plan v1.6 §11.3.
+# Check params, scripts and the setup script never leave the server for students.
+# ---------------------------------------------------------------------------
+
+class LabAssessment(TenantModel):
+    __tablename__ = "lab_assessments"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)                    # linux | docker_k8s
+    created_by: Mapped[str] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_lab_assessments_created_by_trainers"), index=True)
+    brief_md: Mapped[str] = mapped_column(Text, default="")
+    setup_script: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    opens_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    closes_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    time_limit_min: Mapped[int] = mapped_column(Integer, default=60)
+    self_checks_allowed: Mapped[int] = mapped_column(Integer, default=3)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)     # draft, scheduled, open, closed
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    last_test_run_ok: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+
+
+class LabAssessmentBatch(TenantModel):
+    __tablename__ = "lab_assessment_batches"
+    __table_args__ = (UniqueConstraint("assessment_id", "batch_id", name="uq_lab_assessment_batch"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    assessment_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessments.id", name="fk_lab_assessment_batches_assessment"), index=True)
+    batch_id: Mapped[str] = mapped_column(String(64), ForeignKey("batches.id", name="fk_lab_assessment_batches_batch"), index=True)
+
+
+class LabAssessmentTask(TenantModel):
+    __tablename__ = "lab_assessment_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    assessment_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessments.id", name="fk_lab_assessment_tasks_assessment"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=1)
+    text_md: Mapped[str] = mapped_column(Text, nullable=False)
+    points: Mapped[int] = mapped_column(Integer, default=10)
+    check_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    check_params: Mapped[dict] = mapped_column(JSON, default=dict)
+    check_script: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    timeout_sec: Mapped[int] = mapped_column(Integer, default=10)
+    fail_message: Mapped[str] = mapped_column(String(512), default="")
+
+
+class LabAssessmentAttempt(TenantModel):
+    __tablename__ = "lab_assessment_attempts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    assessment_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessments.id", name="fk_lab_attempts_assessment"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_attempts_student"), index=True)
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    deadline_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    extended_min: Mapped[int] = mapped_column(Integer, default=0)
+    outage_min: Mapped[int] = mapped_column(Integer, default=0)
+    self_checks_used: Mapped[int] = mapped_column(Integer, default=0)
+    state: Mapped[str] = mapped_column(String(16), default="in_progress", index=True)   # in_progress, interrupted, submitted, graded
+    interrupted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    resolution: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)        # retry | grade_last_check
+    retry_granted_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+
+class LabSelfCheck(TenantModel):
+    __tablename__ = "lab_self_checks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempt_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessment_attempts.id", name="fk_lab_self_checks_attempt"), index=True)
+    checked_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+
+
+class LabSubmission(TenantModel):
+    __tablename__ = "lab_submissions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    attempt_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessment_attempts.id", name="fk_lab_submissions_attempt"), index=True, unique=True)
+    submitted_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    auto: Mapped[bool] = mapped_column(Boolean, default=False)
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    total_points: Mapped[int] = mapped_column(Integer, default=0)
+    feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    overridden_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    override_reason: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    files_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)        # services/storage key
+
+
+class LabTaskResult(TenantModel):
+    __tablename__ = "lab_task_results"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    self_check_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("lab_self_checks.id", name="fk_lab_task_results_self_check"), nullable=True, index=True)
+    submission_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("lab_submissions.id", name="fk_lab_task_results_submission"), nullable=True, index=True)
+    task_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_assessment_tasks.id", name="fk_lab_task_results_task"), index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)                     # pass, fail, error, not_checked
+    message: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class LabView(TenantModel):
+    """A trainer's read-only view of a student's lab (rule 6). Only the fact of the view is kept."""
+    __tablename__ = "lab_views"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_sessions.id", name="fk_lab_views_session"), index=True)
+    trainer_id: Mapped[str] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_lab_views_trainer"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_views_student"), index=True)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)                       # class | assessment | requested
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)      # pending, declined, expired, active, ended
+    note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    requested_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    accepted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class UsageLedger(TenantModel):

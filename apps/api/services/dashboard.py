@@ -76,11 +76,7 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
         SessionAttendance.student_id == student.id, SessionAttendance.session_id.in_([s.id for s in sessions] or ["_"]))).scalars()}
     week_no = sessions[0].week_no if sessions and sessions[0].week_no else None
 
-    # Current project: the in-progress project + sprint board progress
-    project = db.execute(
-        select(StudentProject).filter_by(student_id=student.id, college_id=college_id, status="in_progress")
-        .order_by(StudentProject.is_featured.desc())
-    ).scalars().first()
+    # Current project: my sprint-board team (title, size and progress all come from the team)
     # Progress and "my open tasks" come from my team's active sprint, the same numbers the board shows
     # (before, every task in the college was counted and "mine" was matched by initials).
     from services.sprint_board import active_sprint
@@ -97,8 +93,12 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
     done_pts = sum(t.story_points for t in tasks if t.column_name == "done")
     open_mine = len([t for t in tasks if t.column_name != "done" and t.assignee_student_id == student.id])
     pending_prs = db.execute(
-        select(func.count(PullRequest.id)).where(PullRequest.college_id == college_id, PullRequest.author_id == student.id, PullRequest.status == "pending")
+        select(func.count(PullRequest.id)).where(PullRequest.college_id == college_id, PullRequest.author_id == student.id,
+                                                 PullRequest.status == "pending",
+                                                 PullRequest.task_id.in_([t.id for t in tasks] or ["_"]))
     ).scalar_one()
+    team_size = db.execute(select(func.count(TeamMember.id)).filter_by(team_id=team.id)).scalar_one() if team else 0
+    portfolio = db.execute(select(StudentProject).filter_by(id=team.project_id, college_id=college_id)).scalar_one_or_none()         if team and team.project_id else None
 
     # Upcoming: personal events + batch events + college-wide, from today, next 5
     now = datetime.datetime.now()
@@ -174,13 +174,16 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
             for s in sessions
         ],
         "current_project": {
-            "id": project.id if project else None,
-            "title": project.title if project else None,
-            "subtitle": (f"{project.category.replace('_', ' ').title()} · Team of {project.team_size} · {project.team_name}" if project else None),
+            "id": team.id,
+            "title": team.project_title,
+            "team_name": team.name,
+            "team_size": team_size,
+            "category": portfolio.category if portfolio else None,      # fullstack, machine_learning, iot, cloud
+            "sprint": {"number": sprint.number, "total": sprint.total_sprints} if sprint else None,
             "progress_pct": int(round(done_pts * 100 / total_pts)) if total_pts else 0,
             "open_tasks": open_mine,
             "pending_prs": pending_prs,
-        } if project else None,
+        } if team else None,
         "upcoming_events": [
             {"id": e.id, "title": (e.title_ta if lang == "ta" and e.title_ta else e.title_en), "kind": e.kind, "date": ev_date(e), "starts_at": e.starts_at.isoformat()}
             for e in events

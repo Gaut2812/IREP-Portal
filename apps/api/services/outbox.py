@@ -89,6 +89,7 @@ def _load_handlers() -> None:
     import services.file_cleanup  # noqa: F401  (storage.delete)
     import services.invitations  # noqa: F401  (invite.send)
     import services.openvidu  # noqa: F401  (openvidu.end_meeting)
+    import routers.profile  # noqa: F401  (identity.change_email)
 
 
 def dispatch_pending(session_factory: Callable[[], Session], limit: int = 100) -> dict:

@@ -10,7 +10,7 @@ import { TileDetails, type DetailKind } from "@/components/dashboard/TileDetails
 import { fetchApi } from "@/lib/api";
 import {
   TrendingUp, Award, Flame, CheckCircle2, Calendar, ArrowRight, Clock,
-  ExternalLink, AlertCircle, RefreshCw, Info, X, Sparkles
+  AlertCircle, RefreshCw, Info, X, Sparkles
 } from "lucide-react";
 
 interface SkillRow { key: string; skill: string; percentage: number; color: string }
@@ -26,7 +26,10 @@ interface DashboardData {
   };
   skill_progress: SkillRow[];
   this_week: WeekRow[];
-  current_project: { id: string; title: string; subtitle: string; progress_pct: number; open_tasks: number; pending_prs: number } | null;
+  current_project: {
+    id: string; title: string; team_name: string; team_size: number; category: string | null;
+    sprint: { number: number; total: number } | null; progress_pct: number; open_tasks: number; pending_prs: number;
+  } | null;
   upcoming_events: EventRow[];
   badges: BadgeRow[];
   config: { ready_min: number; nearly_min: number };
@@ -289,7 +292,15 @@ export default function StudentDashboardPage() {
                     {data.current_project ? (
                       <>
                         <div className="text-body font-medium text-ink">{data.current_project.title}</div>
-                        <p className="text-label text-muted mt-0.5">{data.current_project.subtitle}</p>
+                        <p className="text-label text-muted mt-0.5" data-testid="project-subtitle">
+                          {[
+                            data.current_project.category && ["fullstack", "machine_learning", "iot", "cloud"].includes(data.current_project.category)
+                              ? t(`dashboard.cat_${data.current_project.category}`) : null,
+                            fill(t("dashboard.team_of"), { n: data.current_project.team_size }),
+                            data.current_project.team_name,
+                            data.current_project.sprint ? fill(t("dashboard.sprint_of"), { n: data.current_project.sprint.number, t: data.current_project.sprint.total }) : null,
+                          ].filter(Boolean).join(" · ")}
+                        </p>
                         <ProgressBar value={data.current_project.progress_pct} tone="brand" className="mt-4" />
                         <div className="text-label text-muted mt-2">
                           {fill(t("dashboard.tasks_open"), { n: data.current_project.open_tasks })}
@@ -300,9 +311,11 @@ export default function StudentDashboardPage() {
                       <EmptyState title={t("dashboard.no_project")} />
                     )}
                   </div>
-                  <Link href="/student/projects/board" className="mt-4 text-body font-medium text-brand hover:underline underline-offset-2 inline-flex items-center gap-1">
-                    <span>{t("dashboard.open_board")}</span><ExternalLink className="w-4 h-4" />
-                  </Link>
+                  {data.current_project && (
+                    <Link href={`/student/projects/${data.current_project.id}/board`} className="mt-4 text-body font-medium text-brand hover:underline underline-offset-2 inline-flex items-center gap-1" data-testid="open-board">
+                      <span>{t("dashboard.open_board")}</span><ArrowRight className="w-4 h-4" />
+                    </Link>
+                  )}
                 </Card>
 
                 <Card>

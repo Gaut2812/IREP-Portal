@@ -31,7 +31,7 @@ CLAUDE.md puts Judge0 in the list of changes that need a person's review, becaus
 - [ ] Confirm the per-submission and per-container limits suit the expected class size. For example, 60 students pressing Run at once means about 60 queued jobs. Judge0's worker count is `COUNT` in `judge0.conf`, which defaults to the CPU count.
 - [ ] Decide whether the rate limit (2 s apart, 60 an hour per student) is right for your classes.
 - [ ] Pin the images by digest (`judge0/judge0@sha256:...`) for production.
-- [ ] On Docker Desktop (Windows, WSL 2), check the cgroup v1 requirement noted in `docs/deploy/JUDGE0.md`.
-- [ ] Run a live smoke test once Docker is running:
-      `curl -H "X-Auth-Token: <token>" http://localhost:2358/languages`, then in the portal use the Coding lab terminal with Python, Java (class `Main`), C++ and Node.js, then Run and Submit on Two Sum.
+- [x] On Docker Desktop (Windows, WSL 2), check the cgroup v1 requirement noted in `docs/deploy/JUDGE0.md`. Checked 5 Dec 2026: it cannot be met there; use a Linux VM.
+- [x] Live smoke test (5 Dec 2026, local VirtualBox VM made by `setup-ubuntu.sh`, Ubuntu 22.04, cgroup v1): `ops/judge0_check.py` passed all 10 checks (incl. no network, endless loop stopped). Through the API: Run with a wrong answer showed the real output, a Java terminal program read stdin, Submit was Accepted 18/18.
+- [ ] `setup-ubuntu.sh` makes `judge0.conf` `root:999` mode 640, because Judge0's server and worker run as uid 1000 / gid 999 and read it themselves (a root-only file is silently ignored and Judge0 looks for Postgres and Redis on localhost). On Ubuntu 22.04 host gid 999 is the `fwupd-refresh` system group, so that service account can read the file too. Acceptable on a dedicated Judge0 VM; confirm.
 - [ ] Try the obvious abuses in the terminal and confirm each is stopped by Judge0's limits, not by the API: an infinite loop, a fork bomb, reading `/etc/passwd`, and opening a socket.

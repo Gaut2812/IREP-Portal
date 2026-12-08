@@ -20,6 +20,9 @@ HEX = {
     "14284B": "navy", "1E3A6E": "navy-2", "3B76EC": "side", "1A3A8C": "side-2", "2B5CD0": "brand", "1E46B0": "brand-hover", "204497": "brand-hover",
     "2049AA": "brand-hover", "EFF6FF": "brand-soft", "BFDBFE": "brand-line",
     "2BB3A0": "teal", "249B8A": "teal-hover", "239988": "teal-hover",
+    # labs (LABS_FRONTEND_PLAN.md §8.1); E2E8F0 and 93C5FD stay as they are (line, DARK_OK)
+    "0D7F6E": "action", "0A6B5D": "action-hover",
+    "1E2235": "term-bg", "171B2B": "term-chrome", "2A3047": "term-line", "34D399": "term-prompt",
     # success
     "166534": "success", "15803D": "success", "065F46": "success", "059669": "success",
     "10B981": "success-fill", "DCFCE7": "success-soft", "F0FDF4": "success-faint", "ECFDF5": "success-faint",

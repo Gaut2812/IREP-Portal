@@ -145,7 +145,7 @@ export default function ParentViewPage() {
 
   return (
     <RoleGuard allowedRoles={["parent"]}>
-      <AppShell pageTitle={data ? `${t("parent_view.title")} · ${data.ward.name} (${data.ward.details})` : t("parent_view.title")}>
+      <AppShell pageTitle={t("parent_view.title")} pageSubtitle={data ? `${data.ward.name} (${data.ward.details})` : undefined} titleInTopBar>
         {/* One thumb-reach column, 360px first; widens on desktop */}
         <div className="w-full max-w-[420px] md:max-w-3xl space-y-4 md:space-y-6" data-testid="parent-view">
 

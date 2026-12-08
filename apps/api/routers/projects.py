@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 from core.database import get_db, SessionLocal
 from core.security import require_role, TokenPayload, decode_access_token, websocket_user, normalize_role
 from core.tenant import get_student_for_user
-from models.schema import Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User
+from models.schema import Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User, StudentProject
 from core.tenant import get_trainer_batch_ids, get_trainer_for_user
 from services.sprint_board import (team_for_user, active_sprint, build_board, move_task, verify_github, team_members, initials,
-                                   can_delete_task)
+                                   can_delete_task, visible_sprint, require_active_task, task_permissions, has_verified_merge)
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.notifications import notify_user
@@ -105,16 +105,17 @@ def _task_for_member(db: Session, task_id: str, user: TokenPayload):
 
 
 @router.post("/teams/{team_id}/tasks", status_code=201)
-def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """Any team member (or the team's trainer) adds a card to To do of the active sprint."""
+def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only an authorized trainer creates tasks in the active sprint."""
     team = team_for_user(db, team_id, current_user)
     sprint = active_sprint(db, team)
     if sprint is None:
         raise HTTPException(status_code=409, detail="This project has no active sprint; ask your trainer to start one")
-    viewer, _ = _viewer(db, current_user)
+    if len(req.title.strip()) < 3:
+        raise HTTPException(status_code=422, detail="Enter a task title")
     task = SprintTask(id=f"task_{uuid.uuid4().hex[:12]}", college_id=team.college_id, project_id=team.project_id or team.id,
                       title=req.title.strip(), tag=TAG_TYPES[req.tag_type], tag_type=req.tag_type, column_name="todo",
-                      story_points=req.story_points, team_id=team.id, sprint_id=sprint.id, position=999, created_by_student_id=viewer)
+                      story_points=req.story_points, team_id=team.id, sprint_id=sprint.id, position=999, created_by_student_id=None)
     _assign(db, team, task, req.assignee_student_id)
     db.add(task)
     db.flush()
@@ -126,10 +127,21 @@ def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(req
 
 
 @router.patch("/tasks/{task_id}")
-def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """Team members edit any card of their team (title, tag, points, assignee): it is a shared board."""
+def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only an authorized trainer may edit an open task."""
     task, team = _task_for_member(db, task_id, current_user)
+    require_active_task(db, team, task)
+    viewer, trainer = _viewer(db, current_user)
+    permissions = task_permissions(task, viewer, trainer, True, bool(task.pr_number))
+    if not permissions["can_edit"]:
+        raise HTTPException(status_code=403, detail="This task cannot be edited by you")
+    if req.story_points is not None and req.story_points != task.story_points and not permissions["can_estimate"]:
+        raise HTTPException(status_code=403, detail="Only the trainer can estimate To Do tasks")
+    if (req.unassign or (req.assignee_student_id and req.assignee_student_id != task.assignee_student_id)) and not permissions["can_assign"]:
+        raise HTTPException(status_code=403, detail="Only the trainer can reassign tasks")
     if req.title is not None:
+        if len(req.title.strip()) < 3:
+            raise HTTPException(status_code=422, detail="Enter a task title")
         task.title = req.title.strip()
     if req.tag_type is not None:
         task.tag_type, task.tag = req.tag_type, TAG_TYPES[req.tag_type]
@@ -146,15 +158,15 @@ def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(
 
 
 @router.delete("/tasks/{task_id}")
-def delete_task(task_id: str, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    """A student deletes a card they created or own while it is open; the trainer any card. A card with a pull request
-    stays (the review history points at it)."""
+def delete_task(task_id: str, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Only the trainer deletes open tasks; preserve review and change-request history."""
     task, team = _task_for_member(db, task_id, current_user)
+    require_active_task(db, team, task)
     viewer, trainer = _viewer(db, current_user)
     has_pr = bool(task.pr_number) or db.execute(select(PullRequest.id).where(PullRequest.task_id == task.id)).first() is not None
     if not can_delete_task(task, has_pr, viewer, trainer):
         raise HTTPException(status_code=403 if not has_pr else 409,
-                            detail="This card has a pull request, so it stays" if has_pr else "You can delete only your own open cards")
+                            detail="This card has a pull request, so it stays" if has_pr else "Only open tasks can be deleted")
     if db.execute(select(ChangeRequest.id).where(ChangeRequest.task_id == task.id)).first():
         raise HTTPException(status_code=409, detail="This card came from a change request; close the request instead")
     record_audit(db, current_user, "board.task_deleted", "sprint_task", task.id, {"team_id": team.id, "title": task.title})
@@ -187,6 +199,8 @@ class ProjectEdit(BaseModel):
     goals: Optional[str] = Field(default=None, max_length=4000)
     repo_full_name: Optional[str] = Field(default=None, max_length=255)
     sprint_goal: Optional[str] = Field(default=None, max_length=1000)
+    member_ids: Optional[list[str]] = None
+    lead_id: Optional[str] = None
 
 
 class MembersIn(BaseModel):
@@ -213,6 +227,8 @@ def _my_students(db: Session, user: TokenPayload) -> dict:
 def _set_members(db: Session, team: Team, user: TokenPayload, member_ids: list, lead_id: Optional[str]) -> None:
     mine = _my_students(db, user)
     wanted = list(dict.fromkeys(str(i) for i in member_ids))
+    if lead_id and lead_id not in wanted:
+        raise HTTPException(status_code=422, detail="The team lead must be a team member")
     unknown = [i for i in wanted if i not in mine]
     if unknown:
         raise HTTPException(status_code=422, detail="Pick students from your own batches")
@@ -224,6 +240,11 @@ def _set_members(db: Session, team: Team, user: TokenPayload, member_ids: list, 
     current = {m.student_id: m for m in db.execute(select(TeamMember).filter_by(team_id=team.id)).scalars()}
     for sid, m in current.items():
         if sid not in wanted:
+            for task in db.execute(select(SprintTask).where(SprintTask.team_id == team.id,
+                    SprintTask.assignee_student_id == sid, SprintTask.column_name != "done")).scalars():
+                sprint = active_sprint(db, team)
+                if sprint and task.sprint_id == sprint.id:
+                    _assign(db, team, task, None)
             db.delete(m)
     for sid in wanted:
         role = "lead" if sid == lead_id else "developer"
@@ -239,16 +260,17 @@ def _my_team(db: Session, team_id: str, user: TokenPayload) -> Team:
 
 
 def _project_row(db: Session, team: Team) -> dict:
-    sprint = active_sprint(db, team)
+    sprint = visible_sprint(db, team)
     tasks = db.execute(select(SprintTask).where(SprintTask.team_id == team.id, SprintTask.sprint_id == (sprint.id if sprint else None))).scalars().all()
     total = sum(t.story_points for t in tasks)
     done = sum(t.story_points for t in tasks if t.column_name == "done")
     return {"id": team.id, "name": team.name, "project_title": team.project_title, "client": team.client_name,
             "description": team.description, "goals": team.goals, "repo": team.repo_full_name,
             "members": team_members(db, team),
-            "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "goal": sprint.goal} if sprint else None,
+            "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "goal": sprint.goal, "status": sprint.status} if sprint else None,
             "progress_pct": int(round(100 * done / total)) if total else 0, "tasks": len(tasks),
-            "has_history": bool(db.execute(select(PullRequest.id).where(PullRequest.task_id.in_(
+            "has_history": bool(db.execute(select(SprintTask.id).where(SprintTask.team_id == team.id, SprintTask.column_name == "done")).first()
+                or db.execute(select(PullRequest.id).where(PullRequest.task_id.in_(
                 select(SprintTask.id).where(SprintTask.team_id == team.id)))).first()
                 or db.execute(select(Standup.id).join(Sprint, Sprint.id == Standup.sprint_id).where(Sprint.team_id == team.id)).first())}
 
@@ -295,6 +317,12 @@ def create_project(req: ProjectIn, current_user: TokenPayload = Depends(TRAINER)
 @router.put("/trainer/projects/{team_id}")
 def edit_project(team_id: str, req: ProjectEdit, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     team = _my_team(db, team_id, current_user)
+    if not active_sprint(db, team):
+        raise HTTPException(status_code=409, detail="This project is closed")
+    if req.member_ids is not None:
+        if not req.member_ids:
+            raise HTTPException(status_code=422, detail="A team needs at least one student")
+        _set_members(db, team, current_user, req.member_ids, req.lead_id)
     for k in ("name", "project_title", "client_name"):
         v = getattr(req, k)
         if v is not None:
@@ -307,7 +335,7 @@ def edit_project(team_id: str, req: ProjectEdit, current_user: TokenPayload = De
         sprint = active_sprint(db, team)
         if sprint:
             sprint.goal = req.sprint_goal.strip() or None
-    record_audit(db, current_user, "project.edited", "team", team.id, {})
+    record_audit(db, current_user, "project.edited", "team", team.id, {"members": len(req.member_ids) if req.member_ids is not None else None})
     db.commit()
     _publish(team.id, "project")
     return _project_row(db, team)
@@ -316,6 +344,8 @@ def edit_project(team_id: str, req: ProjectEdit, current_user: TokenPayload = De
 @router.put("/trainer/projects/{team_id}/members")
 def set_project_members(team_id: str, req: MembersIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     team = _my_team(db, team_id, current_user)
+    if not active_sprint(db, team):
+        raise HTTPException(status_code=409, detail="This project is closed")
     if not req.member_ids:
         raise HTTPException(status_code=422, detail="A team needs at least one student")
     _set_members(db, team, current_user, req.member_ids, req.lead_id)
@@ -332,9 +362,15 @@ def next_sprint(team_id: str, req: NextSprintIn, current_user: TokenPayload = De
     cur = active_sprint(db, team)
     if cur is None:
         raise HTTPException(status_code=409, detail="This project has no active sprint")
-    if cur.number >= cur.total_sprints:
-        raise HTTPException(status_code=409, detail="That was the last sprint of this project")
     tasks = db.execute(select(SprintTask).where(SprintTask.sprint_id == cur.id)).scalars().all()
+    if cur.number >= cur.total_sprints:
+        if not tasks or any(t.column_name != "done" for t in tasks):
+            raise HTTPException(status_code=409, detail="Complete every task before closing the final sprint")
+        cur.status, cur.velocity = "closed", sum(t.story_points for t in tasks)
+        record_audit(db, current_user, "project.completed", "team", team.id, {"sprint": cur.number})
+        db.commit()
+        _publish(team.id, "project")
+        return _project_row(db, team)
     cur.status, cur.velocity = "closed", sum(t.story_points for t in tasks if t.column_name == "done")
     nxt = Sprint(id=f"sprint_{uuid.uuid4().hex[:12]}", college_id=team.college_id, team_id=team.id, number=cur.number + 1,
                  total_sprints=cur.total_sprints, ends_week=cur.ends_week + 2, status="active", goal=(req.goal or "").strip() or None)
@@ -343,6 +379,8 @@ def next_sprint(team_id: str, req: NextSprintIn, current_user: TokenPayload = De
     for t in tasks:
         if t.column_name != "done":
             t.sprint_id = nxt.id
+            for cr in db.execute(select(ChangeRequest).filter_by(task_id=t.id)).scalars():
+                cr.sprint_id = nxt.id
     record_audit(db, current_user, "project.next_sprint", "team", team.id, {"closed": cur.number, "velocity": cur.velocity})
     db.commit()
     _publish(team.id, "project")
@@ -354,7 +392,7 @@ def delete_project(team_id: str, current_user: TokenPayload = Depends(TRAINER), 
     """Delete a project with no work on record yet (no pull requests, no stand-ups). Otherwise it is kept."""
     team = _my_team(db, team_id, current_user)
     if _project_row(db, team)["has_history"]:
-        raise HTTPException(status_code=409, detail="This project has pull requests or stand-ups on record, so it is kept")
+        raise HTTPException(status_code=409, detail="This project has completed tasks, pull requests or stand-ups on record, so it is kept")
     for model, col in ((ChangeRequest, ChangeRequest.team_id), (SprintTask, SprintTask.team_id), (BuildRun, BuildRun.team_id)):
         for row in db.execute(select(model).where(col == team.id)).scalars():
             db.delete(row)
@@ -375,7 +413,20 @@ def move(task_id: str, req: MoveRequest, current_user: TokenPayload = Depends(re
     task = db.execute(select(SprintTask).filter_by(id=task_id, college_id=current_user.college_id)).scalar_one_or_none()
     if not task or not task.team_id:
         raise HTTPException(status_code=404, detail="Task not found")
-    team_for_user(db, task.team_id, current_user)
+    team = team_for_user(db, task.team_id, current_user)
+    require_active_task(db, team, task)
+    if req.column not in ("todo", "in_progress", "code_review", "done"):
+        raise HTTPException(status_code=422, detail="Unknown column")
+    viewer, trainer = _viewer(db, current_user)
+    if not trainer and task.assignee_student_id != viewer:
+        raise HTTPException(status_code=403, detail="You can update only tasks assigned to you")
+    has_pr = bool(task.pr_number) or db.execute(select(PullRequest.id).filter_by(task_id=task.id)).first() is not None
+    allowed = task_permissions(task, viewer, trainer, True, has_pr)["allowed_columns"]
+    if req.column not in allowed:
+        raise HTTPException(status_code=409, detail="Invalid transition; submit work for trainer review before completion")
+    if req.column == task.column_name:
+        if task.column_name in ("done", "code_review") or len(allowed) <= 1:
+            raise HTTPException(status_code=409, detail="This task is locked")
     before = task.column_name
     move_task(db, task, req.column, req.position)
     record_audit(db, current_user, "board.move", "sprint_task", task.id, {"from": before, "to": req.column})
@@ -390,6 +441,8 @@ def submit_standup(sprint_id: str, req: StandupRequest, current_user: TokenPaylo
     if not sprint:
         raise HTTPException(status_code=404, detail="Sprint not found")
     team = team_for_user(db, sprint.team_id, current_user)
+    if sprint.status != "active":
+        raise HTTPException(status_code=409, detail="This sprint is closed")
     st = get_student_for_user(current_user, db)
     today = datetime.date.today()
     row = db.execute(select(Standup).filter_by(sprint_id=sprint.id, student_id=st.id, standup_date=today)).scalar_one_or_none()
@@ -423,6 +476,8 @@ def raise_change_request(team_id: str, req: ChangeRequestCreate, current_user: T
     """The trainer plays the client: a change request adds a card to To Do."""
     team = team_for_user(db, team_id, current_user)
     sprint = active_sprint(db, team)
+    if not sprint:
+        raise HTTPException(status_code=409, detail="This project has no active sprint")
     n = len(db.execute(select(ChangeRequest.id).filter_by(team_id=team.id)).scalars().all()) + 1
     code = f"CR-{n:02d}"
     task = SprintTask(id=f"task_{uuid.uuid4().hex[:10]}", college_id=team.college_id, project_id=team.project_id or team.id,
@@ -461,9 +516,12 @@ async def github_webhook(request: Request,
     changed_team = None
     result = {"success": True, "event": x_github_event}
     try:
-        team = db.execute(select(Team).filter_by(repo_full_name=repo)).scalar_one_or_none()
-        if not team:
-            return {"success": True, "ignored": "unknown repository"}
+        if not repo or not isinstance(repo, str):
+            return {"success": True, "ignored": "missing repository"}
+        teams = db.execute(select(Team).filter_by(repo_full_name=repo)).scalars().all()
+        if len(teams) != 1:
+            return {"success": True, "ignored": "unknown or ambiguous repository"}
+        team = teams[0]
         changed_team = team.id
         if x_github_event == "pull_request":
             pr = payload.get("pull_request") or {}
@@ -471,14 +529,29 @@ async def github_webhook(request: Request,
             task = db.execute(select(SprintTask).filter_by(team_id=team.id, pr_number=number)).scalar_one_or_none()
             if not task:
                 return {"success": True, "ignored": "no task for this pull request"}
+            sprint = active_sprint(db, team)
+            if not sprint or task.sprint_id != sprint.id:
+                return {"success": True, "ignored": "closed sprint task"}
             action = payload.get("action")
             if action in ("opened", "reopened", "ready_for_review") and task.column_name != "done":
                 move_task(db, task, "code_review", None)
-            elif action == "closed" and pr.get("merged"):
-                row = db.execute(select(PullRequest).filter_by(task_id=task.id)).scalar_one_or_none()
-                if row:
-                    row.status = "approved"
-                move_task(db, task, "done", None)
+            elif action == "closed" and pr.get("merged") is True:
+                row = db.execute(select(PullRequest).filter_by(task_id=task.id, pr_number=number, college_id=team.college_id)).scalar_one_or_none()
+                if not row:
+                    return {"success": True, "ignored": "no linked review"}
+                if not has_verified_merge(db, team, row):
+                    record_audit(db, None, "github.pr_merged", "pull_request", row.id,
+                                 {"repo": repo, "number": number}, college_id=team.college_id)
+                if row.status == "approved":
+                    if task.column_name != "done":
+                        move_task(db, task, "done", None)
+                    if row.project_id:
+                        project = db.execute(select(StudentProject).filter_by(
+                            id=row.project_id, college_id=team.college_id)).scalar_one_or_none()
+                        if project:
+                            project.trainer_verified = True
+                            project.trainer_name = row.reviewed_by
+                            project.trainer_feedback = row.review_feedback
             result.update({"task_id": task.id, "column": task.column_name})
         elif x_github_event == "workflow_run" and (payload.get("action") == "completed"):
             run = payload.get("workflow_run") or {}

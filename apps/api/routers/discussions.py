@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db, SessionLocal
 from core.security import require_role, TokenPayload, decode_access_token, websocket_user, normalize_role
+from core.tenant import get_trainer_for_user, get_trainer_batch_ids
 from models.schema import (
     DiscussionGroup, GroupMessage, GroupMember, MessageReaction, MessageReport, User, College, TrainerDirectThread,
-    Student, ParentStudent, BatchTrainer, Trainer,
+    Student, ParentStudent, Batch, BatchTrainer, Trainer,
 )
 from services.chat_policy import can_message
 from services.moderation import REASONS as MOD_REASONS, check_text
@@ -114,6 +115,44 @@ def _serialize(db: Session, msgs, user: TokenPayload) -> list:
             "created_at": m.created_at.isoformat(),
         })
     return out
+
+
+class GroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    batch_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/trainer/groups", status_code=201)
+def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role(["trainer"])),
+                 db: Session = Depends(get_db)):
+    trainer = get_trainer_for_user(current_user, db)
+    cid = trainer.college_id
+    batch = db.get(Batch, req.batch_id)
+    if not batch or batch.college_id != cid or batch.id not in get_trainer_batch_ids(trainer, db):
+        raise HTTPException(status_code=404, detail="Assigned batch not found")
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Enter a group name")
+    students = db.scalars(select(Student.user_id).join(User, User.id == Student.user_id)
+                          .where(Student.batch_id == batch.id, Student.college_id == cid,
+                                 User.college_id == cid, User.role == "student", User.is_active.is_(True))
+                          .distinct()).all()
+    if not students:
+        raise HTTPException(status_code=422, detail="This batch has no active students")
+    group = DiscussionGroup(id=f"grp_{uuid.uuid4().hex}", college_id=cid, name=name, batch_id=batch.id,
+                            kind="batch", moderators=(current_user.name or "Trainer")[:255],
+                            members_count=len(students) + 1, online_count=0)
+    db.add(group)
+    db.flush()
+    db.add(GroupMember(id=f"gm_{uuid.uuid4().hex}", college_id=cid, group_id=group.id,
+                       user_id=current_user.sub, role="moderator"))
+    db.add_all(GroupMember(id=f"gm_{uuid.uuid4().hex}", college_id=cid, group_id=group.id,
+                           user_id=uid, role="member") for uid in students)
+    record_audit(db, current_user, "chat.group_created", "discussion_group", group.id,
+                 {"batch_id": batch.id, "student_count": len(students)})
+    group_id = group.id
+    db.commit()
+    return {"id": group_id}
 
 
 @router.get("/student/discussions/groups")

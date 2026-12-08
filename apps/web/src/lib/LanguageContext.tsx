@@ -1,6 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useEffect } from "react";
+import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/AuthContext";
 import en from "@/locales/en.json";
 import ta from "@/locales/ta.json";
 import { API_BASE } from "@/lib/api";
@@ -9,6 +11,7 @@ type Language = "en" | "ta";
 
 interface LanguageContextType {
   language: Language;
+  canUseTamil: boolean;
   setLanguage: (lang: Language, sync?: boolean) => void;
   toggleLanguage: () => void;
   t: (key: string) => string;
@@ -18,24 +21,22 @@ const translations: Record<Language, any> = { en, ta };
 
 const LanguageContext = createContext<LanguageContextType>({
   language: "en",
+  canUseTamil: false,
   setLanguage: () => {},
   toggleLanguage: () => {},
   t: (key: string) => key,
 });
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [language, setLanguageState] = useState<Language>("en");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("irep_lang") as Language;
-    if (saved === "en" || saved === "ta") {
-      setLanguageState(saved);
-    }
-  }, []);
+  const { user, updateLanguagePreference } = useAuth();
+  const pathname = usePathname();
+  // Only the signed-in parent workspace may use Tamil, never the public sign-in pages.
+  const canUseTamil = user?.role === "parent" && (pathname === "/parent" || pathname?.startsWith("/parent/") === true);
+  const language: Language = canUseTamil && user?.language_pref === "ta" ? "ta" : "en";
 
   const setLanguage = (lang: Language, sync: boolean = true) => {
-    setLanguageState(lang);
-    localStorage.setItem("irep_lang", lang);
+    if (!canUseTamil) return;
+    updateLanguagePreference(lang);
     // signed-in users keep their choice across devices (PUT /auth/me/language)
     const token = localStorage.getItem("irep_token");
     if (sync && token && !token.startsWith("mock")) {
@@ -78,7 +79,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, toggleLanguage, t }}>
+    <LanguageContext.Provider value={{ language, canUseTamil, setLanguage, toggleLanguage, t }}>
       {children}
     </LanguageContext.Provider>
   );

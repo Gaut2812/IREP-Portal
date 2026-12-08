@@ -10,7 +10,7 @@ import { completeKeycloakSignIn, getAuthConfig } from "@/lib/oidc";
 /** Keycloak redirects here with ?code&state; exchange it, load the profile, go home. */
 export default function AuthCallbackPage() {
   const { login } = useAuth();
-  const { t, setLanguage } = useLanguage();
+  const { t } = useLanguage();
   const [failed, setFailed] = useState(false);
   const started = useRef(false);
 
@@ -31,13 +31,12 @@ export default function AuthCallbackPage() {
         if (!res.ok) throw new Error(`me_${res.status}`);
         const me = (await res.json()) as UserProfile & { language_pref?: string };
         window.history.replaceState(null, "", "/auth/callback");   // drop the code from history
-        if (me.language_pref === "en" || me.language_pref === "ta") setLanguage(me.language_pref, false);
         login(token, me);
       } catch {
         setFailed(true);
       }
     })();
-  }, [login, setLanguage]);
+  }, [login]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-danger-soft p-6">

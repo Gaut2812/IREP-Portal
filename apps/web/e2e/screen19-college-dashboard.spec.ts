@@ -33,16 +33,18 @@ test.describe("Screen 19: College Dashboard (/college)", () => {
     expect(download.suggestedFilename()).toMatch(/\.pdf$/);
 
     // semester filter changes the enrolled count
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: /Program Overview/ })).toBeVisible();
+    await expect(page.getByTestId("top-bar-page-details").getByTestId("semester-filter")).toBeVisible();
     await page.getByTestId("semester-filter").selectOption("6");
     await expect(kpis).toContainText("112");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("dashboard remains English despite an old Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college");
-    await expect(page.getByText("வேலைவாய்ப்பு தயார்நிலை").first()).toBeVisible();
-    await expect(page.getByText("பிரிவு வாரியான தயார்நிலை")).toBeVisible();
-    await expect(page.getByTestId("mou-reports")).toContainText("செப்டம்பர் முன்னேற்ற அறிக்கை");
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("blocks trainers and parents", async ({ page }) => {

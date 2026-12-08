@@ -6,13 +6,13 @@ import { useAuth, Role } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 import { fetchApi, ApiError } from "@/lib/api";
 import { AuthConfig, getAuthConfig, startKeycloakSignIn } from "@/lib/oidc";
-import { GraduationCap, Users, UserCheck, Building2, Languages, ArrowRight, ShieldCheck } from "lucide-react";
+import { GraduationCap, Users, UserCheck, Building2, ArrowRight, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/ui/BrandMark";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const { language, setLanguage, t } = useLanguage();
+  const { t } = useLanguage();
 
   const [selectedRole, setSelectedRole] = useState<Role>("student");
   const [identifier, setIdentifier] = useState("priya.r@demo.edu");
@@ -25,7 +25,6 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [demoOtp, setDemoOtp] = useState<string | null>(null);
-  const [langTouched, setLangTouched] = useState(false);
   const [authCfg, setAuthCfg] = useState<AuthConfig>({ provider: "local" });
   const [reauth2fa, setReauth2fa] = useState(false);
 
@@ -76,9 +75,6 @@ export default function LoginPage() {
 
   const finish = (data: { access_token: string; user: any }) => {
     login(data.access_token, data.user);
-    const pref = data.user?.language_pref;
-    if (langTouched) setLanguage(language, true);            // choice made on this screen is saved
-    else if (pref === "en" || pref === "ta") setLanguage(pref, false);   // otherwise use the saved preference
   };
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -88,7 +84,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       if (sso) {
-        await startKeycloakSignIn(authCfg, language, { forceLogin: reauth2fa });   // leaves the page
+        await startKeycloakSignIn(authCfg, "en", { forceLogin: reauth2fa });   // leaves the page
         return;
       }
       if (selectedRole === "parent") {
@@ -113,75 +109,63 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row w-full font-sans">
-      {/* LEFT PANEL (~60%): Navy-to-Teal Gradient */}
-      <div className="hidden md:flex md:w-[58%] bg-gradient-to-br from-navy via-navy-2 to-[#1E6B7B] text-white p-12 flex-col justify-between relative overflow-hidden">
+      {/* LEFT PANEL: shared Azure Blue brand color */}
+      <div data-testid="login-brand-panel" className="hidden md:flex md:w-[58%] bg-side text-white p-12 flex-col justify-between relative overflow-hidden">
         {/* Subtle decorative circles */}
         <div className="absolute top-0 right-0 -mt-16 -mr-16 w-80 h-80 rounded-full bg-white/5 blur-2xl" />
-        <div className="absolute bottom-0 left-0 -mb-20 -ml-20 w-96 h-96 rounded-full bg-teal/10 blur-3xl" />
+        <div className="absolute bottom-0 left-0 -mb-20 -ml-20 w-96 h-96 rounded-full bg-white/5 blur-3xl" />
 
         {/* Brand */}
         <div className="flex items-center gap-3 z-10">
           <BrandMark className="w-10 h-10" rounded="rounded-card" />
           <div>
             <div className="font-semibold text-xl tracking-tight leading-none">IREP Portal</div>
-            <div className="text-xs text-subtle font-medium mt-1">Industry-Ready Engineer Program</div>
+            <div className="text-xs text-white font-medium mt-1">Industry-Ready Engineer Program</div>
           </div>
         </div>
 
         {/* Headline & Description */}
         <div className="max-w-xl z-10 space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-teal border border-white/15">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/15 backdrop-blur-md text-xs font-semibold text-white border border-white/15">
             <ShieldCheck className="w-4 h-4" /> B.Tech Semesters 2 to 7
           </div>
           <h1 className="text-3xl lg:text-4xl font-semibold leading-tight text-white tracking-tight">
             {t("login.hero_headline")}
           </h1>
-          <p className="text-line-strong text-sm lg:text-base leading-relaxed">
+          <p className="text-white text-sm lg:text-base leading-relaxed">
             {t("login.hero_subline")}
           </p>
 
           {/* 3 Stats from Mockup */}
           <div className="grid grid-cols-3 gap-4 pt-4 border-t border-white/15">
             <div>
-              <div className="text-2xl font-semibold text-teal">576</div>
-              <div className="text-xs text-subtle font-medium mt-0.5">{t("login.stats_hours")}</div>
+              <div className="text-2xl font-semibold text-white">576</div>
+              <div className="text-xs text-white font-medium mt-0.5">{t("login.stats_hours")}</div>
             </div>
             <div>
               <div className="text-2xl font-semibold text-white">6</div>
-              <div className="text-xs text-subtle font-medium mt-0.5">{t("login.stats_projects")}</div>
+              <div className="text-xs text-white font-medium mt-0.5">{t("login.stats_projects")}</div>
             </div>
             <div>
-              <div className="text-2xl font-semibold text-teal">4</div>
-              <div className="text-xs text-subtle font-medium mt-0.5">{t("login.stats_roles")}</div>
+              <div className="text-2xl font-semibold text-white">4</div>
+              <div className="text-xs text-white font-medium mt-0.5">{t("login.stats_roles")}</div>
             </div>
           </div>
         </div>
 
         {/* Footer info */}
-        <div className="text-xs text-subtle z-10 flex items-center justify-between">
+        <div className="text-xs text-white z-10 flex items-center justify-between">
           <span>Demo Engineering College · Autonomous Institute</span>
           <span>v1.0 (2026)</span>
         </div>
       </div>
 
-      {/* RIGHT PANEL: Pink Background with Centered White Card */}
-      <div className="flex-1 bg-danger-soft flex items-center justify-center p-6 md:p-12 relative">
-        {/* Language switch button top right */}
-        <div className="absolute top-6 right-6">
-          <button
-            onClick={() => { setLangTouched(true); setLanguage(language === "en" ? "ta" : "en", false); }}
-            data-testid="login-lang"
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white shadow-card border border-line rounded-tile text-xs font-semibold text-ink hover:bg-surface-2 transition-all"
-          >
-            <Languages className="w-3.5 h-3.5 text-brand" />
-            <span>{language === "en" ? "தமிழ்" : "English"}</span>
-          </button>
-        </div>
-
+      {/* RIGHT PANEL: shared Light Blue canvas with centered white card */}
+      <div data-testid="login-form-panel" className="flex-1 bg-canvas flex items-center justify-center p-6 md:p-12 relative">
         {/* Centered White Card (PDF 1) */}
         <div className="w-full max-w-md bg-white rounded-card shadow-pop border border-line p-8 space-y-6">
           <div>
-            <h2 className="text-2xl font-semibold text-danger tracking-tight">{t("login.welcome")}</h2>
+            <h2 className="text-2xl font-semibold text-brand tracking-tight">{t("login.welcome")}</h2>
             <p className="text-xs text-muted mt-1 font-medium">{t("login.choose_role")}</p>
           </div>
 

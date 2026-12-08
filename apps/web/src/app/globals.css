@@ -16,7 +16,7 @@
   --color-subtle: #94A3B8;       /* placeholders, ids */
 
   /* surfaces and lines */
-  --color-canvas: #FEE2E2;       /* page background (soft pink) */
+  --color-canvas: #E8F4FF;       /* page background: light blue */
   --color-surface: #FFFFFF;      /* cards */
   --color-surface-2: #F8FAFC;    /* table head, tiles, hover */
   --color-line: #E2E8F0;         /* card and input borders */
@@ -26,8 +26,8 @@
   /* brand */
   --color-navy: #14284B;         /* sidebar */
   --color-navy-2: #1E3A6E;       /* sidebar hover, dividers */
-  --color-side: #3B76EC;         /* app sidebar gradient: light blue (top) */
-  --color-side-2: #1A3A8C;       /* app sidebar gradient: dark blue (bottom) */
+  --color-side: #1E6FD9;         /* app sidebar: Azure Blue */
+  --color-side-2: #1E6FD9;       /* legacy sidebar gradient stop */
   --color-brand: #2B5CD0;        /* primary actions, links, bars */
   --color-brand-hover: #234BB0;
   --color-brand-soft: #EFF6FF;
@@ -81,8 +81,8 @@
 
 /* legacy names kept until every screen moves to the tokens above */
 :root {
-  --sidebar-navy: #14284B;
-  --page-bg: #FEE2E2;
+  --sidebar-navy: #1E6FD9;
+  --page-bg: #E8F4FF;
   --card-white: #FFFFFF;
   --card-border: #E2E8F0;
   --heading-text: #0F1F3A;
@@ -151,5 +151,12 @@
   .glass-bar { background: rgb(255 255 255 / 0.96); }
 }
 
-/* app sidebar: light blue at the top to dark blue at the bottom (tokens side / side-2) */
-.side-gradient { background: linear-gradient(180deg, var(--color-side) 0%, var(--color-side-2) 100%); }
+/* Shared desktop and mobile sidebar: solid Azure Blue. */
+.side-gradient { background: var(--color-side); }
+
+/* Dashboard routes scroll inside AppShell, not the document. Public pages keep
+   normal document scrolling. The fixed shell also fits the visible viewport. */
+html:has(.irep-app-shell),
+body:has(.irep-app-shell) {
+  overflow: hidden;
+}

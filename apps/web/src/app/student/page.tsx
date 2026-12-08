@@ -142,7 +142,7 @@ export default function StudentDashboardPage() {
 
   return (
     <RoleGuard allowedRoles={["student", "trainer"]}>
-      <AppShell pageTitle={t("dashboard.title")}>
+      <AppShell pageTitle={t("dashboard.title")} titleInTopBar>
         <div className="space-y-6 max-w-7xl" data-testid="student-dashboard">
           {loading && (
             <div className="space-y-6 animate-pulse" aria-busy="true" aria-label={t("dashboard.loading")}>
@@ -168,11 +168,11 @@ export default function StudentDashboardPage() {
 
           {!loading && !error && data && (
             <>
-              {/* Greeting */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              {/* Greeting directly below the top bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3" data-testid="student-greeting">
                 <div className="min-w-0">
                   <h2 className="text-heading font-semibold text-ink">{data.student.greeting}</h2>
-                  <p className="text-label text-muted mt-0.5">
+                  <p className="text-label text-ink mt-0.5">
                     {t("dashboard.semester")} {data.student.semester} · {data.student.track}{data.student.week_label ? ` · ${data.student.week_label}` : ""}
                   </p>
                 </div>

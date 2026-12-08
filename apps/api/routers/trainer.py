@@ -303,6 +303,25 @@ class InlineCommentRequest(BaseModel):
     line_number: Optional[int] = None
     comment_text: str
 
+def _review_scope(db: Session, user: TokenPayload, pr: PullRequest) -> bool:
+    from services.sprint_board import team_for_user
+    if pr.task_id:
+        task = db.execute(select(SprintTask).filter_by(id=pr.task_id, college_id=user.college_id)).scalar_one_or_none()
+        if task and task.team_id:
+            try:
+                team_for_user(db, task.team_id, user)
+                return True
+            except HTTPException as exc:
+                if exc.status_code in (403, 404):
+                    return False
+                raise
+    trainer = get_trainer_for_user(user, db)
+    batches = get_trainer_batch_ids(trainer, db)
+    return db.execute(select(StudentModel.id).where(
+        StudentModel.id == pr.author_id, StudentModel.college_id == user.college_id,
+        StudentModel.batch_id.in_(batches or ["_"]))).first() is not None
+
+
 @router.get("/reviews")
 def list_code_reviews(
     status: Optional[str] = "all",
@@ -314,7 +333,7 @@ def list_code_reviews(
     college_id = current_user.college_id if isinstance(current_user, TokenPayload) else "col_demo_001"
     
     query = select(PullRequest).filter_by(college_id=college_id)
-    all_prs = db.execute(query).scalars().all()
+    all_prs = [p for p in db.execute(query).scalars().all() if _review_scope(db, current_user, p)]
 
     # Calculate status counts across all PRs for this tenant
     total_count = len(all_prs)
@@ -387,8 +406,8 @@ def get_code_review_detail(
         select(PullRequest).filter_by(id=pr_id, college_id=college_id)
     ).scalar_one_or_none()
 
-    if not pr:
-        raise HTTPException(status_code=404, detail="Pull request not found for this tenant")
+    if not pr or not _review_scope(db, current_user, pr):
+        raise HTTPException(status_code=404, detail="Pull request not found for this trainer")
 
     files = db.execute(
         select(PullRequestFile).filter_by(pr_id=pr.id, college_id=college_id)
@@ -509,9 +528,16 @@ def submit_review_action(
         select(PullRequest).filter_by(id=pr_id, college_id=college_id)
     ).scalar_one_or_none()
 
-    if not pr:
-        raise HTTPException(status_code=404, detail="Pull request not found for this tenant")
+    if not pr or not _review_scope(db, current_user, pr):
+        raise HTTPException(status_code=404, detail="Pull request not found for this trainer")
 
+    from services.sprint_board import team_for_user, require_active_task, move_task, has_verified_merge
+    task = db.execute(select(SprintTask).filter_by(id=pr.task_id, college_id=college_id)).scalar_one_or_none() if pr.task_id else None
+    team = team_for_user(db, task.team_id, current_user) if task and task.team_id else None
+    if task and team:
+        require_active_task(db, team, task)
+        if task.column_name == "done" and req.action == "request_changes":
+            raise HTTPException(status_code=409, detail="This task is complete; create a new task for additional changes")
     now = datetime.datetime.utcnow()
 
     if req.action == "approve":
@@ -523,12 +549,13 @@ def submit_review_action(
         pr.reviewed_by = trainer_name
         pr.reviewed_at = now
 
-        # Auto-advance task on Sprint Board from 'code_review' to 'done'
-        if pr.task_id:
-            task = db.execute(
-                select(SprintTask).filter_by(id=pr.task_id, college_id=college_id)
-            ).scalar_one_or_none()
-            if task:
+        # Repository-linked work needs both trainer approval and a verified merge.
+        waiting_for_merge = bool(task and team and team.repo_full_name and not has_verified_merge(db, team, pr))
+        if task:
+            if team:
+                if task.column_name != "done":
+                    move_task(db, task, "code_review" if waiting_for_merge else "done", None)
+            else:
                 task.column_name = "done"
 
         # Auto-verify student project in Portfolio
@@ -537,7 +564,8 @@ def submit_review_action(
                 select(StudentProject).filter_by(id=pr.project_id, college_id=college_id)
             ).scalar_one_or_none()
             if project:
-                project.trainer_verified = True
+                if not waiting_for_merge:
+                    project.trainer_verified = True
                 project.trainer_name = trainer_name
                 project.trainer_feedback = req.review_feedback
                 if req.score_percent:
@@ -548,7 +576,7 @@ def submit_review_action(
         _publish_board_for_task(db, pr.task_id)
         return {
             "success": True,
-            "message": "Pull Request approved! Sprint task moved to 'Done' and Student Portfolio verified.",
+            "message": "Review approved. Awaiting a verified GitHub merge." if waiting_for_merge else "Review approved.",
             "status": "approved",
             "pr_id": pr.id
         }
@@ -562,12 +590,11 @@ def submit_review_action(
         pr.reviewed_by = trainer_name
         pr.reviewed_at = now
 
-        # Move task back to 'in_progress' for adjustments
-        if pr.task_id:
-            task = db.execute(
-                select(SprintTask).filter_by(id=pr.task_id, college_id=college_id)
-            ).scalar_one_or_none()
-            if task:
+        # Move task back to In Progress and keep column positions consistent.
+        if task:
+            if team:
+                move_task(db, task, "in_progress", None)
+            else:
                 task.column_name = "in_progress"
 
         _record_review_decision(db, current_user, pr, "request_changes")
@@ -598,8 +625,8 @@ def add_inline_review_comment(
         select(PullRequest).filter_by(id=pr_id, college_id=college_id)
     ).scalar_one_or_none()
 
-    if not pr:
-        raise HTTPException(status_code=404, detail="Pull request not found for this tenant")
+    if not pr or not _review_scope(db, current_user, pr):
+        raise HTTPException(status_code=404, detail="Pull request not found for this trainer")
 
     comment_id = f"prc_{uuid.uuid4().hex[:10]}"
     new_comment = PullRequestComment(

@@ -10,12 +10,12 @@ if api_root not in sys.path:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import User, GroupMessage, MessageReport, GroupMember
+from models.schema import BatchTrainer, DiscussionGroup, Student, Trainer, User, GroupMessage, MessageReport, GroupMember
 from routers.discussions import purge_expired_messages
 from seed.seed_screen34 import seed_screen34
 
@@ -74,6 +74,46 @@ def test_opening_a_group_marks_it_read():
     assert answer["reactions"] == 12
     groups = client.get("/api/v1/student/discussions/groups", headers=PRIYA).json()["groups"]
     assert next(g for g in groups if g["name"] == "Track Doubts · ML")["unread"] == 0
+
+
+def test_trainer_creates_group_for_assigned_batch():
+    with SessionLocal() as db:
+        batch_id, student_id = db.execute(
+            select(BatchTrainer.batch_id, Student.user_id)
+            .join(Trainer, Trainer.id == BatchTrainer.trainer_id)
+            .join(Student, Student.batch_id == BatchTrainer.batch_id)
+            .join(User, User.id == Student.user_id)
+            .where(Trainer.user_id == "usr_arun_01", User.is_active.is_(True))
+            .limit(1)
+        ).one()
+        other_student_id = db.scalars(select(Student.user_id).where(
+            Student.college_id == "col_demo_001", Student.batch_id != batch_id)).first()
+
+    student = _token(student_id, "student")
+    outsider = _token(other_student_id, "student")
+    url = "/api/v1/trainer/groups"
+    data = {"name": "Batch chat test", "batch_id": batch_id}
+    assert client.post(url, headers=student, json=data).status_code == 403
+    assert client.post(url, headers=ARUN, json={**data, "batch_id": "unknown"}).status_code == 404
+    created = client.post(url, headers=ARUN, json=data)
+    assert created.status_code == 201
+    gid = created.json()["id"]
+    try:
+        groups = client.get("/api/v1/trainer/threads?category=Groups", headers=ARUN).json()["threads"]
+        assert any(group["id"] == gid for group in groups)
+        groups = client.get("/api/v1/student/discussions/groups", headers=student).json()["groups"]
+        assert any(group["id"] == gid for group in groups)
+        messages = f"/api/v1/groups/{gid}/messages"
+        assert client.get(messages, headers=outsider).status_code == 404
+        assert client.post(messages, headers=ARUN, json={"message_text": "Welcome to our batch group"}).status_code == 200
+        assert client.post(messages, headers=student, json={"message_text": "Thanks, trainer"}).status_code == 200
+        received = client.get(messages, headers=ARUN).json()["messages"]
+        assert [message["message_text"] for message in received] == ["Welcome to our batch group", "Thanks, trainer"]
+    finally:
+        with SessionLocal.begin() as db:
+            db.execute(delete(GroupMessage).where(GroupMessage.group_id == gid))
+            db.execute(delete(GroupMember).where(GroupMember.group_id == gid))
+            db.execute(delete(DiscussionGroup).where(DiscussionGroup.id == gid))
 
 
 def test_one_to_one_student_thread_is_forbidden():

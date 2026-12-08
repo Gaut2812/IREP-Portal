@@ -30,10 +30,11 @@ test.describe("Screens 05/06: schedule and timetable", () => {
     await expect(page.getByTestId("my-request").filter({ hasText: title })).toContainText("Approved");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/timetable");
-    await expect(page.getByTestId("pending-requests")).toContainText("ஒப்புதலுக்கான மாற்றங்கள்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("pending-requests")).toContainText("Changes to approve");
   });
 
   test("blocks the student role from both screens", async ({ page }) => {

@@ -140,3 +140,12 @@ def test_language_preference_is_saved():
     assert client.put("/api/v1/auth/me/language", json={"language": "fr"}, headers=h).status_code == 422
     otp = client.post("/api/v1/auth/parent/otp/request", json={"phone": "9876543214"}).json()["demo_otp"]
     assert client.post("/api/v1/auth/parent/otp/verify", json={"phone": "9876543214", "otp": otp}).json()["user"]["language_pref"] == "ta"
+
+
+def test_non_parent_cannot_select_tamil():
+    response = client.post(LOGIN, json={**SID, "password": "password123"})
+    assert response.status_code == 200
+    assert response.json()["user"]["language_pref"] == "en"
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    assert client.put("/api/v1/auth/me/language", json={"language": "ta"}, headers=headers).status_code == 403
+    assert client.get("/api/v1/auth/me", headers=headers).json()["language_pref"] == "en"

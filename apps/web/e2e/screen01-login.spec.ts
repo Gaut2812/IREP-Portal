@@ -40,6 +40,18 @@ test.describe("Screen 01: Sign-in (/login)", () => {
     await page.waitForURL("**/trainer");
   });
 
+  test("login uses the shared Azure Blue and Light Blue theme", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/login");
+    await expect(page.getByTestId("login-brand-panel")).toHaveCSS("background-color", "rgb(30, 111, 217)");
+    await expect(page.getByTestId("login-form-panel")).toHaveCSS("background-color", "rgb(232, 244, 255)");
+    await expect(page.getByTestId("login-brand-panel").getByText("IREP Portal", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId("login-brand-panel")).toBeHidden();
+    await expect(page.getByTestId("login-form-panel")).toHaveCSS("background-color", "rgb(232, 244, 255)");
+    await expect(page.getByTestId("login-submit")).toBeVisible();
+  });
+
   test("empty fields show inline errors", async ({ page }) => {
     await page.goto("/login");
     await page.getByTestId("login-identifier").fill("");
@@ -64,11 +76,12 @@ test.describe("Screen 01: Sign-in (/login)", () => {
     await page.waitForURL("**/parent");
   });
 
-  test("Tamil toggle translates the sign-in card", async ({ page }) => {
+  test("sign-in remains English despite an old Tamil preference", async ({ page }) => {
     await page.goto("/login");
-    await page.getByTestId("login-lang").click();
-    await expect(page.getByText("பதிவு எண் / மின்னஞ்சல்")).toBeVisible();
-    await expect(page.getByText("பருவம் 2-7")).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("irep_lang", "ta"));
+    await page.reload();
+    await expect(page.getByTestId("login-lang")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("a student opening a trainer page sees the role guard", async ({ page }) => {

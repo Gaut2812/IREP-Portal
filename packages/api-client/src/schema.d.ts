@@ -1805,7 +1805,7 @@ export interface paths {
         put?: never;
         /**
          * Add Task
-         * @description Any team member (or the team's trainer) adds a card to To do of the active sprint.
+         * @description Only an authorized trainer creates tasks in the active sprint.
          */
         post: operations["add_task_api_v1_teams__team_id__tasks_post"];
         delete?: never;
@@ -1826,15 +1826,14 @@ export interface paths {
         post?: never;
         /**
          * Delete Task
-         * @description A student deletes a card they created or own while it is open; the trainer any card. A card with a pull request
-         *     stays (the review history points at it).
+         * @description Only the trainer deletes open tasks; preserve review and change-request history.
          */
         delete: operations["delete_task_api_v1_tasks__task_id__delete"];
         options?: never;
         head?: never;
         /**
          * Edit Task
-         * @description Team members edit any card of their team (title, tag, points, assignee): it is a shared board.
+         * @description Only an authorized trainer may edit an open task.
          */
         patch: operations["edit_task_api_v1_tasks__task_id__patch"];
         trace?: never;
@@ -2156,6 +2155,23 @@ export interface paths {
          * @description Remove an interview's recording: the student's link stops working and the file is deleted after commit.
          */
         delete: operations["delete_recording_api_v1_trainer_interviews__interview_id__recording_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trainer/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Group */
+        post: operations["create_group_api_v1_trainer_groups_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6161,6 +6177,13 @@ export interface components {
             /** Period Label */
             period_label?: string | null;
         };
+        /** GroupIn */
+        GroupIn: {
+            /** Name */
+            name: string;
+            /** Batch Id */
+            batch_id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -6539,6 +6562,10 @@ export interface components {
             repo_full_name?: string | null;
             /** Sprint Goal */
             sprint_goal?: string | null;
+            /** Member Ids */
+            member_ids?: string[] | null;
+            /** Lead Id */
+            lead_id?: string | null;
         };
         /** ProjectIn */
         ProjectIn: {
@@ -11350,6 +11377,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_group_api_v1_trainer_groups_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Role"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

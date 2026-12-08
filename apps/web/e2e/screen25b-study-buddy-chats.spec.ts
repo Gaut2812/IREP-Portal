@@ -46,9 +46,10 @@ test.describe("Study Buddy chats", () => {
     await expect(page.getByTestId("buddy-answer").first()).toBeVisible();
   });
 
-  test("Study Buddy chats in Tamil", async ({ page }) => {
+  test("Study Buddy chats in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/buddy");
-    await expect(page.getByTestId("buddy-new")).toContainText("புதிய உரையாடல்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("buddy-new")).toContainText("New chat");
   });
 });

@@ -14,10 +14,11 @@ test.describe("Trainer live classroom hub", () => {
     await expect(page.getByTestId("live-hub")).toContainText("Recent classes");
   });
 
-  test("the hub in Tamil, and students cannot open it", async ({ page, browser }) => {
+  test("the hub in English, and students cannot open it", async ({ page, browser }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/live");
-    await expect(page.getByTestId("live-hub")).toContainText("சமீபத்திய வகுப்புகள்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("live-hub")).toContainText("Recent classes");
     const ctx = await browser.newContext();
     const sp = await ctx.newPage();
     await loginAs(sp, "student");

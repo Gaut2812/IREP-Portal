@@ -12,7 +12,7 @@ from core.config import settings
 from core.security import TokenPayload, normalize_role
 from core.tenant import get_student_for_user, get_trainer_for_user, get_trainer_batch_ids
 from models.schema import (
-    Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User,
+    Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User, AuditLog,
 )
 
 COLUMNS = ["todo", "in_progress", "code_review", "done"]
@@ -35,7 +35,7 @@ def team_for_user(db: Session, team_id: str, user: TokenPayload) -> Team:
         tr = get_trainer_for_user(user, db)
         batches = set(get_trainer_batch_ids(tr, db))
         member_batches = set(db.execute(select(Student.batch_id).where(Student.id.in_(member_ids or ["_"]))).scalars().all())
-        if not batches & member_batches:
+        if team.trainer_id != tr.id and not batches & member_batches:
             raise HTTPException(status_code=404, detail="Team not found")
     else:
         raise HTTPException(status_code=403, detail="Not allowed")
@@ -44,6 +44,57 @@ def team_for_user(db: Session, team_id: str, user: TokenPayload) -> Team:
 
 def active_sprint(db: Session, team: Team) -> Optional[Sprint]:
     return db.execute(select(Sprint).filter_by(team_id=team.id, status="active").order_by(Sprint.number.desc())).scalars().first()
+
+
+def visible_sprint(db: Session, team: Team) -> Optional[Sprint]:
+    return active_sprint(db, team) or db.execute(
+        select(Sprint).where(Sprint.team_id == team.id).order_by(Sprint.number.desc())
+    ).scalars().first()
+
+
+def has_verified_merge(db: Session, team: Team, pr: PullRequest) -> bool:
+    """A signed GitHub merge event is recorded in the existing audit trail."""
+    if not team.repo_full_name:
+        return False
+    events = db.execute(select(AuditLog).filter_by(
+        college_id=team.college_id, action="github.pr_merged",
+        entity_type="pull_request", entity_id=pr.id)).scalars()
+    return any((event.detail or {}).get("repo") == team.repo_full_name
+               and (event.detail or {}).get("number") == pr.pr_number for event in events)
+
+
+def require_active_task(db: Session, team: Team, task: SprintTask) -> None:
+    sprint = active_sprint(db, team)
+    if not sprint or task.sprint_id != sprint.id:
+        raise HTTPException(status_code=409, detail="Only active sprint tasks can be changed")
+
+
+def is_team_lead(db: Session, team: Team, student_id: Optional[str]) -> bool:
+    return bool(student_id and db.execute(select(TeamMember.id).filter_by(
+        team_id=team.id, student_id=student_id, role="lead")).first())
+
+
+def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool, active: bool, has_pr: bool):
+    # Team lead is a team designation, not a grant of trainer privileges.
+    owner = bool(student_id and student_id == task.assignee_student_id)
+    manage = trainer
+    editable = active and task.column_name in ("todo", "in_progress") and trainer
+    # A submitted task is locked until the trainer requests changes or approves it.
+    allowed = [task.column_name]
+    if active:
+        if task.column_name == "todo" and (manage or owner):
+            allowed.append("in_progress")
+        elif task.column_name == "in_progress" and (manage or owner):
+            if trainer:
+                allowed.append("todo")
+            allowed.append("code_review")
+        elif task.column_name == "code_review" and trainer:
+            allowed.append("in_progress")
+            if not has_pr:
+                allowed.append("done")
+    return {"can_edit": bool(editable), "can_assign": bool(editable and manage),
+            "can_estimate": bool(editable and manage and task.column_name == "todo"),
+            "allowed_columns": allowed}
 
 
 def team_members(db: Session, team: Team) -> list:
@@ -61,23 +112,21 @@ def initials(name: str) -> str:
 
 
 def can_delete_task(task: SprintTask, has_pr: bool, viewer_student_id: Optional[str], is_trainer: bool) -> bool:
-    """Trainers delete any task without a pull request; students delete their own (created or assigned) open ones."""
-    if has_pr:
-        return False
-    if is_trainer:
-        return True
-    return bool(viewer_student_id) and task.column_name != "done" and viewer_student_id in (task.created_by_student_id, task.assignee_student_id)
+    """Only trainers may delete open tasks without review history."""
+    return bool(is_trainer and not has_pr and task.column_name in ("todo", "in_progress"))
 
 
 def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None,
                 viewer_student_id: Optional[str] = None, is_trainer: bool = False) -> dict:
     now = now or datetime.datetime.now()
-    sprint = active_sprint(db, team)
+    sprint = visible_sprint(db, team)
+    active = bool(sprint and sprint.status == "active")
     tasks = db.execute(
         select(SprintTask).where(SprintTask.team_id == team.id, SprintTask.sprint_id == (sprint.id if sprint else None))
         .order_by(SprintTask.position, SprintTask.id)
     ).scalars().all()
     prs = {p.task_id: p for p in db.execute(select(PullRequest).where(PullRequest.task_id.in_([t.id for t in tasks] or ["_"]))).scalars().all()}
+    change_tasks = set(db.execute(select(ChangeRequest.task_id).filter_by(team_id=team.id)).scalars())
     columns = {c: [] for c in COLUMNS}
     for t in tasks:
         pr = prs.get(t.id)
@@ -86,7 +135,8 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
             "assignee_initials": t.assignee_initials, "assignee_name": t.assignee_name, "story_points": t.story_points,
             "pr_number": t.pr_number, "pr_status": pr.status if pr else None, "pr_id": pr.id if pr else None, "position": t.position,
             "assignee_student_id": t.assignee_student_id, "created_by_student_id": t.created_by_student_id,
-            "can_delete": can_delete_task(t, bool(pr or t.pr_number), viewer_student_id, is_trainer),
+            "can_delete": bool(active and t.id not in change_tasks and can_delete_task(t, bool(pr or t.pr_number), viewer_student_id, is_trainer)),
+            **task_permissions(t, viewer_student_id, is_trainer, active, bool(pr or t.pr_number)),
         })
     total = sum(t.story_points for t in tasks)
     done = sum(t.story_points for t in tasks if t.column_name == "done")
@@ -111,7 +161,10 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
                  "goals": [g.strip(" -•\t") for g in (team.goals or "").splitlines() if g.strip(" -•\t")]},
         "member_list": team_members(db, team),
         "can_manage": is_trainer,
-        "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "ends_week": sprint.ends_week, "goal": sprint.goal} if sprint else None,
+        "can_plan": is_trainer,
+        "viewer_student_id": viewer_student_id,
+        "standup_submitted": bool(viewer_student_id and active and db.execute(select(Standup.id).filter_by(sprint_id=sprint.id, student_id=viewer_student_id, standup_date=now.date())).first()),
+        "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "ends_week": sprint.ends_week, "goal": sprint.goal, "status": sprint.status} if sprint else None,
         "change_request": {"id": cr.id, "code": cr.code, "title": cr.title, "description": cr.description, "status": cr.status, "task_id": cr.task_id} if cr else None,
         "columns": [{"key": c, "label": COLUMN_LABEL[c], "tasks": columns[c]} for c in COLUMNS],
         "metrics": {
@@ -142,6 +195,8 @@ def move_task(db: Session, task: SprintTask, column: str, position: Optional[int
     pos = len(siblings) if position is None else max(0, min(position, len(siblings)))
     siblings.insert(pos, task)
     task.column_name = column
+    for cr in db.execute(select(ChangeRequest).filter_by(task_id=task.id)).scalars():
+        cr.status = "done" if column == "done" else "accepted" if column != "todo" else "open"
     for i, t in enumerate(siblings):
         t.position = i
     if old_col != column:

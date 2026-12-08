@@ -28,6 +28,7 @@ interface AuthContextType {
   login: (token: string, user: UserProfile) => void;
   logout: () => void;
   switchRoleDemo: (role: Role) => Promise<void>;
+  updateLanguagePreference: (language: "en" | "ta") => void;
 }
 
 /** The API uses `college_admin`; the web app uses the short `college`. */
@@ -96,6 +97,7 @@ const AuthContext = createContext<AuthContextType>({
   login: () => {},
   logout: () => {},
   switchRoleDemo: async () => {},
+  updateLanguagePreference: () => {},
 });
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -106,9 +108,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const router = useRouter();
 
   const persist = useCallback((newToken: string, newUser: UserProfile) => {
-    setUser(newUser);
+    const profile = { ...newUser, language_pref: newUser.role === "parent" && newUser.language_pref === "ta" ? "ta" : "en" };
+    setUser(profile);
     setToken(newToken);
-    localStorage.setItem("irep_user", JSON.stringify(newUser));
+    localStorage.setItem("irep_user", JSON.stringify(profile));
+    localStorage.removeItem("irep_lang"); // retire the old browser-wide preference
     localStorage.setItem("irep_token", newToken);
   }, []);
 
@@ -149,11 +153,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else if (normalised.role === "admin") router.push("/admin/colleges");
   };
 
+  const updateLanguagePreference = (language: "en" | "ta") => {
+    if (user?.role !== "parent") return;
+    const profile = { ...user, language_pref: language };
+    setUser(profile);
+    localStorage.setItem("irep_user", JSON.stringify(profile));
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
     localStorage.removeItem("irep_user");
     localStorage.removeItem("irep_token");
+    localStorage.removeItem("irep_lang");
     // Keycloak sign-in: end the SSO session too, or the next sign-in is silent
     const sso = keycloakLogoutUrl();
     clearKeycloakSession();
@@ -179,7 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoaded, switching, login, logout, switchRoleDemo }}>
+    <AuthContext.Provider value={{ user, token, isLoaded, switching, login, logout, switchRoleDemo, updateLanguagePreference }}>
       {children}
     </AuthContext.Provider>
   );

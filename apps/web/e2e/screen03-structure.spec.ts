@@ -54,11 +54,12 @@ test.describe("Screen 03: Branches and batches (/college/structure)", () => {
     await expect(page.getByTestId("batch-IT-A").getByTestId("batch-students")).toHaveText("2");
   });
 
-  test("shows the demo college structure and supports the Tamil toggle", async ({ page }) => {
+  test("shows the demo college structure and remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/structure");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByTestId("count-students")).toHaveText("612");
-    await expect(page.getByTestId("import-check")).toContainText("கோப்பைச் சரிபார்");
+    await expect(page.getByTestId("import-check")).toContainText("Check file");
   });
 
   test("blocks the trainer role", async ({ page }) => {

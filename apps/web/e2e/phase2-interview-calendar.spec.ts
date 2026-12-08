@@ -45,9 +45,10 @@ test.describe("Mock interview calendar", () => {
     await expect(page.getByTestId(`booking-${target.id}`)).toHaveCount(0);
   });
 
-  test("the calendar in Tamil", async ({ page }) => {
+  test("the calendar in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/interviews");
-    await expect(page.getByTestId("slot-calendar")).toContainText("AI அனுமதிக்கப்பட்ட கோடிங்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("slot-calendar")).toContainText("AI-allowed coding");
   });
 });

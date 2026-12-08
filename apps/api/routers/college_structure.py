@@ -17,12 +17,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import TokenPayload, get_password_hash, keycloak_mode, require_role
+from core.security import TokenPayload, get_password_hash, require_role
 from models.schema import Batch, BatchTrainer, Branch, ParentStudent, Student, Trainer, User
 from services.audit import record_audit
 from services import consent as consent_svc
 from services.antivirus import check_upload
-from services.outbox import emit
+from services.invitations import create_invitation
 
 router = APIRouter(prefix="/college", tags=["Screen 03 · Branches and batches"])
 COLLEGE = require_role(["college_admin"])
@@ -317,18 +317,21 @@ async def import_students(file: UploadFile = File(...), dry_run: bool = Query(Tr
     if dry_run or errors:
         return {"dry_run": True, "can_import": not errors and bool(plan), "summary": summary, "errors": errors[:50]}
 
-    new_users = []
+    invitations = []
     consents = parents_new = 0
     for r, br, bt, cur, email, phone, p in plan:
         name = r["name"]
         if cur is None:
             uid = f"usr_{uuid.uuid4().hex[:16]}"
-            db.add(User(id=uid, college_id=cid, email=email, name=name, phone=phone, role="student", avatar_initials=_initials(name),
-                        language_pref="en", hashed_password=get_password_hash(secrets.token_urlsafe(32))))   # no usable password
+            user = User(id=uid, college_id=cid, email=email, name=name, phone=phone, role="student", avatar_initials=_initials(name),
+                        language_pref="en", hashed_password="")  # Replaced by create_invitation before commit.
+            db.add(user)
             db.flush()
             cur = Student(id=f"std_{uuid.uuid4().hex[:16]}", college_id=cid, user_id=uid, register_no=r["register_no"])
             db.add(cur)
-            new_users.append(uid)
+            invitation = create_invitation(db, user, current_user)
+            invitations.append({"register_no": r["register_no"], "email": email,
+                                **({"invite_link": invitation["invite_link"]} if "invite_link" in invitation else {})})
         else:
             u = db.get(User, cur.user_id)
             u.name, u.email, u.phone = name, email, phone or u.phone
@@ -365,10 +368,7 @@ async def import_students(file: UploadFile = File(...), dry_run: bool = Query(Tr
             if not linked:
                 db.add(ParentStudent(id=f"ps_{uuid.uuid4().hex[:16]}", college_id=cid, parent_user_id=parent.id,
                                      student_id=cur.id, relationship="Parent"))
-    if keycloak_mode():
-        for uid in new_users:
-            emit(db, "identity.invite_user", {"user_id": uid}, college_id=cid, entity_type="user", entity_id=uid)
     summary.update({"parents_new": parents_new, "consents_recorded": consents})
     record_audit(db, current_user, "students.imported", "college", cid, summary)        # counts only
     db.commit()
-    return {"dry_run": False, "imported": True, "summary": summary, "errors": []}
+    return {"dry_run": False, "imported": True, "summary": summary, "errors": [], "invitations": invitations}

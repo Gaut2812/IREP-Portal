@@ -33,12 +33,13 @@ test.describe("Super admin (/admin/super)", () => {
     await expect(session.getByTestId("session-state")).toHaveText("Closed");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "super", { lang: "ta" });
     await page.goto("/admin/super");
-    await expect(page.getByRole("heading", { level: 1, name: "சூப்பர் நிர்வாகி" })).toBeVisible();
-    await expect(page.getByTestId("staff-section")).toContainText("IREP பணியாளர் கணக்குகள்");
-    await expect(page.getByTestId("session-open")).toHaveText("அமர்வைத் தொடங்கு");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Super admin" })).toBeVisible();
+    await expect(page.getByTestId("staff-section")).toContainText("IREP staff accounts");
+    await expect(page.getByTestId("session-open")).toHaveText("Open session");
   });
 
   test("IREP staff do not get the page or the menu item", async ({ page }) => {
@@ -50,13 +51,14 @@ test.describe("Super admin (/admin/super)", () => {
     await expect(page.getByTestId("staff-section")).toHaveCount(0);
   });
 
-  test("staff sent back for two-factor see why, in English and Tamil", async ({ page }) => {
+  test("staff sent back for two-factor see why, in English despite a legacy Tamil preference", async ({ page }) => {
     await page.goto("/login?reauth=2fa");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByTestId("login-reauth-2fa")).toContainText("authenticator app");
     await expect(page.getByTestId("login-identifier")).toHaveValue("staff@irep.demo");     // IREP staff card selected
     await page.evaluate(() => localStorage.setItem("irep_lang", "ta"));
     await page.reload();
-    await expect(page.getByTestId("login-reauth-2fa")).toContainText("அங்கீகரிப்புச் செயலி");
+    await expect(page.getByTestId("login-reauth-2fa")).toContainText("authenticator app");
   });
 
   test("blocks the college admin role", async ({ page }) => {

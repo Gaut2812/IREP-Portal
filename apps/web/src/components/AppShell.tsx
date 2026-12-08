@@ -13,7 +13,7 @@ import { KeyRound,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
   KanbanSquare, Video, Bot, Award, Briefcase, Radio,
   MessageSquare, Calendar, Users, ClipboardCheck,
-  Search, ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2,
+  ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2,
 } from "lucide-react";
 
 const COLLAPSE_KEY = "irep_sidebar_collapsed";
@@ -21,8 +21,10 @@ import { BrandMark } from "@/components/ui/BrandMark";
 
 interface AppShellProps {
   children: React.ReactNode;
-  /** The screen's h1, shown at the top of the page body. */
+  /** The screen's h1, shown in the page body or top bar. */
   pageTitle?: string;
+  /** Defaults to true: show the page title in the sticky top bar. */
+  titleInTopBar?: boolean;
   /** One line under the title. */
   pageSubtitle?: React.ReactNode;
   /** Buttons on the right of the title. */
@@ -31,10 +33,10 @@ interface AppShellProps {
   header?: boolean;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = true }) => {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const { language, toggleLanguage, t } = useLanguage();
+  const { language, canUseTamil, toggleLanguage, t } = useLanguage();
   const [profileOpen, setProfileOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   // desktop sidebar: full (labels) or a narrow icon rail; remembered in this browser
@@ -178,8 +180,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
               title={compact ? item.label : undefined} aria-label={compact ? item.label : undefined}
               className={cn("flex items-center min-h-9 py-2 rounded-tile text-body leading-5 font-medium transition-colors",
                 compact ? "justify-center px-0" : "gap-3 px-3",
-                isActive ? "bg-white/20 text-white shadow-card ring-1 ring-white/25" : "text-white/90 hover:bg-white/15 hover:text-white")}>
-              <Icon className={cn("w-4 h-4 flex-shrink-0", isActive ? "text-white" : "text-white/85")} />
+                isActive ? "bg-black/20 text-white shadow-card ring-1 ring-white/25" : "text-white hover:bg-black/10 hover:text-white")}>
+              <Icon className={cn("w-4 h-4 flex-shrink-0", "text-white")} />
               {!compact && <span className="min-w-0 break-words">{item.label}</span>}
             </Link>
           );
@@ -199,7 +201,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   );
 
   return (
-    <div className="flex h-screen bg-canvas overflow-hidden">
+    <div className="irep-app-shell fixed inset-0 flex bg-canvas overflow-hidden">
       {/* Desktop sidebar */}
       <aside data-testid="desktop-sidebar" data-collapsed={collapsed ? "true" : "false"}
         className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 transition-[width] duration-300 ease-out", collapsed ? "w-[72px]" : "w-[240px]")}>
@@ -215,26 +217,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       )}
 
       {/* the whole right side scrolls, so the page passes under the frosted top bar */}
-      <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden" data-testid="app-scroll">
+      <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain" data-testid="app-scroll">
         <header className="sticky top-0 z-30 px-3 pt-2 sm:px-4 lg:px-6">
         <div className="glass-bar h-14 rounded-card px-3 sm:px-4 flex items-center justify-between gap-3" data-testid="top-bar">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button onClick={() => setNavOpen(true)} className="lg:hidden p-2 -ml-1 rounded-tile hover:bg-white/70" aria-label={t("shell.open_menu")} data-testid="open-nav">
               <Menu className="w-5 h-5 text-ink" />
             </button>
-            <div className="relative hidden lg:block w-full max-w-sm">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
-              <input type="text" placeholder={t("shell.search")} aria-label={t("shell.search")}
-                className="w-full h-9 pl-9 pr-3 bg-white/60 border border-white/80 rounded-tile text-body text-ink placeholder:text-subtle focus:outline-none focus:border-brand focus:bg-surface focus:ring-2 focus:ring-brand/15" />
-            </div>
+            {header && titleInTopBar && <h1 className="text-heading font-semibold text-ink truncate" title={pageTitle}>{pageTitle}</h1>}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
-            <button onClick={toggleLanguage} title="Tamil / English" data-testid="lang-toggle"
+            {canUseTamil && <button onClick={toggleLanguage} title="Tamil / English" data-testid="lang-toggle"
               className="flex items-center gap-1.5 h-9 px-3 bg-white/60 hover:bg-white/90 text-ink text-label font-medium rounded-tile transition-colors border border-white/80">
               <Languages className="w-4 h-4 text-brand" />
               <span>{language === "en" ? "தமிழ்" : "English"}</span>
-            </button>
+            </button>}
 
             <NotificationBell />
 
@@ -277,8 +275,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         </div>
         </header>
 
-        <main className="px-4 pt-5 pb-6 sm:px-6 lg:px-8 lg:pt-6 lg:pb-8">
-          {header && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
+        <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
+          {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
+          {header && titleInTopBar && (pageSubtitle || pageActions) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">
+              {pageSubtitle && <p className="text-body text-ink min-w-0">{pageSubtitle}</p>}
+              {pageActions && <div className="flex items-center gap-2 ml-auto">{pageActions}</div>}
+            </div>
+          )}
           {children}
         </main>
       </div>

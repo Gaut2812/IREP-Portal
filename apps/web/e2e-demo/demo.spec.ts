@@ -174,13 +174,11 @@ test("IREP Portal tutorial", async ({ page }) => {
   await expect(page.getByTestId("login-submit")).toBeVisible({ timeout: 20000 });
   await chapter(page, "IREP Portal · Tutorial", "Industry-Ready Engineer Program",
     ["One portal for students, trainers, colleges and parents", "Every number comes from the database (612-student demo cohort)",
-     "English and Tamil on every screen", "This video walks through each role step by step"], 6500);
+     "English dashboards; English and Tamil for parents", "This video walks through each role step by step"], 6500);
 
   // ---------------- Chapter 1: Sign-in ----------------
   await chapter(page, "Chapter 1", "Signing in", ["Four roles on one sign-in card", "Students, trainers and college staff use a password", "Parents use their mobile number and an OTP", "Five wrong passwords lock an account for 15 minutes"]);
   await guard("login tour", async () => {
-    await doStep(page, page.getByTestId("login-lang"), "Switch the sign-in card to Tamil", "Every label is translated; the choice is saved to the account after sign-in", (l) => l.click(), 2200);
-    await doStep(page, page.getByTestId("login-lang"), "Back to English", "", (l) => l.click(), 800);
     await doStep(page, page.getByTestId("login-password"), "Try a wrong password", "The server never logs anyone in on failure", (l) => l.fill("wrong-password"), 400);
     await doStep(page, page.getByTestId("login-submit"), "Sign in with the wrong password", "The error shows how many attempts are left before the account locks", (l) => l.click(), 2600);
   });
@@ -415,7 +413,7 @@ test("IREP Portal tutorial", async ({ page }) => {
     "Real sign-in for every role; each user sees only their own data and notifications",
     "Student: dashboard, live classes, coding lab, practice tests, labs, sprint board, interviews, discussions",
     "Trainer: dashboard, lab approvals, code reviews, message hub, live classroom",
-    "College dashboard and the mobile parent portal · English and Tamil throughout",
+    "College dashboard and the mobile parent portal · English and Tamil in the parent portal",
   ], 8000);
   log(`finished, ${stepNo} steps`);
 });

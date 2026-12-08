@@ -821,53 +821,8 @@ def init_db_and_seed():
         db.add(problem)
         db.flush()
         
-        # 4b. Test Cases (Sample + Hidden)
-        test_cases = [
-            TestCase(
-                id="tc_demo_01",
-                college_id="col_demo_001",
-                problem_id="prob_connected_components",
-                test_order=1,
-                is_hidden=False,
-                name="Sample Case 1",
-                input_data="5\n[[0,1],[1,2],[3,4]]",
-                expected_output="2",
-                explanation="Nodes 0, 1, 2 form one component and nodes 3, 4 form another component."
-            ),
-            TestCase(
-                id="tc_demo_02",
-                college_id="col_demo_001",
-                problem_id="prob_connected_components",
-                test_order=2,
-                is_hidden=False,
-                name="Sample Case 2",
-                input_data="5\n[[0,1],[1,2],[2,3],[3,4]]",
-                expected_output="1",
-                explanation="All nodes are connected in a single component."
-            ),
-            TestCase(
-                id="tc_demo_03",
-                college_id="col_demo_001",
-                problem_id="prob_connected_components",
-                test_order=3,
-                is_hidden=True,
-                name="Hidden Boundary: Disconnected Singletons",
-                input_data="5\n[]",
-                expected_output="5",
-                explanation="Graph has no edges; all nodes are separate components."
-            ),
-            TestCase(
-                id="tc_demo_04",
-                college_id="col_demo_001",
-                problem_id="prob_connected_components",
-                test_order=4,
-                is_hidden=True,
-                name="Hidden Edge: Large Component Cycle",
-                input_data="4\n[[2,3],[1,2],[1,3]]",
-                expected_output="2",
-                explanation="Node 0 is isolated, nodes 1, 2, 3 form a cyclic component."
-            )
-        ]
+        # 4b. Test Cases: 2 sample + 16 hidden (the 18 the lab promises; submit no longer pads a short suite)
+        test_cases = get_screen24_test_cases()
         db.add_all(test_cases)
         
         # 5. Practice Test (Screen 23 - PDF 4)

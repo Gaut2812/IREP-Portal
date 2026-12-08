@@ -44,16 +44,17 @@ test.describe("Screen 07 on OpenVidu Meet", () => {
     await student.context.close();
   });
 
-  test("the trainer's connect panel is in Tamil, and a down video room says so in Tamil", async ({ browser }) => {
+  test("the trainer's connect panel is in English, and a down video room says so in English", async ({ browser }) => {
     const trainer = await asRole(browser, "trainer", "ta");
     await asOpenViduClass(trainer.page, { status: 503, body: { detail: {
       message: "The video room is not available right now. Try again in a minute.",
       message_ta: "வீடியோ அறை இப்போது கிடைக்கவில்லை. ஒரு நிமிடத்தில் மீண்டும் முயலுங்கள்." } } });
     await trainer.page.goto(ROOM);
+    await expect(trainer.page.locator("html")).toHaveAttribute("lang", "en");
     const panel = trainer.page.getByTestId("ov-connect-panel");
-    await expect(panel).toContainText("வருகை வீடியோ அறையிலிருந்து கணக்கிடப்படும்");
+    await expect(panel).toContainText("Attendance is taken from the video room");
     await trainer.page.getByTestId("ov-connect").click();
-    await expect(trainer.page.getByText("வீடியோ அறை இப்போது கிடைக்கவில்லை")).toBeVisible();
+    await expect(trainer.page.getByText("The video room is not available right now. Try again in a minute.")).toBeVisible();
     await expect(trainer.page.getByTestId("openvidu-frame")).toHaveCount(0);
     await trainer.context.close();
   });

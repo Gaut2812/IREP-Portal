@@ -74,14 +74,15 @@ test.describe("Delete with a confirmation card", () => {
     await expect(page.getByTestId("mou-row")).toHaveCount(before - 1);
   });
 
-  test("the confirmation card is in Tamil when the portal is", async ({ page }) => {
+  test("the confirmation card is in English when the portal is", async ({ page }) => {
     const { token } = await loginAs(page, "trainer", { lang: "ta" });
     const made = await page.request.post(`${API}/trainer/assessments/problems`, { headers: bearer(token), data: {
       title: `Tamil delete ${stamp()}`, statement: "Print the sum of two numbers.", cases: [{ name: "Sample", input_data: "1 2", expected_output: "3" }] } });
     const { id } = await made.json();
     await page.goto(`/trainer/assessments?problem=${id}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.getByTestId("assess-delete").click();
-    await expect(page.getByTestId("confirm-delete")).toContainText("நிரந்தரமாக நீக்கவா?");
+    await expect(page.getByTestId("confirm-delete")).toContainText("Delete permanently?");
     await page.getByTestId("confirm-delete-ok").click();
     await expect(page.getByTestId("confirm-delete")).toHaveCount(0);
   });

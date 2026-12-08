@@ -14,10 +14,11 @@ test.describe("Screen 47: usage and quotas (/admin/usage)", () => {
     await expect(page.getByTestId("usage-table")).toBeVisible();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "admin", { lang: "ta" });
     await page.goto("/admin/usage");
-    await expect(page.getByRole("heading", { level: 1, name: "பயன்பாடு மற்றும் ஒதுக்கீடுகள்" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Usage and quotas" })).toBeVisible();
   });
 
   test("college admins cannot open it", async ({ page }) => {

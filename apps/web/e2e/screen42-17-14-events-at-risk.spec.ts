@@ -128,11 +128,12 @@ test.describe("Screen 14: at-risk students (/trainer/at-risk)", () => {
     await expect(page.getByTestId("risk-msg")).toHaveText("Mentor removed.");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/at-risk");
-    await expect(page.getByRole("heading", { level: 1, name: "கவனம் தேவைப்படும் மாணவர்கள்" })).toBeVisible();
-    await expect(page.getByTestId("risk-tab-open")).toHaveText("திறந்தவை");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "At-risk students" })).toBeVisible();
+    await expect(page.getByTestId("risk-tab-open")).toHaveText("Open");
   });
 
   test("parents cannot open the at-risk screen", async ({ page }) => {

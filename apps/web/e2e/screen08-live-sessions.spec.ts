@@ -46,12 +46,13 @@ test.describe("Screen 08: Live Sessions & Recordings (/student/live)", () => {
     await expect(player.locator("video")).toHaveAttribute("src", /\/media\/recordings\/library\/cloud_deploy\.mp4\?exp=\d+&sig=[0-9a-f]+/);
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/live");
-    await expect(page.getByText("இந்த வார அமர்வுகள்")).toBeVisible();
-    await expect(page.getByText("பதிவு நூலகம்")).toBeVisible();
-    await expect(page.getByText("என் வருகை")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByText("This week's sessions")).toBeVisible();
+    await expect(page.getByText("Recording library")).toBeVisible();
+    await expect(page.getByText("My attendance")).toBeVisible();
   });
 
   test("blocks the parent role", async ({ page }) => {

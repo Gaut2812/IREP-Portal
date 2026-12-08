@@ -37,10 +37,11 @@ test.describe("Screen 04: Trainer batches (/trainer/batches)", () => {
     await ctx.close();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/batches");
-    await expect(page.getByRole("heading", { name: "மாணவர் பட்டியல்" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { name: "Roster" })).toBeVisible();
   });
 
   test("blocks the student role", async ({ page }) => {

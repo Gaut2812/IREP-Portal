@@ -50,11 +50,12 @@ test.describe("Screen 34: Discussion Groups (/student/discussions)", () => {
     await expect(page.getByTestId("unread-grp_placement")).toHaveCount(0);
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/discussions");
-    await expect(page.getByText("என் குழுக்கள்")).toBeVisible();
-    await expect(page.getByText("சிறந்த உதவியாளர்கள்")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByText("My groups")).toBeVisible();
+    await expect(page.getByText("Top helpers")).toBeVisible();
   });
 
   test("blocks the parent role", async ({ page }) => {

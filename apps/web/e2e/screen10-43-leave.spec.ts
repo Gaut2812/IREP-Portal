@@ -35,10 +35,11 @@ test.describe("Screens 10/43: parent leave request and trainer approval", () => 
     await expect(page.getByTestId("leave-row").filter({ hasText: start }).getByTestId("leave-status")).toHaveText("Approved");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/approvals");
-    await expect(page.getByTestId("tab-pending")).toHaveText("காத்திருப்பவை");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("tab-pending")).toHaveText("Waiting");
   });
 
   test("blocks the parent role from approvals", async ({ page }) => {

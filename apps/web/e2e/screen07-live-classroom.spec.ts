@@ -80,10 +80,11 @@ test.describe("Screen 07: Live Classroom (/live/:sessionId)", () => {
     await student.context.close();
   });
 
-  test("supports the Tamil toggle in the waiting room", async ({ browser }) => {
+  test("remains English with a legacy Tamil preference in the waiting room", async ({ browser }) => {
     const trainer = await asRole(browser, "trainer", "ta");
     await trainer.page.goto(ROOM);
-    await expect(trainer.page.getByTestId("live-lobby")).toContainText(/காத்திருப்பு அறை|இந்த வகுப்பு முடிந்தது/);
+    await expect(trainer.page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(trainer.page.getByTestId("live-lobby")).toContainText(/Waiting room|This class has ended/i);
     await trainer.context.close();
   });
 

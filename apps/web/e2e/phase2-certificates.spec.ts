@@ -23,9 +23,10 @@ test.describe("Certificate download", () => {
     expect((await download).suggestedFilename()).toMatch(/\.pdf$/);
   });
 
-  test("the download button in Tamil", async ({ page }) => {
+  test("the download button in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/certificates");
-    await expect(page.locator("[data-testid^='cert-download-']").first()).toContainText("பதிவிறக்கு");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("[data-testid^='cert-download-']").first()).toContainText("Download");
   });
 });

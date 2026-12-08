@@ -36,11 +36,12 @@ test.describe("S16: billing (/admin/billing, /college/billing)", () => {
     await expect(demo.getByTestId("invoice-status")).toHaveText("Paid");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/billing");
-    await expect(page.getByRole("heading", { level: 1, name: "பில்லிங்" })).toBeVisible();
-    await expect(page.getByTestId("billing-summary")).toContainText("மீதமுள்ள வரவு");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
+    await expect(page.getByTestId("billing-summary")).toContainText("Credit left");
   });
 
   test("IREP staff cannot open billing", async ({ page }) => {

@@ -38,11 +38,12 @@ test.describe("Screen 36: Mock Interviews (/student/interviews)", () => {
     await expect(video).toHaveAttribute("data-seek", "540");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/interviews");
-    await expect(page.getByText("அடுத்த நேரத்தைப் பதிவு செய்")).toBeVisible();
-    await expect(page.getByTestId("rubric")).toContainText("உரக்கச் சிந்தித்தல்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByText("Book next slot")).toBeVisible();
+    await expect(page.getByTestId("rubric")).toContainText("Thinking aloud");
   });
 
   test("blocks the parent role", async ({ page }) => {

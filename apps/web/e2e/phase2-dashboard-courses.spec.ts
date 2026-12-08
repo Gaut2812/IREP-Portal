@@ -26,11 +26,12 @@ test.describe("Dashboard tiles", () => {
     await expect(page.getByTestId("skill-how")).toContainText("coding-lab");
   });
 
-  test("tile details in Tamil", async ({ page }) => {
+  test("tile details in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.getByTestId("open-all-badges").click();
-    await expect(page.getByTestId("details-badges")).toContainText("எல்லா பேட்ஜ்களும்");
+    await expect(page.getByTestId("details-badges")).toContainText("All badges");
   });
 });
 

@@ -6,6 +6,7 @@ const apiPython =
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./playwright.global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

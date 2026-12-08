@@ -47,10 +47,11 @@ test.describe("Labs track: browser labs and the trainer lab board", () => {
     expect(relaunch.ok()).toBeTruthy();
   });
 
-  test("the lab board supports the Tamil toggle", async ({ page }) => {
+  test("the lab board remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/labs");
-    await expect(page.getByRole("heading", { level: 1, name: "ஆய்வகப் பலகை" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Lab board" })).toBeVisible();
   });
 
   test("students cannot open the lab board", async ({ page }) => {

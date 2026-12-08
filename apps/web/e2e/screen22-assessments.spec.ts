@@ -59,11 +59,12 @@ test.describe("Screen 22: assessments (/trainer/assessments)", () => {
     await expect(page.getByTestId("bank-item").filter({ hasText: "Pair with a target sum" })).toBeVisible();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/assessments");
-    await expect(page.getByRole("heading", { level: 1, name: "மதிப்பீடுகள்" })).toBeVisible();
-    await expect(page.getByTestId("assess-tab-bank")).toHaveText("IREP வங்கி");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Assessments" })).toBeVisible();
+    await expect(page.getByTestId("assess-tab-bank")).toHaveText("IREP bank");
   });
 
   test("students cannot open assessments", async ({ page }) => {

@@ -107,11 +107,12 @@ test.describe("Screen 23: Practice Test (/student/tests/:id)", () => {
     await expect(page.getByText("Test Submitted Successfully!")).toBeVisible({ timeout: 15000 });
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto(URL);
-    await expect(page.getByText("வினா பலகை")).toBeVisible();
-    await expect(page.getByRole("button", { name: "சேமித்து அடுத்தது" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByText("Question palette")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save & Next" })).toBeVisible();
   });
 
   test("blocks the parent role", async ({ page }) => {

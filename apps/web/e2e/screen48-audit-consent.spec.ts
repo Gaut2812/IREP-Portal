@@ -97,10 +97,11 @@ test.describe("Screen 48: Audit and consent (/admin/audit)", () => {
     await expect(page.getByTestId("readiness-card")).toBeVisible();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "admin", { lang: "ta" });
     await page.goto("/admin/audit/requests");
-    await expect(page.getByRole("link", { name: "தரவுக் கோரிக்கைகள்" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("link", { name: "Data requests" })).toBeVisible();
   });
 
   test("blocks the college admin role", async ({ page }) => {

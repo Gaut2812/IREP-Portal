@@ -27,9 +27,6 @@ def skill_progress(db: Session, student: Student, skill_key: str) -> int:
 
 
 def feed_skill_bar(db: Session, student: Student, skill_key: str) -> int:
-    """L33: the skill bar never drops below course completion for that skill."""
-    pct = skill_progress(db, student, skill_key)
+    """Return assessed proficiency without modifying it from lesson completion."""
     row = db.execute(select(SkillScore).where(SkillScore.student_id == student.id, SkillScore.skill_key == skill_key)).scalar_one_or_none()
-    if row is not None and pct > row.percentage:
-        row.percentage = pct
-    return row.percentage if row is not None else pct
+    return row.percentage if row is not None else 0

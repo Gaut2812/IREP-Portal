@@ -31,7 +31,7 @@ class CourseIn(BaseModel):
     description_ta: Optional[str] = Field(default=None, max_length=2000)
     title_ta: Optional[str] = Field(default=None, max_length=255)
     track: str = Field(default="All", max_length=64)
-    semester: int = Field(ge=2, le=7)
+    semester: int = Field(ge=1, le=8)
     skill_key: str
 
 
@@ -282,9 +282,11 @@ def publish(course_id: str, current_user: TokenPayload = Depends(STAFF), db: Ses
     lessons = _lessons(db, c.id)
     if not lessons:
         raise HTTPException(status_code=422, detail="Add at least one lesson before publishing")
-    missing = [l.position for l in lessons if not (l.title_ta and (l.body_ta or "").strip() and (l.body_en or "").strip())]
-    if not c.title_ta or missing:
-        raise HTTPException(status_code=422, detail=f"English and Tamil text are required (course title{'' if c.title_ta else ' missing'}; lessons {missing})")
+    missing = [l.position for l in lessons if not (l.title_en.strip() and ((l.body_en or "").strip() or l.video_key))]
+    if not c.title_en.strip() or missing:
+        raise HTTPException(status_code=422, detail=f"English title and text or video are required; incomplete lessons: {missing}")
+    if c.status == "published":
+        return _course_out(c, len(lessons))
     first = c.status != "published"
     c.status, c.published_at = "published", datetime.datetime.utcnow()
     record_audit(db, current_user, "content.course_published", "course", c.id, {"lessons": len(lessons)}, college_id=PLATFORM_TENANT)
@@ -295,7 +297,7 @@ def publish(course_id: str, current_user: TokenPayload = Depends(STAFF), db: Ses
             if c.track in ("All", s.track):
                 targets.setdefault(s.college_id, []).append(s.user_id)
         for college_id, user_ids in targets.items():
-            notify_users(db, user_ids, f"New course: {c.title_en}", None, title_ta=f"புதிய பாடநெறி: {c.title_ta}", kind="info",
+            notify_users(db, user_ids, f"New course: {c.title_en}", None, title_ta=(f"புதிய பாடநெறி: {c.title_ta}" if c.title_ta else None), kind="info",
                          link=f"/student/courses/{c.id}", college_id=college_id)
     db.commit()
     return _course_out(c, len(lessons))
@@ -347,7 +349,7 @@ def my_courses(lang: str = "en", current_user: TokenPayload = Depends(STUDENT), 
     done = dict(db.execute(select(Lesson.course_id, func.count(LessonProgress.id)).join(Lesson, Lesson.id == LessonProgress.lesson_id)
                            .where(LessonProgress.student_id == st.id).group_by(Lesson.course_id)).all())
     nxt = _next_lessons(db, st, [c.id for c in courses])
-    last = _last_course(db, st)
+    last = _last_course(db, st, list(nxt))
     return {"semester": st.semester, "track": st.track, "continue_course_id": last, "courses": [{
         "id": c.id, "title": _pick(c.title_en, c.title_ta, lang), "track": c.track, "skill_key": c.skill_key,
         "description": _pick(c.description_en, c.description_ta, lang), "thumbnail_url": _signed(c.thumbnail_key),
@@ -367,10 +369,11 @@ def _next_lessons(db: Session, st: Student, course_ids: list) -> dict:
     return out
 
 
-def _last_course(db: Session, st: Student) -> Optional[str]:
+def _last_course(db: Session, st: Student, course_ids: list) -> Optional[str]:
     """The course of the student's most recently finished lesson (the one to continue)."""
     row = db.execute(select(Lesson.course_id).join(LessonProgress, LessonProgress.lesson_id == Lesson.id)
-                     .where(LessonProgress.student_id == st.id).order_by(LessonProgress.completed_at.desc())).first()
+                     .where(LessonProgress.student_id == st.id, Lesson.course_id.in_(course_ids or ["_"]))
+                     .order_by(LessonProgress.completed_at.desc(), LessonProgress.id.desc())).first()
     return row[0] if row else None
 
 
@@ -409,6 +412,10 @@ def complete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STUDENT
     if existing is None:
         db.add(LessonProgress(id=f"lp_{uuid.uuid4().hex[:16]}", college_id=st.college_id, student_id=st.id, lesson_id=l.id))
         db.flush()
-    skill = feed_skill_bar(db, st, c.skill_key)                     # L33: course progress -> dashboard skill bar
+    total = len(_lessons(db, c.id))
+    done = db.execute(select(func.count(LessonProgress.id)).join(Lesson, Lesson.id == LessonProgress.lesson_id)
+                      .where(LessonProgress.student_id == st.id, Lesson.course_id == c.id)).scalar_one()
+    skill = feed_skill_bar(db, st, c.skill_key)
     db.commit()
-    return {"lesson_id": l.id, "completed": True, "already": existing is not None, "skill_key": c.skill_key, "skill_pct": skill}
+    return {"lesson_id": l.id, "completed": True, "already": existing is not None, "skill_key": c.skill_key, "skill_pct": skill,
+            "course_pct": round(100 * done / total) if total else 0}

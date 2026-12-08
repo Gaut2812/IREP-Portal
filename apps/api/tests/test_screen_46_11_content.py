@@ -90,15 +90,15 @@ def test_published_course_reaches_matching_students_only(course):
     assert client.get(f"/api/v1/student/courses/{course}", headers=_h(other.user_id, "student")).status_code == 404
 
 
-def test_publishing_needs_tamil_and_a_lesson(course):
+def test_publishing_needs_a_lesson_but_tamil_is_optional(course):
     assert client.post(f"/api/v1/admin/content/courses/{course}/publish", headers=STAFF).status_code == 422       # no lessons
     _lesson(course, 1, ta=False)
     r = client.post(f"/api/v1/admin/content/courses/{course}/publish", headers=STAFF)
-    assert r.status_code == 422 and "Tamil" in r.json()["detail"]
+    assert r.status_code == 200
 
 
 @pytest.mark.link("L33")
-def test_course_progress_raises_the_skill_bar_and_never_lowers_it(course):
+def test_course_progress_does_not_change_assessed_skill(course):
     l1, l2 = _lesson(course, 1), _lesson(course, 2)
     client.post(f"/api/v1/admin/content/courses/{course}/publish", headers=STAFF)
     db = SessionLocal()
@@ -107,13 +107,13 @@ def test_course_progress_raises_the_skill_bar_and_never_lowers_it(course):
     finally:
         db.close()
     first = client.post(f"/api/v1/student/lessons/{l1}/complete", headers=PRIYA).json()
-    assert first["completed"] and first["skill_pct"] == max(before, 50)                 # never below what it was
+    assert first["completed"] and first["skill_pct"] == before and first["course_pct"] == 50
     again = client.post(f"/api/v1/student/lessons/{l1}/complete", headers=PRIYA).json()
     assert again["already"] is True
     done = client.post(f"/api/v1/student/lessons/{l2}/complete", headers=PRIYA).json()
-    assert done["skill_pct"] == 100
+    assert done["skill_pct"] == before and done["course_pct"] == 100
     bars = {s["key"]: s["percentage"] for s in client.get("/api/v1/student/dashboard", headers=PRIYA).json()["skill_progress"]}
-    assert bars["communication"] == 100                                                  # 12 shows it
+    assert bars["communication"] == before
     assert next(c for c in client.get("/api/v1/student/courses", headers=PRIYA).json()["courses"] if c["id"] == course)["pct"] == 100
 
 

@@ -1,15 +1,8 @@
-"""Screens 46 and 11 seed: one published demo course for semester 5 (all
-tracks), so My courses is not empty. Re-seeding restores demo state:
-courses, lessons and progress created by tests or demos are removed, demo
-progress is cleared (and with it the skill-bar lift it gave Priya, link L33),
-and test notification templates are dropped."""
+"""Non-destructive demo course seed."""
 import datetime
 
-from sqlalchemy import delete, select
-
 from core.security import PLATFORM_TENANT
-from models.schema import Course, Lesson, LessonProgress, Notification, NotificationTemplate, SkillScore
-from seed.seed_screen12 import PRIYA_SKILLS
+from models.schema import Course, Lesson
 
 COURSE_ID = "crs_seed_genai_01"
 LESSONS = [
@@ -25,32 +18,17 @@ LESSONS = [
 ]
 
 
-def seed_screen46(db, college_id: str = "col_demo_001") -> None:
-    stray = list(db.execute(select(Course.id).where(Course.id != COURSE_ID)).scalars())
-    stray_lessons = list(db.execute(select(Lesson.id).where(Lesson.course_id.in_(stray or ["_"]))).scalars())
-    db.execute(delete(LessonProgress).where(LessonProgress.lesson_id.in_(stray_lessons or ["_"])))
-    db.execute(delete(LessonProgress).where(LessonProgress.college_id == college_id))
-    db.execute(delete(Lesson).where(Lesson.course_id.in_(stray or ["_"])))
-    db.execute(delete(Lesson).where(Lesson.course_id == COURSE_ID, Lesson.id.not_in([l[0] for l in LESSONS])))
-    db.execute(delete(Course).where(Course.id.in_(stray or ["_"])))
-    db.execute(delete(Notification).where(Notification.college_id == college_id, Notification.link.like("/student/courses/%")))
-    db.execute(delete(NotificationTemplate).where(NotificationTemplate.key.like("test.%")))
-    db.execute(delete(NotificationTemplate).where(NotificationTemplate.key.like("e2e.%")))
-    for score in db.execute(select(SkillScore).where(SkillScore.student_id == "std_priya_01")).scalars():
-        if score.skill_key in PRIYA_SKILLS:
-            score.percentage = PRIYA_SKILLS[score.skill_key]
 
-    course = db.get(Course, COURSE_ID)
-    if not course:
-        course = Course(id=COURSE_ID, college_id=PLATFORM_TENANT)
-        db.add(course)
-    course.title_en, course.title_ta = "Generative AI foundations", "உருவாக்க AI அடிப்படைகள்"
-    course.track, course.semester, course.skill_key, course.status = "All", 5, "future_skills", "published"
-    course.published_at = datetime.datetime.utcnow().replace(microsecond=0) - datetime.timedelta(days=7)
+def seed_screen46(db, college_id: str = "col_demo_001") -> None:
+    if db.get(Course, COURSE_ID) is not None:
+        return
+    course = Course(id=COURSE_ID, college_id=PLATFORM_TENANT,
+                    title_en="Generative AI foundations", title_ta="உருவாக்க AI அடிப்படைகள்",
+                    track="All", semester=5, skill_key="future_skills", status="published",
+                    published_at=datetime.datetime.utcnow().replace(microsecond=0) - datetime.timedelta(days=7))
+    db.add(course)
+    db.flush()
     for i, (lid, ten, tta, ben, bta, mins) in enumerate(LESSONS, start=1):
-        row = db.get(Lesson, lid)
-        if not row:
-            row = Lesson(id=lid, college_id=PLATFORM_TENANT, course_id=COURSE_ID)
-            db.add(row)
-        row.position, row.title_en, row.title_ta, row.body_en, row.body_ta, row.duration_min = i, ten, tta, ben, bta, mins
+        db.add(Lesson(id=lid, college_id=PLATFORM_TENANT, course_id=COURSE_ID,
+                      position=i, title_en=ten, title_ta=tta, body_en=ben, body_ta=bta, duration_min=mins))
     db.flush()

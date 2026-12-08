@@ -140,7 +140,7 @@ def test_signed_recording_url():
     key = parsed.path[len("/media/"):]
     assert verify_signed(key, int(q["exp"][0]), q["sig"][0])
     assert not verify_signed(key, int(q["exp"][0]), "0" * 32)
-    assert client.get(url).status_code == 200
+    assert client.get(url, follow_redirects=False).status_code in (200, 307)    # 307: demo sample clip (no stored file)
     assert client.get(url.replace(q["sig"][0], "f" * 32)).status_code == 403
     expired = sign_url(key, datetime.datetime.now() - datetime.timedelta(minutes=1))
     assert client.get(expired).status_code == 403
@@ -173,3 +173,22 @@ def test_demo_week_rolls_forward_once_its_last_class_has_ended():
         db.rollback()                                      # leave the demo calendar as the seed set it
     finally:
         db.close()
+
+
+def test_demo_recording_without_a_file_plays_a_sample_clip(monkeypatch):
+    """Outside production a demo recording with no stored file redirects to a stable sample clip; production does not."""
+    import datetime as _dt
+    from fastapi.testclient import TestClient
+    from main import app
+    from core.config import settings as _s
+    from services.live_sessions import sign_url
+    clips = "https://a.example/1.mp4,https://b.example/2.mp4"
+    monkeypatch.setattr(_s, "DEMO_RECORDING_URLS", clips)
+    url = sign_url("recordings/library/no_such_file.mp4", _dt.datetime.now() + _dt.timedelta(minutes=5))
+    c = TestClient(app)
+    r1 = c.get(url, follow_redirects=False)
+    r2 = c.get(url, follow_redirects=False)
+    assert r1.status_code == 307 and r1.headers["location"] in clips.split(",")
+    assert r2.headers["location"] == r1.headers["location"]          # same recording, same clip
+    monkeypatch.setattr(_s, "ENVIRONMENT", "production")
+    assert c.get(url, follow_redirects=False).status_code == 200      # production: no sample clip

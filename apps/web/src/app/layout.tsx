@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_Tamil } from "next/font/google";
+import { Inter, JetBrains_Mono, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 import { LanguageProvider } from "@/lib/LanguageContext";
 import { AuthProvider } from "@/lib/AuthContext";
@@ -7,6 +7,8 @@ import { AuthProvider } from "@/lib/AuthContext";
 // self-hosted at build time; no request to Google from the browser
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const tamil = Noto_Sans_Tamil({ subsets: ["tamil"], variable: "--font-tamil", display: "swap" });
+// lab terminal and editor (labs plan v1.6 §2); preload off so other screens do not fetch it
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap", preload: false });
 
 export const metadata: Metadata = {
   title: "IREP Training Portal",
@@ -28,7 +30,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${tamil.variable}`}>
+    <html lang="en" className={`${inter.variable} ${tamil.variable} ${mono.variable}`}>
       <body className="antialiased font-sans">
         <AuthProvider>
           <LanguageProvider>

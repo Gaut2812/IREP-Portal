@@ -109,10 +109,24 @@ class Settings(BaseSettings):
     OTP_IP_VERIFY_FAILS_PER_WINDOW: int = int(os.getenv("OTP_IP_VERIFY_FAILS_PER_WINDOW", "30"))  # per 10 minutes
     # Files: local disk now, S3-compatible later (services/storage.py)
     STORAGE_ADAPTER: str = os.getenv("STORAGE_ADAPTER", "local")
+    # Demo recordings (screen 08) have no stored file: outside production the player gets one of these openly licensed
+    # sample clips (Blender Foundation films, CC-BY; MDN flower, CC0). Empty turns it off.
+    DEMO_RECORDING_URLS: str = os.getenv("DEMO_RECORDING_URLS", ",".join([
+        "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
+        "https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4",
+        "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4",
+        "https://test-videos.co.uk/vids/jellyfish/mp4/h264/720/Jellyfish_720_10s_5MB.mp4",
+        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    ]))
     # Screen 25 AI Study Buddy. "fake" (dev, deterministic hints) or "anthropic" (Claude API; needs the
     # `anthropic` package and ANTHROPIC_API_KEY). Minors' data: no names or ids are sent; emails and phones are redacted.
     STUDY_BUDDY_ADAPTER: str = os.getenv("STUDY_BUDDY_ADAPTER", "fake")
     STUDY_BUDDY_MODEL: str = os.getenv("STUDY_BUDDY_MODEL", "claude-opus-5-5")
+    # STUDY_BUDDY_ADAPTER=gemini: Google Gemini over REST (httpx, no extra package). Own key so the code reviewer's
+    # GEMINI_API_KEY can differ; falls back to GEMINI_API_KEY when unset.
+    STUDY_BUDDY_GEMINI_API_KEY: str = os.getenv("STUDY_BUDDY_GEMINI_API_KEY", "")
+    STUDY_BUDDY_GEMINI_MODEL: str = os.getenv("STUDY_BUDDY_GEMINI_MODEL", "gemini-3.5-flash-lite")
+    STUDY_BUDDY_GEMINI_TIMEOUT_SECONDS: float = float(os.getenv("STUDY_BUDDY_GEMINI_TIMEOUT_SECONDS", "30"))
     TRANSLATE_URL: str = os.getenv("TRANSLATE_URL", "http://localhost:5000")
     GITHUB_WEBHOOK_SECRET: str = os.getenv("GITHUB_WEBHOOK_SECRET", "dev_github_webhook_secret")
     
@@ -150,5 +164,7 @@ class Settings(BaseSettings):
     # AI Reviewer
     GEMINI_API_KEY: Optional[str] = os.getenv("GEMINI_API_KEY", None)
     GEMINI_TIMEOUT_SECONDS: float = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "5.0"))
+    # Code reviewer model (gemini-1.5-flash and gemini-2.5-flash are closed to new keys)
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 settings = Settings()

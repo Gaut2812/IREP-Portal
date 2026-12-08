@@ -10,7 +10,8 @@ Rules:
   college's active MoU (ai_calls_per_day). Trainers see counts (L21), never the chat.
 - The model is called outside any database transaction (architecture rule 3).
 
-STUDY_BUDDY_ADAPTER=fake (default) answers deterministically; =anthropic calls Claude.
+STUDY_BUDDY_ADAPTER=fake (default) answers deterministically; =anthropic calls Claude;
+=gemini calls Google Gemini (STUDY_BUDDY_GEMINI_API_KEY, model STUDY_BUDDY_GEMINI_MODEL).
 """
 import datetime
 import re
@@ -113,6 +114,48 @@ class ClaudeBuddyAdapter(BuddyAdapter):
         return "".join(b.text for b in response.content if b.type == "text").strip()
 
 
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+
+class GeminiBuddyAdapter(BuddyAdapter):
+    """Google Gemini via the REST API (httpx). The key goes in a header, never in the URL (keeps it out of logs)."""
+    name = "gemini"
+
+    def __init__(self, client=None, api_key: Optional[str] = None, model: Optional[str] = None):
+        import httpx
+        self.api_key = api_key or settings.STUDY_BUDDY_GEMINI_API_KEY or settings.GEMINI_API_KEY or ""
+        if not self.api_key:
+            raise RuntimeError("STUDY_BUDDY_ADAPTER=gemini needs STUDY_BUDDY_GEMINI_API_KEY (or GEMINI_API_KEY).")
+        self.model = model or settings.STUDY_BUDDY_GEMINI_MODEL
+        self.client = client or httpx.Client(timeout=settings.STUDY_BUDDY_GEMINI_TIMEOUT_SECONDS)
+
+    def reply(self, history, question, topic, lang, context=None):
+        content = question if not topic else f"(Topic: {topic})\n{question}"
+        if context:
+            content = f"[Tutor instructions: {context}]\n{content}"
+        contents = [{"role": "model" if h["role"] == "assistant" else "user", "parts": [{"text": h["content"]}]}
+                    for h in history]
+        contents.append({"role": "user", "parts": [{"text": content}]})
+        body = {
+            "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": contents,
+            "generationConfig": {"maxOutputTokens": 2048, "temperature": 0.6},
+        }
+        r = self.client.post(GEMINI_URL.format(model=self.model), json=body,
+                             headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"})
+        r.raise_for_status()
+        data = r.json()
+        candidates = data.get("candidates") or []
+        blocked = (data.get("promptFeedback") or {}).get("blockReason") or (
+            candidates and candidates[0].get("finishReason") in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST"))
+        text = "".join(p.get("text", "") for c in candidates[:1] for p in (c.get("content") or {}).get("parts", [])
+                       if not p.get("thought")).strip()
+        if blocked or not text:
+            return ("I can't help with that one. Try asking about the concept behind it, or talk to your trainer."
+                    if lang != "ta" else "இதற்கு என்னால் உதவ முடியாது. இதன் அடிப்படைக் கருத்தைப் பற்றிக் கேளுங்கள் அல்லது பயிற்சியாளரிடம் பேசுங்கள்.")
+        return text
+
+
 # Models that accept {"role": "system"} inside messages (Claude Opus 5 / 5.5, Opus 4.8, Fable and Mythos 5.x,
 # Sonnet 5.5, Haiku 5.5; not Sonnet 5).
 _MID_SYSTEM_PREFIXES = ("claude-opus-5", "claude-opus-4-8", "claude-fable-5", "claude-mythos-5", "claude-sonnet-5-5", "claude-haiku-5-5")
@@ -140,8 +183,11 @@ def turn_context(course_title: Optional[str], course_lessons: List[str], mode: s
 
 
 def get_adapter() -> BuddyAdapter:
-    if (settings.STUDY_BUDDY_ADAPTER or "fake").lower() == "anthropic":
+    kind = (settings.STUDY_BUDDY_ADAPTER or "fake").lower()
+    if kind == "anthropic":
         return ClaudeBuddyAdapter()
+    if kind == "gemini":
+        return GeminiBuddyAdapter()
     return FakeBuddyAdapter()
 
 

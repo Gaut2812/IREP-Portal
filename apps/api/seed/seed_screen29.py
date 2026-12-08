@@ -7,7 +7,7 @@ import uuid
 
 from sqlalchemy import select, delete
 
-from models.schema import VirtualLabItem, LabSession, LabApproval, Notification, UsageLedger
+from models.schema import VirtualLabItem, LabSession, LabApproval, LabView, Notification, UsageLedger
 
 LAB_CONFIG = {
     "lab_linux": dict(runtime="server", profile="linux", min_semester=2, allowed_tracks=None, session_minutes=120, meter="lab_minutes", icon="terminal", image="ubuntu:24.04", network="none", default_file="~/practice.sh"),
@@ -59,6 +59,7 @@ def seed_screen29(db, college_id: str = "col_demo_001") -> None:
     extra = db.execute(select(LabSession.id).where(LabSession.student_id == PRIYA, LabSession.id.not_in([DEMO_SESSION, "ls_demo_priya_docker"]))).scalars().all()
     if extra:
         db.execute(delete(UsageLedger).where(UsageLedger.ref_id.in_(extra)))
+        db.execute(delete(LabView).where(LabView.session_id.in_(extra)))   # labs v1.6: views reference sessions
         db.execute(delete(LabSession).where(LabSession.id.in_(extra)))
     # the demo session id is reused on every re-seed: drop the usage it logged in earlier runs
     db.execute(delete(UsageLedger).where(UsageLedger.ref_id == DEMO_SESSION))

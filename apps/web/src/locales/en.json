@@ -507,7 +507,13 @@
     "heatmap": "Practice days, last 12 weeks",
     "streak_note": "A day counts when you submit code, finish a lesson or submit a test.",
     "earned_on": "Earned on",
-    "how_to_earn": "How to earn"
+    "how_to_earn": "How to earn",
+    "team_of": "Team of {n}",
+    "sprint_of": "Sprint {n} of {t}",
+    "cat_fullstack": "Fullstack",
+    "cat_machine_learning": "Machine Learning",
+    "cat_iot": "IoT",
+    "cat_cloud": "Cloud"
   },
   "trainer_dashboard": {
     "title": "Trainer Dashboard",
@@ -1155,7 +1161,8 @@
     "soon_body": "This module is planned for a later phase of the IREP portal.",
     "session_expired": "Your session has expired. Please sign in again.",
     "role_admin": "IREP staff",
-    "report_problem": "Report a problem"
+    "report_problem": "Report a problem",
+    "profile_settings": "Profile settings"
   },
   "lab_approvals": {
     "title": "Lab access requests",
@@ -2480,20 +2487,20 @@
   },
   "howto": {
     "attendance": {
-      "title": "How attendance is recorded",
       "1": "Each class lists the batch's students as Present, Absent, Late or Excused. The column on the right says where each mark came from.",
       "2": "Live classes mark it automatically: a student who stays long enough in the room (LiveKit, or Teams' attendance report) is Present.",
       "3": "In a lab or classroom, show the check-in code: students type it in the live session or on the check-in page.",
       "4": "You can change any mark with a reason (for example “network dropped in the lab”). The change and the reason are kept.",
-      "5": "Each night attendance feeds the readiness score (Excused is left out) and the at-risk checks; parents see their child's attendance."
+      "5": "Each night attendance feeds the readiness score (Excused is left out) and the at-risk checks; parents see their child's attendance.",
+      "title": "How attendance is recorded"
     },
     "interview_scoring": {
-      "title": "How mock interview scoring works",
       "1": "Open slots for your batches; students book them on their calendar. A booked interview appears under “To score” once its time has passed.",
       "2": "Score every rubric line (1 to its maximum). The college sets the rubric; the overall is the average.",
       "3": "Add notes at time stamps (for example 12:40 “explained the trade-off well”) and write feedback; Tamil feedback is optional.",
       "4": "Submitting is final: the student is told and sees the scores, notes and feedback. The scores feed the Communication and Track skills.",
-      "5": "You can attach the recording; the student plays it through a link that expires. You can delete a recording later."
+      "5": "You can attach the recording; the student plays it through a link that expires. You can delete a recording later.",
+      "title": "How mock interview scoring works"
     },
     "code_review": {
       "title": "How code review works",
@@ -2503,48 +2510,48 @@
       "4": "Approve moves the card to Done; Request changes sends it back to In progress and tells the author. A card cannot reach Done without an approved pull request."
     },
     "at_risk": {
-      "title": "How at-risk flags work",
       "1": "Every night the readiness run checks each student: low attendance, a falling score, missed tests and similar. A match raises a flag here.",
       "2": "Notify parent sends the parent an in-app message, plus SMS or email, and posts in your parent thread. During quiet hours it waits until morning.",
       "3": "Log a phone call when you actually call: record the outcome so the next person knows.",
       "4": "Assign a mentor: the mentor and the student are told, and the mentor sees the student under My mentees.",
-      "5": "Resolve with a note when the student is back on track. Every action is kept in the flag's history."
+      "5": "Resolve with a note when the student is back on track. Every action is kept in the flag's history.",
+      "title": "How at-risk flags work"
     },
     "moderation": {
-      "title": "How message moderation works",
       "1": "Every chat message is checked before it is saved.",
       "2": "Blocked (never posted): abusive words, phone numbers and email addresses (no private contact between students), invite links to WhatsApp or Telegram, and the college's own block words.",
       "3": "Flagged (posted, then queued here): the college's own flag words. Students can also report any message.",
       "4": "In the queue, Keep the message or Remove it with a reason; you can also mute a student in the group for a while.",
-      "5": "Who can message whom is fixed by the portal: there is no private chat between students."
+      "5": "Who can message whom is fixed by the portal: there is no private chat between students.",
+      "title": "How message moderation works"
     },
     "branch_batch": {
-      "title": "How branches and batches work",
       "1": "A branch is a department, for example CSE or AI & DS. It has a code, a track and an optional HoD.",
       "2": "A batch is a class group inside a branch for one semester and academic year, for example “AI&DS Sem 5 A”.",
       "3": "Students are imported into a batch, and trainers are mapped to batches: a trainer sees only their batches.",
-      "4": "Promote moves a batch to the next semester. Readiness and reports drill down by branch, then batch, then student."
+      "4": "Promote moves a batch to the next semester. Readiness and reports drill down by branch, then batch, then student.",
+      "title": "How branches and batches work"
     },
     "readiness": {
-      "title": "How placement readiness works",
       "1": "It is the same score the student sees on their dashboard, recomputed every night from attendance, tests, coding, interviews and projects.",
       "2": "You see aggregates: band counts and the average per branch and batch, this month's trend, and the weakest skill per batch.",
       "3": "Drill down to a student to see their score and band.",
-      "4": "Trainer notes and chats are never shown here."
+      "4": "Trainer notes and chats are never shown here.",
+      "title": "How placement readiness works"
     },
     "drives": {
-      "title": "How mock drives work",
       "1": "A drive simulates a company's hiring process. Create a “drive” event on Events, then set the company pattern here.",
       "2": "Add rounds: a test round (a published test with a cut-off %) or an interview round (trainer, time, slots, cut-off score).",
       "3": "Publishing turns interview rounds into slots on the trainer's Mock interviews screen; students book them as usual.",
-      "4": "Results show each student's round scores and cut-offs. Students who clear every round are shortlisted; publishing the shortlist tells them and freezes the results."
+      "4": "Results show each student's round scores and cut-offs. Students who clear every round are shortlisted; publishing the shortlist tells them and freezes the results.",
+      "title": "How mock drives work"
     },
     "timetable": {
-      "title": "Who changes the timetable",
       "1": "Trainers don't edit the timetable directly. From their Schedule they propose a new session, a reschedule, a cancellation or a substitute.",
       "2": "A college admin approves or rejects each request here. Clashes with rooms or other classes are warned about.",
       "3": "On approval the trainer and the batch's students are told, and the session appears on their calendars.",
-      "4": "A placement officer can view the timetable but not change it."
+      "4": "A placement officer can view the timetable but not change it.",
+      "title": "Who changes the timetable"
     }
   },
   "thread_msg": {
@@ -2599,5 +2606,57 @@
     "expired_body": "Links work for 48 hours. Ask the person who invited you to send it again.",
     "sso_title": "Use the link in your email",
     "sso_body": "This portal uses single sign-on: the invitation email has the link to set your password."
+  },
+  "profile": {
+    "title": "My profile",
+    "subtitle": "Your photo and the details your college keeps for you",
+    "load_failed": "Could not load your profile.",
+    "save_failed": "Could not save. Please try again.",
+    "photo": "Profile photo",
+    "photo_help": "PNG, JPEG or WebP, up to 2 MB. It changes straight away.",
+    "upload_photo": "Upload photo",
+    "change_photo": "Change photo",
+    "remove_photo": "Remove photo",
+    "photo_saved": "Photo updated.",
+    "photo_removed": "Photo removed.",
+    "photo_type": "Choose a PNG, JPEG or WebP image.",
+    "photo_size": "The photo is larger than 2 MB.",
+    "register_no": "Register no.",
+    "details": "Account details",
+    "details_help": "Your college checks these changes. They apply after a college admin approves them.",
+    "field_email": "Email",
+    "field_college_name": "College name",
+    "field_department": "Department",
+    "new_email": "New email",
+    "new_college_name": "Correct college name",
+    "new_department": "New department",
+    "pick_department": "Choose a department",
+    "reason": "Reason (optional)",
+    "request_change": "Request change",
+    "send_request": "Send request",
+    "cancel": "Cancel",
+    "cancel_request": "Cancel request",
+    "pending_to": "Waiting for approval:",
+    "request_sent": "Request sent. Your college admin will review it.",
+    "err_email": "Enter a valid email address.",
+    "err_value": "Enter the new value.",
+    "college_note": "Your college admin will check this with IREP support. You cannot move yourself to another college.",
+    "email_note": "After approval you sign in with the new email.",
+    "history": "My requests",
+    "college_reply": "College reply",
+    "status_pending": "Pending",
+    "status_approved": "Approved",
+    "status_rejected": "Not approved",
+    "status_cancelled": "Cancelled",
+    "college_title": "Student profile change requests",
+    "college_help": "Students ask to change their email, college name or department here. Approving applies the change; rejecting needs a reason.",
+    "none": "No requests yet.",
+    "note_placeholder": "Note to the student (needed to reject)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "err_reject_reason": "Give the student a reason to reject.",
+    "approved_applied": "Approved and applied.",
+    "approved_department": "Approved. Move the student to a batch of the new department in Branches and batches.",
+    "approved_manual": "Approved. Moving a student between colleges is done by IREP support; raise it in Report a problem."
   }
 }

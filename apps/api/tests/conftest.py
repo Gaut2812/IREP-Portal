@@ -10,6 +10,9 @@ import os
 # The suite signs parents in many times from one client ("testclient") and audit rows outlive a run:
 # per-IP OTP limits are lifted here and tested on purpose in tests/test_security_review.py.
 os.environ.setdefault("OTP_IP_REQUESTS_PER_WINDOW", "100000")
+# A developer's .env may point Study Buddy at a real model (anthropic, gemini): tests never call it.
+os.environ["STUDY_BUDDY_ADAPTER"] = "fake"
+os.environ["GEMINI_API_KEY"] = ""          # code reviewer stays deterministic; tests that need Gemini mock it
 os.environ.setdefault("OTP_IP_VERIFY_FAILS_PER_WINDOW", "100000")
 os.environ.setdefault("OTP_RESPONSE_FLOOR_MS", "0")
 os.environ.setdefault("LOGIN_IP_FAILS_PER_WINDOW", "100000")     # tested on purpose in tests/test_rate_limits.py        # tested on purpose in tests/test_security_review.py
@@ -49,7 +52,7 @@ def token_test_users():
 
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "link(*ids): proves the listed interconnect links (L01..L43)")
+    config.addinivalue_line("markers", "link(*ids): proves the listed interconnect links (L01..L44)")
 
 
 @pytest.hookimpl(hookwrapper=True)

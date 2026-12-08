@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
 import core.active_users  # noqa: F401  (clears the "still active?" cache when an account changes)
-from routers import auth, student, trainer, college, parent, live, notifications, admin_jobs, media, projects, interviews, discussions, messages_hub, admin_colleges, audit_consent, college_structure, college_settings, trainer_batches, schedule, attendance, leave_approvals, content_library, events, monthly_cards, support, assessments, labs, study_buddy, certificates, usage, college_messages, surveys, super_admin, drives, placement_readiness, billing
+from routers import auth, student, trainer, college, parent, live, notifications, admin_jobs, media, projects, interviews, discussions, messages_hub, admin_colleges, audit_consent, college_structure, college_settings, trainer_batches, schedule, attendance, leave_approvals, content_library, events, monthly_cards, support, assessments, labs, study_buddy, certificates, usage, college_messages, surveys, super_admin, drives, placement_readiness, billing, profile
 
 class _RedactSecrets(logging.Filter):
     """Access logs never show bearer tokens or link signatures (WebSockets pass ?token=, media links ?sig=)."""
@@ -101,6 +101,13 @@ app.include_router(super_admin.router, prefix=settings.API_V1_PREFIX)
 app.include_router(drives.router, prefix=settings.API_V1_PREFIX)
 app.include_router(placement_readiness.router, prefix=settings.API_V1_PREFIX)
 app.include_router(billing.router, prefix=settings.API_V1_PREFIX)
+app.include_router(profile.router, prefix=settings.API_V1_PREFIX)
+
+# Fake lab-agent presets (labs plan v1.6 §5.4): development and test only, never in the API schema
+from core.security import DEMO_AUTH_ENVIRONMENTS  # noqa: E402
+if (settings.ENVIRONMENT or "").strip().lower() in DEMO_AUTH_ENVIRONMENTS:
+    from routers import dev_labs  # noqa: E402
+    app.include_router(dev_labs.router, prefix=settings.API_V1_PREFIX, include_in_schema=False)
 
 
 def _super_admin_claimed(token: str) -> bool:

@@ -24,7 +24,10 @@ services:
     <<: *judge0
     container_name: irep-judge0
     ports:
-      - "127.0.0.1:2358:2358"     # this machine only
+      # 127.0.0.1 (default): this machine only; reach it through an SSH tunnel. On a dedicated Judge0 VM set
+      # JUDGE0_BIND to its PRIVATE address in infra/judge0/.env, and let the cloud firewall admit only the API.
+      # Never 0.0.0.0 or a public address: Judge0 runs any code it is sent.
+      - "${JUDGE0_BIND:-127.0.0.1}:2358:2358"
   worker:
     <<: *judge0
     container_name: irep-judge0-worker

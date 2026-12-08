@@ -170,7 +170,8 @@ class AICodeReviewEngine:
     ) -> Optional[Dict[str, Any]]:
         """Invokes Gemini API under strict 5s timeout, never leaking hidden test cases."""
         import httpx
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={settings.GEMINI_API_KEY}"
+        # The key goes in a header, never the URL: httpx errors quote the URL and the caller logs them.
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent"
         
         system_prompt = (
             "You are an expert technical interview AI Code Reviewer for the Industry-Ready Engineer Program. "
@@ -188,21 +189,24 @@ class AICodeReviewEngine:
         )
 
         payload = {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [
-                {"role": "user", "parts": [{"text": f"{system_prompt}\n\n{user_content}"}]}
+                {"role": "user", "parts": [{"text": user_content}]}
             ],
             "generationConfig": {
                 "temperature": 0.2,
-                "maxOutputTokens": 600,
+                "maxOutputTokens": 2048,
                 "responseMimeType": "application/json"
             }
         }
 
         with httpx.Client(timeout=settings.GEMINI_TIMEOUT_SECONDS) as client:
-            resp = client.post(url, json=payload)
+            resp = client.post(url, json=payload,
+                               headers={"x-goog-api-key": settings.GEMINI_API_KEY, "Content-Type": "application/json"})
             resp.raise_for_status()
             data = resp.json()
-            raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            parts = data["candidates"][0]["content"]["parts"]
+            raw_text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
             import json
             parsed = json.loads(raw_text)
             parsed["detected_patterns"] = baseline.get("detected_patterns", ["Disjoint Set Union"])

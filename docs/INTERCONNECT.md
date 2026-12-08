@@ -1,6 +1,6 @@
 # IREP Portal — Interconnect
 
-The source of truth for how the 49 screens link together. `scripts/link_gate.py` reads the link table in section 3 and fails CI when an **active** link has no passing test tagged with its ID.
+The source of truth for how the 50 screens link together (screen 50 Lab board added by the labs plan v1.6). `scripts/link_gate.py` reads the link table in section 3 and fails CI when an **active** link has no passing test tagged with its ID.
 
 Source: *IREP Portal — 26 + 9 Screen Map, Links and Visual Flows* (19 Nov 2026), which builds on the Final Screen Map and Link Table v1.0 (15 Nov 2026) and the mockup PDF. If this file and that document disagree, fix this file and note the change in the PR.
 
@@ -74,12 +74,22 @@ Screen specs live in `docs/screens/` (one file per screen, written before the sc
 | L37 | 46 Content library | 22, 24, 44 | One way | Question bank, problem bank, notification templates | Content published | Gap fix | active |
 | L38 | Every sensitive action | 48 Audit; consent records for 15 and 32 | One way | Audit trail and consent | Every sensitive action | Gap fix | active |
 | L39 | Every screen | 44 Notification centre, 49 Support | One way | Alerts in; report-a-problem out | Any alert or report | Gap fix | active |
+| L44 | Student profile (`/student/profile`) | 02 College settings | Both | Email, college name or department change request up; approve or reject (with reason) down | Student asks; college admin decides | Gap fix | active |
 
 L38 is `active` for the audit writer that already records sensitive actions. Screen 48 and the consent records stay to be built in S2.
 
-### 3.3 Labs links (proposed)
+### 3.3 Labs links (labs plan v1.6)
 
-The Master Plan adds L40–L43 for the labs track "once confirmed". This is an open decision, so they are not listed in the gate yet.
+The Master Plan reserved L40–L43 for the labs track. `docs/labs/LABS_FRONTEND_PLAN.md` §13 defines them; each turns `active` in the milestone that adds its tagged test (L40 and L41 in M6, L42 in M7, L43 in M9). Screen 50 is the trainer Lab board (`/trainer/labs`).
+
+| ID | From | To | Direction | What moves | Trigger | Basis | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| L40 | 50 Lab board | 29 Virtual labs | One way | A published lab assessment appears under "Assigned by your trainer" (title, tasks, window, time limit) | Trainer publishes; opens on schedule | Labs plan | planned |
+| L41 | 29 Virtual labs | 50 Lab board | Both | Up: submission, task results, auto-submit, interruption. Down: feedback, score change, retry, resolution | Submit, time up, lab lost; trainer saves | Labs plan | planned |
+| L42 | 29 Virtual labs | 50 Lab board | Both | Up: live status (practice or assessment, tasks passed, idle, time left). Down: message, extend, stop with note, read-only view the student can see | Session events; trainer action | Labs plan | planned |
+| L43 | 29 Virtual labs | 47 Usage and billing, 50 Lab board | One way | Practice minutes (quota, billed) and assessment minutes (`lab_minutes_assessment`, not billed); failed launches | Every session end | Labs plan | planned |
+
+Extended by the labs plan: L08 also carries extra lab time and multi-node lab requests; L34 adds lab assessment scores (practice never counts); L35 adds lab assessment averages and lab hours as aggregates.
 
 ## 4. Per-screen links
 
@@ -93,7 +103,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 - **24 Coding Lab** (built): ← 22 · L13 problems and trainer notes · ← 46 · L37 problem bank · → L34 readiness input
 - **25 AI Study Buddy** (built, S10): → 14, 13 · L21 AI usage counts · ← 47 · L36 AI-call quota and daily cap
 - **26 Certificates** (built): ↔ 43 · L10 proof up, decision down · → 27 · L32 · → 28 · L35 counts and proof status only. *Release rule: verified only after trainer approval.*
-- **29 Virtual labs** (built): ↔ 43 · L08 Cyber Range access · ← 47 · L36 lab-hour quota
+- **29 Virtual labs** (built; Linux and Docker & K8s workspace and lab assessments in the labs plan v1.6): ↔ 43 · L08 Cyber Range access, extra lab time · ← 47 · L36 lab-hour quota · ← 50 · L40 · ↔ 50 · L41, L42 · → 47, 50 · L43
 - **30 Sprint board** (built): ↔ 31 · L14 · → L34 readiness input
 - **32 Portfolio** (built): → 33 · L15 public projects · → 48 · L38 consent for a public portfolio
 - **34 Discussions** (built): ↔ 35 · L18 moderation · ← 41 · L30 announcements · ← 42 · L29 placement posts
@@ -109,10 +119,11 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 - **14 At-risk students** (built): ← 25 · L21 · ← L34 · → 18, 15 · L31 parent call and alert
 - **21 Reports** (built): → 16 · L22 approved monthly card. *Release rule: card released only after trainer approval.*
 - **22 Assessments** (built): ↔ 24, 23 · L13 · ← 46 · L37 question and problem banks
-- **31 Code reviews** (built): ↔ 30 · L14 PR queue in, review result out
+- **31 Code reviews** (built): ↔ 30 · L14 submissions in (trainer's own batches only), review result out. A card reaches Code Review only by Submit for review; a decision is final until the student resubmits.
 - **35 Message Hub** (built): ↔ 18 · L19 · ↔ 34 · L18 · ↔ 41 · L20
 - **37 Mock interviews** (built, `/trainer/interviews`): ↔ 36 · L16 · ← 38 · L17
 - **43 Approvals** (built: leave, Cyber Range access and certificate proofs): ↔ 29 · L08 · ↔ 10 · L09 · ↔ 26 · L10. Every decision → 44 and 48.
+- **50 Lab board** (labs plan v1.6, `/trainer/labs`; today's live table and exercise progress are built): → 29 · L40 lab assessments · ↔ 29 · L41 results, retry · ↔ 29 · L42 live status, message, extend, stop, view · ← 29 · L43 lab minutes · ↔ 43 · L08 lab requests. *Release rule 5.*
 
 ### Parent
 
@@ -127,7 +138,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 
 ### College
 
-- **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion
+- **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion · ← student profile · L44 profile change requests
 - **03 Branches and batches** (S2): ← 45 · L25 · ↔ 04 · L24
 - **06 Timetable** (S4): ↔ 05 · L11
 - **19 College overview** (built): ← 01 · L01 · ← L34 · ← L35 aggregates only
@@ -161,6 +172,7 @@ All four run through the trainer (screens 21 and 43):
 2. A Cyber Range session starts only after the trainer approves access (43).
 3. A leave request changes attendance only after the trainer approves it (43).
 4. An external certificate shows as verified only after the trainer approves the proof (43).
+5. A lab assessment reaches students only after the trainer publishes it and its open time arrives (50, L40). A score change, retry or interruption resolution takes effect only after the trainer saves it (L41). Extra lab time and multi-node labs start only after approval (43, L08).
 
 ### 5.2 Who can message whom
 
@@ -216,6 +228,14 @@ Every approval, release and removal writes an audit entry (48, via `services/aud
 | `drive.round_added` / `drive.round_removed` | yes | no | — | 38 |
 | `drive.published` | yes | yes | round trainers, the batch's students | 38 → 37, 36 |
 | `drive.shortlist_published` | yes | yes | shortlisted students | 38 |
+| `lab_assessment.published` | yes | yes | the batch's students | 50 → 29 |
+| `lab_assessment.submitted` (manual or auto) | yes | no | — | 29 → 50 |
+| `lab_assessment.interrupted` | yes | yes | trainer | 29 → 50 |
+| `lab_assessment.resolved` / `lab_assessment.retry` / `lab_submission.overridden` | yes | yes | student | 50 → 29 |
+| `lab.extend` (trainer adds time; practice or assessment) | yes | yes | student | 50 → 29 |
+| `lab.stop_by_trainer` | yes | yes | student | 50 → 29 |
+| `lab.view` (start, end) / `lab.view_request` | yes | yes | student | 50 → 29 |
+| `lab.file_transfer` (names and sizes only) | yes | no | — | 29 |
 
 Event names are derived from the flows in the source document. Confirm any new ones in the PR that adds them.
 
@@ -230,3 +250,7 @@ Event names are derived from the flows in the source document. Confirm any new o
 | Chats | Own groups | Own threads | Own threads and groups | Own threads | No |
 | Certificates | Own | Own child | Assigned batches | Counts and proof status; who holds which earned certificate (name, register no, title, issuer, date; no proof files or notes; each read audited; decision D1, 27 Nov 2026) | No |
 | Consent and audit | Own consent | Own consent | No | Export requests | Full audit trail |
+| Lab assessment score | Own, with task details | Own child, one line, after consent | Assigned batches, full detail | Averages by batch or branch | Support access, logged |
+| Practice lab activity | Own | No | Assigned batches: live status and minutes | Total hours | Support access, logged |
+| Lab files | Own | No | Submitted assessment files of assigned batches | No | No |
+| Trainer views of a student's lab | Own list (`/student/privacy`) | No | Own views | No | Audit (48) |

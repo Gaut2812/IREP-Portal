@@ -101,6 +101,7 @@ Sign-in rules:
 | 28 | Certifications (college; counts only) | `/college/certifications` |
 | 29 | Virtual labs | `/student/labs` |
 | 30 | Sprint board | `/student/projects/{teamId}/board` |
+| 31 | Code reviews (trainer; approve or request changes) | `/trainer/reviews` |
 | 34 | Discussion groups | `/student/discussions` |
 | 35 | Trainer message hub | `/trainer/messages` (parents: `/parent/messages`) |
 | 36 | Mock interviews | `/student/interviews` |
@@ -120,6 +121,7 @@ Sign-in rules:
 | 49 | Support desk (report a problem from any screen; IREP staff reply) | `/support`, `/admin/support` |
 | 47+ | Billing (S16: monthly invoices from the MoU, usage, credits, GST; super admin issues, colleges download) | `/admin/billing`, `/college/billing` |
 | DPDP | Consent for minors (S16: notices in English and Tamil, a parent approves with a fresh OTP sign-in, self-service data requests) | `/parent/consent`, `/student/privacy` |
+| Profile | Student profile settings: photo upload; email, college name and department change requests that a college admin approves on Settings (L44) | `/student/profile`, `/college/settings` |
 | SA | Super admin: IREP staff accounts, logged support sessions ([permission matrix](docs/PERMISSIONS.md)) | `/admin/super` |
 
 ## Sign-in with Keycloak (optional in development)

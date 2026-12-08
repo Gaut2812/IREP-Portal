@@ -192,6 +192,125 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await expect(page.getByText("AI Code Reviewer")).toBeVisible();
   });
 
+  test.describe("files on my PC", () => {
+    // the fallback path (Firefox, Safari): Save downloads, Open uses a file input. Chrome's dialogs cannot be driven headless.
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => {
+        delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
+        delete (window as unknown as Record<string, unknown>).showOpenFilePicker;
+      });
+    });
+
+    test("Ctrl+S and the Save button download the code with the problem's file name", async ({ page }) => {
+      await page.goto("/student/coding/prob_two_sum");
+      await expect(page.getByTestId("save-file")).toBeVisible();
+      let download = page.waitForEvent("download");
+      await page.getByTestId("save-file").click();
+      expect((await download).suggestedFilename()).toBe("two_sum.py");
+      await expect(page.getByTestId("file-note")).toContainText("Downloaded two_sum.py");
+
+      await page.locator(".monaco-editor").first().click();
+      download = page.waitForEvent("download");
+      await page.keyboard.press("Control+s");
+      expect((await download).suggestedFilename()).toBe("two_sum.py");
+    });
+
+    test("opening a .java file switches the editor to Java with that code", async ({ page }) => {
+      await page.goto("/student/coding/prob_two_sum");
+      await expect(page.getByTestId("open-file")).toBeVisible();
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByTestId("open-file").click();
+      page.once("dialog", (d) => d.accept());
+      await (await chooser).setFiles({
+        name: "Main.java", mimeType: "text/plain",
+        buffer: Buffer.from('public class Main { public static void main(String[] a) { System.out.println("from my pc"); } }'),
+      });
+      await expect(page.getByTestId("language-selector")).toHaveValue("java");
+      await expect(page.getByTestId("file-note")).toContainText("Opened Main.java");
+      await expect(page.locator(".monaco-editor").first()).toContainText("from my pc");
+    });
+
+    test("a file that is not code is refused and the editor is unchanged", async ({ page }) => {
+      await page.goto("/student/coding/prob_two_sum");
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByTestId("open-file").click();
+      await (await chooser).setFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+      await expect(page.getByTestId("file-note")).toContainText("Open a .py, .java, .cpp or .js file.");
+      await expect(page.getByTestId("language-selector")).toHaveValue("python");
+    });
+  });
+
+  test.describe("a linked file, like a desktop editor (Chrome / Edge)", () => {
+    // a stand-in for Chrome's Save as dialog: records how often it opened and what was written
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript(() => {
+        const w = window as unknown as Record<string, unknown> & { __picks: number; __writes: string[]; __gone: boolean };
+        w.__picks = 0; w.__writes = []; w.__gone = false;
+        const handle = (name: string) => ({
+          name,
+          queryPermission: async () => "granted",
+          getFile: async () => new File([w.__writes.at(-1) ?? ""], name),
+          createWritable: async () => {
+            if (w.__gone) { w.__gone = false; throw Object.assign(new Error("gone"), { name: "NotFoundError" }); }
+            let buf = "";
+            return { write: async (d: string) => { buf += d; }, close: async () => { w.__writes.push(buf); } };
+          },
+        });
+        w.showSaveFilePicker = async (o: { suggestedName: string }) => { w.__picks += 1; return handle(o.suggestedName); };
+        w.showOpenFilePicker = async () => [handle("two_sum.py")];
+      });
+    });
+    const picks = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __picks: number }).__picks);
+    const writes = (page: import("@playwright/test").Page) => page.evaluate(() => (window as unknown as { __writes: string[] }).__writes);
+
+    test("the first save asks where; later saves write the same file and clear the unsaved dot", async ({ page }) => {
+      await page.goto("/student/coding/prob_two_sum");
+      await page.getByTestId("save-file").click();
+      await expect(page.getByTestId("file-note")).toContainText("Saved to two_sum.py");
+      await expect(page.getByTestId("linked-file")).toHaveAttribute("data-unsaved", "false");
+      expect(await picks(page)).toBe(1);
+
+      await page.locator(".monaco-editor").first().click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type("\n# my change");
+      await expect(page.getByTestId("linked-file")).toHaveAttribute("data-unsaved", "true");
+      await expect(page.getByTestId("linked-file")).toContainText("● two_sum.py");
+
+      await page.keyboard.press("Control+s");
+      await expect(page.getByTestId("linked-file")).toHaveAttribute("data-unsaved", "false");
+      expect(await picks(page)).toBe(1);   // no second dialog
+      const w = await writes(page);
+      expect(w).toHaveLength(2);
+      expect(w[1]).toContain("# my change");
+
+      await page.keyboard.press("Control+Shift+s");   // Save as always asks
+      await expect.poll(() => picks(page)).toBe(2);
+    });
+
+    test("a linked file that was moved or deleted is saved again through Save as", async ({ page }) => {
+      await page.goto("/student/coding/prob_two_sum");
+      await page.getByTestId("save-file").click();
+      await expect(page.getByTestId("file-note")).toContainText("Saved to");
+      await page.evaluate(() => { (window as unknown as { __gone: boolean }).__gone = true; });
+      await page.getByTestId("save-file").click();
+      await expect.poll(() => picks(page)).toBe(2);
+      await expect(page.getByTestId("file-note")).toContainText("Saved to two_sum.py");
+    });
+  });
+
+  test("full screen, Run and Submit stay inside the editor toolbar on common laptop widths", async ({ page }) => {
+    for (const width of [1280, 1366, 1536, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/student/coding/prob_two_sum");
+      const bar = await page.getByTestId("editor-toolbar").boundingBox();
+      for (const id of ["full-screen", "run-button", "submit-button"]) {
+        const box = await page.getByTestId(id).boundingBox();
+        expect(bar && box, `${id} at ${width}px`).toBeTruthy();
+        expect(box!.x + box!.width, `${id} cut off at ${width}px`).toBeLessThanOrEqual(bar!.x + bar!.width + 1);
+      }
+    }
+  });
+
   test("editor text size is adjustable and remembered", async ({ page }) => {
     await page.goto("/student/coding/prob_two_sum");
     await expect(page.getByTestId("font-size")).toHaveText("14");

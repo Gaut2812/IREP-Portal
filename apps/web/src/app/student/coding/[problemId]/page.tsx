@@ -40,8 +40,14 @@ import {
   RotateCcw,
   Map as MapIcon,
   AArrowDown,
-  AArrowUp
+  AArrowUp,
+  Save,
+  FolderOpen
 } from "lucide-react";
+import {
+  FILE_TEXT, fillText, defaultFileName, saveText, openText, rememberHandle, recallHandle, rememberSavedText, recallSavedText,
+  type FileHandle,
+} from "@/lib/localFiles";
 import { TerminalPanel } from "@/components/coding/TerminalPanel";
 import Link from "next/link";
 
@@ -241,6 +247,94 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
     try { localStorage.removeItem(draftKey(language)); } catch { /* ignore */ }
   };
 
+  // Files on the student's PC (browser only: nothing is sent to the API or the code runner)
+  const fileHandleRef = useRef<FileHandle | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileNote, setFileNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showFileNote = (text: string, error = false) => {
+    setFileNote({ text, error });
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setFileNote(null), error ? 6000 : 3000);
+  };
+  // the file linked to this problem and language: remembered across visits (Chrome/Edge), with the text last saved to it
+  const [savedText, setSavedText] = useState<string | null>(null);
+  const fileKey = useCallback((lang: string) => `${problemId}:${lang}`, [problemId]);
+  const linkFile = async (lang: string, handle: FileHandle | null, text: string) => {
+    fileHandleRef.current = handle;
+    setFileName(handle ? handle.name : null);
+    setSavedText(handle ? text : null);
+    rememberSavedText(fileKey(lang), handle ? text : null);
+    await rememberHandle(fileKey(lang), handle);
+  };
+  useEffect(() => {
+    let live = true;
+    fileHandleRef.current = null;
+    setFileName(null);
+    setSavedText(null);
+    recallHandle(fileKey(language)).then((h) => {
+      if (!live || !h?.name) return;
+      fileHandleRef.current = h;
+      setFileName(h.name);
+      setSavedText(recallSavedText(fileKey(language)));
+    });
+    return () => { live = false; };
+  }, [fileKey, language]);
+  const unsaved = !!fileName && savedText !== null && code !== savedText;
+
+  // leaving with changes that are not in the linked file: the browser asks first (drafts still keep the code here)
+  useEffect(() => {
+    if (!unsaved) return;
+    const onLeave = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [unsaved]);
+
+  const saveToPc = async (saveAs = false) => {
+    try {
+      const text = code, lang = language;
+      const out = await saveText(text, fileName || defaultFileName(problemId, lang), lang, fileHandleRef.current, saveAs);
+      if (!out) return;   // dialog cancelled
+      if (out.handle) await linkFile(lang, out.handle, text);
+      showFileNote(fillText(out.downloaded ? FILE_TEXT.downloaded : FILE_TEXT.savedTo, { name: out.name }));
+    } catch (e) {
+      showFileNote(fillText(FILE_TEXT.saveFailed, { error: (e as Error)?.message || "unknown error" }), true);
+    }
+  };
+
+  const openFromPc = async () => {
+    try {
+      const out = await openText();
+      if (!out) return;
+      const starter = problem?.starter_codes?.[language] || problem?.starter_code || "";
+      if (code.trim() && code !== starter && !window.confirm(fillText(FILE_TEXT.replace, { name: out.name }))) return;
+      await linkFile(out.language, out.handle, out.text);   // stored before the language switch reloads the link
+      if (out.language !== language) {
+        setLanguage(out.language);
+        if (problem?.judged_languages && !problem.judged_languages.includes(out.language)) setActiveTab("terminal");
+      }
+      setCode(out.text);
+      try { localStorage.setItem(draftKey(out.language), out.text); } catch { /* ignore */ }
+      showFileNote(fillText(FILE_TEXT.opened, { name: out.name }));
+    } catch (e) {
+      showFileNote(fillText(FILE_TEXT.openFailed, { error: (e as Error)?.message || "unknown error" }), true);
+    }
+  };
+
+  // Ctrl+S / Ctrl+Shift+S / Ctrl+O (Cmd on a Mac) on this page save or open files instead of the browser's own dialogs
+  const fileKeys = useRef({ saveToPc, openFromPc });
+  fileKeys.current = { saveToPc, openFromPc };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "s") { e.preventDefault(); fileKeys.current.saveToPc(e.shiftKey); }
+      else if (k === "o" && !e.shiftKey) { e.preventDefault(); fileKeys.current.openFromPc(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   // Fetch all 20 problems list for drawer
   useEffect(() => {
     async function fetchCurriculumProblems() {
@@ -302,7 +396,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
 
   // Handle language switch
   const handleLanguageChange = (newLang: string) => {
-    setLanguage(newLang);
+    setLanguage(newLang);   // each language has its own linked file (loaded by the effect above)
     setCode(readDraft(newLang) ?? (problem?.starter_codes?.[newLang] || ""));
     // a language this problem's tests don't run in: the terminal is where its code runs
     if (problem?.judged_languages && !problem.judged_languages.includes(newLang)) setActiveTab("terminal");
@@ -616,14 +710,15 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
               {/* Editor Container */}
               <div className="flex-1 bg-[#1B2236] rounded-card border border-[#2D3748] shadow-card flex flex-col overflow-hidden">
                 {/* Editor Header Bar */}
-                <div className="h-10 bg-[#141A29] px-4 flex items-center justify-between border-b border-[#2D3748] flex-shrink-0">
-                  <div className="flex items-center gap-2">
+                {/* wraps on narrow columns so Full screen, Run and Submit are never cut off */}
+                <div className="min-h-10 bg-[#141A29] px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[#2D3748] flex-shrink-0" data-testid="editor-toolbar">
+                  <div className="flex items-center gap-2 min-w-0">
                     <Code2 className="w-3.5 h-3.5 text-teal" />
                     <div className="relative inline-block">
                       <select
                         value={language}
                         onChange={(e) => handleLanguageChange(e.target.value)}
-                        className="bg-[#1E293B] text-line-strong text-xs font-mono px-2.5 py-1 pr-6 rounded border border-ink-soft appearance-none focus:outline-none cursor-pointer"
+                        className="max-w-48 truncate bg-[#1E293B] text-line-strong text-xs font-mono px-2.5 py-1 pr-6 rounded border border-ink-soft appearance-none focus:outline-none cursor-pointer"
                         data-testid="language-selector"
                       >
                         {([["python", "solution.py (Python 3)"], ["java", "Main.java (Java)"], ["cpp", "solution.cpp (C++)"], ["javascript", "solution.js (Node.js)"]] as const).map(([v, label]) => (
@@ -632,14 +727,26 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                       </select>
                       <ChevronDown className="w-3 h-3 text-subtle absolute right-2 top-2 pointer-events-none" />
                     </div>
+                    {fileName && (
+                      <span className={`text-caption font-mono truncate max-w-40 ${unsaved ? "text-line-strong" : "text-subtle"}`}
+                        title={unsaved ? fillText(FILE_TEXT.unsaved, { name: fileName }) : fileName}
+                        data-testid="linked-file" data-unsaved={unsaved ? "true" : "false"}>
+                        {unsaved && <span aria-hidden="true">● </span>}{fileName}
+                      </span>
+                    )}
+                    {fileNote && (
+                      <span role="status" className={`text-caption truncate max-w-56 ${fileNote.error ? "text-rose-300" : "text-teal"}`} title={fileNote.text} data-testid="file-note">{fileNote.text}</span>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 ml-auto">
                     <div className="hidden sm:flex items-center gap-0.5 mr-1" role="group" aria-label={t("coding.editor_tools")}>
                       <button type="button" onClick={() => changeFont(-1)} className={TOOL} aria-label={t("coding.font_smaller")} title={t("coding.font_smaller")} data-testid="font-smaller"><AArrowDown className="w-4 h-4" /></button>
                       <span className="text-caption font-mono text-subtle w-6 text-center" data-testid="font-size">{fontSize}</span>
                       <button type="button" onClick={() => changeFont(1)} className={TOOL} aria-label={t("coding.font_larger")} title={t("coding.font_larger")} data-testid="font-larger"><AArrowUp className="w-4 h-4" /></button>
                       <button type="button" onClick={toggleMinimap} aria-pressed={minimap} className={`${TOOL} ${minimap ? "text-teal" : ""}`} aria-label={t("coding.minimap")} title={t("coding.minimap")} data-testid="minimap-toggle"><MapIcon className="w-4 h-4" /></button>
+                      <button type="button" onClick={() => saveToPc(false)} className={TOOL} aria-label={FILE_TEXT.save} title={FILE_TEXT.save} data-testid="save-file"><Save className="w-4 h-4" /></button>
+                      <button type="button" onClick={openFromPc} className={TOOL} aria-label={FILE_TEXT.open} title={FILE_TEXT.open} data-testid="open-file"><FolderOpen className="w-4 h-4" /></button>
                       <button type="button" onClick={resetCode} className={TOOL} aria-label={t("coding.reset_code")} title={t("coding.reset_code")} data-testid="reset-code"><RotateCcw className="w-4 h-4" /></button>
                     </div>
                     <button type="button" onClick={toggleFocus} className={TOOL} aria-pressed={focusMode}

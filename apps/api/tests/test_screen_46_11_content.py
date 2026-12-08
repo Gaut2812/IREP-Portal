@@ -140,3 +140,44 @@ def test_only_staff_edit_the_library(headers):
 def test_students_cannot_complete_hidden_lessons(course):
     l1 = _lesson(course, 1)                                       # still a draft
     assert client.post(f"/api/v1/student/lessons/{l1}/complete", headers=PRIYA).status_code == 404
+
+
+def test_course_track_catalog_and_validation(course):
+    data = client.get("/api/v1/admin/content/courses", headers=STAFF).json()
+    assert "All" in data["tracks"]
+    assert "AI & Data Science" in data["tracks"]
+    bad = client.post("/api/v1/admin/content/courses",
+                      json={"title_en": "Invalid track", "semester": 5, "track": "unknown-track-zzz", "skill_key": "track"}, headers=STAFF)
+    assert bad.status_code == 422
+    updated = client.put(f"/api/v1/admin/content/courses/{course}",
+                         json={"title_en": "All students", "semester": 5, "track": " ALL ", "skill_key": "communication"}, headers=STAFF)
+    assert updated.status_code == 200 and updated.json()["track"] == "All"
+
+
+@pytest.mark.parametrize("target", ["ALL", " ai & data science "])
+def test_track_matching_visibility_and_notifications(course, target):
+    from models.schema import Student
+    lesson = _lesson(course, 1)
+    with SessionLocal() as db:
+        # Legacy data may predate normalization.
+        db.get(Course, course).track = target
+        other = db.execute(select(Student).where(Student.college_id == "col_demo_001", Student.semester == 5,
+                                                 Student.track == "Software Engineering")).scalars().first()
+        assert other is not None
+        other_user = other.user_id
+        db.commit()
+    assert client.post(f"/api/v1/admin/content/courses/{course}/publish", headers=STAFF).status_code == 200
+    assert client.get(f"/api/v1/student/courses/{course}", headers=PRIYA).status_code == 200
+    mine = client.get("/api/v1/student/courses", headers=PRIYA).json()["courses"]
+    assert any(c["id"] == course for c in mine)
+    other_headers = _h(other_user, "student")
+    other_courses = client.get("/api/v1/student/courses", headers=other_headers).json()["courses"]
+    assert any(c["id"] == course for c in other_courses) == (target == "ALL")
+    if target != "ALL":
+        assert client.get(f"/api/v1/student/courses/{course}", headers=other_headers).status_code == 404
+        assert client.post(f"/api/v1/student/lessons/{lesson}/complete", headers=other_headers).status_code == 404
+    with SessionLocal() as db:
+        assert db.execute(select(Notification).where(Notification.user_id == "usr_priya_01",
+                                                      Notification.link == f"/student/courses/{course}")).first()
+        assert bool(db.execute(select(Notification).where(Notification.user_id == other_user,
+                                                         Notification.link == f"/student/courses/{course}")).first()) == (target == "ALL")

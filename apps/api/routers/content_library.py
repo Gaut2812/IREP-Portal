@@ -15,7 +15,7 @@ from core.security import PLATFORM_TENANT, TokenPayload, require_role
 from core.tenant import get_student_for_user
 from models.schema import Course, Lesson, LessonProgress, NotificationTemplate, Student
 from services.audit import record_audit
-from services.courses import feed_skill_bar, visible_courses
+from services.courses import available_course_tracks, feed_skill_bar, track_key, track_matches, visible_courses
 from services.notifications import notify_users
 from services.storage import get_storage
 
@@ -49,6 +49,18 @@ class TemplateIn(BaseModel):
     title_ta: Optional[str] = Field(default=None, max_length=255)
     body_en: Optional[str] = Field(default=None, max_length=2000)
     body_ta: Optional[str] = Field(default=None, max_length=2000)
+
+
+def _validated_track(db: Session, requested: str, current: Optional[str] = None) -> str:
+    key = track_key(requested)
+    for track in available_course_tracks(db):
+        if track_key(track) == key:
+            return track
+    # Legacy courses may refer to a retired track. Preserve unchanged metadata
+    # when editing their description, but never accept a new unknown target.
+    if current is not None and key and key == track_key(current):
+        return current.strip()
+    raise HTTPException(status_code=422, detail="Select an available learning track or All Tracks")
 
 
 def _course(db: Session, course_id: str) -> Course:
@@ -97,7 +109,7 @@ def list_courses(current_user: TokenPayload = Depends(STAFF), db: Session = Depe
     counts = dict(db.execute(select(Lesson.course_id, func.count(Lesson.id)).group_by(Lesson.course_id)).all())
     rows = db.execute(select(Course).where(Course.college_id == PLATFORM_TENANT, Course.status != "deleted")
                       .order_by(Course.semester, Course.title_en)).scalars().all()
-    return {"courses": [_course_out(c, counts.get(c.id, 0)) for c in rows], "skills": list(SKILLS)}
+    return {"courses": [_course_out(c, counts.get(c.id, 0)) for c in rows], "skills": list(SKILLS), "tracks": available_course_tracks(db)}
 
 
 @router.post("/admin/content/courses", status_code=status.HTTP_201_CREATED)
@@ -105,7 +117,7 @@ def create_course(req: CourseIn, current_user: TokenPayload = Depends(STAFF), db
     if req.skill_key not in SKILLS:
         raise HTTPException(status_code=422, detail=f"skill_key must be one of {', '.join(SKILLS)}")
     c = Course(id=f"crs_{uuid.uuid4().hex[:16]}", college_id=PLATFORM_TENANT, title_en=req.title_en.strip(),
-               title_ta=(req.title_ta or "").strip() or None, track=req.track.strip() or "All", semester=req.semester,
+               title_ta=(req.title_ta or "").strip() or None, track=_validated_track(db, req.track), semester=req.semester,
                skill_key=req.skill_key, status="draft", description_en=(req.description_en or "").strip() or None,
                description_ta=(req.description_ta or "").strip() or None)
     db.add(c)
@@ -126,7 +138,7 @@ def update_course(course_id: str, req: CourseIn, current_user: TokenPayload = De
     c = _course(db, course_id)
     if req.skill_key not in SKILLS:
         raise HTTPException(status_code=422, detail=f"skill_key must be one of {', '.join(SKILLS)}")
-    c.title_en, c.title_ta, c.track, c.semester, c.skill_key = req.title_en.strip(), (req.title_ta or "").strip() or None, req.track.strip() or "All", req.semester, req.skill_key
+    c.title_en, c.title_ta, c.track, c.semester, c.skill_key = req.title_en.strip(), (req.title_ta or "").strip() or None, _validated_track(db, req.track, c.track), req.semester, req.skill_key
     c.description_en, c.description_ta = (req.description_en or "").strip() or None, (req.description_ta or "").strip() or None
     record_audit(db, current_user, "content.course_updated", "course", c.id, None, college_id=PLATFORM_TENANT)
     db.commit()
@@ -294,7 +306,7 @@ def publish(course_id: str, current_user: TokenPayload = Depends(STAFF), db: Ses
         students = db.execute(select(Student).where(Student.semester == c.semester)).scalars().all()
         targets = {}
         for s in students:
-            if c.track in ("All", s.track):
+            if track_matches(c.track, s.track):
                 targets.setdefault(s.college_id, []).append(s.user_id)
         for college_id, user_ids in targets.items():
             notify_users(db, user_ids, f"New course: {c.title_en}", None, title_ta=(f"புதிய பாடநெறி: {c.title_ta}" if c.title_ta else None), kind="info",

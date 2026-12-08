@@ -5,14 +5,33 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.security import PLATFORM_TENANT
-from models.schema import Course, Lesson, LessonProgress, SkillScore, Student
+from models.schema import Batch, Branch, Course, Lesson, LessonProgress, SkillScore, Student
+
+
+def track_key(track: str) -> str:
+    return (track or "").strip().lower()
+
+
+def available_course_tracks(db: Session) -> List[str]:
+    """Use the actual college structure and student profiles, not a second hard-coded catalog."""
+    names = {}
+    for column in (Branch.track, Batch.track, Student.track):
+        for value in db.execute(select(column).distinct()).scalars():
+            key = track_key(value)
+            if key and key != "all":
+                names.setdefault(key, set()).add(value.strip())
+    return ["All"] + [sorted(names[key])[0] for key in sorted(names)]
+
+
+def track_matches(course_track: str, student_track: str) -> bool:
+    return track_key(course_track) in ("all", track_key(student_track))
 
 
 def visible_courses(db: Session, student: Student) -> List[Course]:
     """Published library courses for the student's semester and track (platform tenant, read-only)."""
     return db.execute(select(Course).where(
         Course.college_id == PLATFORM_TENANT, Course.status == "published", Course.semester == student.semester,
-        Course.track.in_([student.track, "All"])).order_by(Course.title_en)).scalars().all()
+        func.lower(func.trim(Course.track)).in_([track_key(student.track), "all"])).order_by(Course.title_en)).scalars().all()
 
 
 def skill_progress(db: Session, student: Student, skill_key: str) -> int:

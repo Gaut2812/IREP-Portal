@@ -23,6 +23,8 @@ export default function ContentLibraryPage() {
   const [tab, setTab] = useState<"courses" | "templates" | "bank">("courses");
   const [courses, setCourses] = useState<CourseRow[]>([]);
   const [skills, setSkills] = useState<string[]>([]);
+  const [tracks, setTracks] = useState<string[]>([]);
+  const skillLabels: Record<string, string> = { dsa: "DSA Patterns", aptitude: "Aptitude & Reasoning", cloud: "Cloud & DevOps", track: "Domain Skills", future_skills: "Future Skills", communication: "Communication" };
   const [selected, setSelected] = useState<string>("");
   const [lessons, setLessons] = useState<LessonRow[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -35,9 +37,10 @@ export default function ContentLibraryPage() {
 
   const loadCourses = useCallback(async () => {
     try {
-      const r = await fetchApi<{ courses: CourseRow[]; skills: string[] }>("/admin/content/courses");
+      const r = await fetchApi<{ courses: CourseRow[]; skills: string[]; tracks: string[] }>("/admin/content/courses");
       setCourses(r.courses);
       setSkills(r.skills);
+      setTracks(r.tracks ?? []);
     } catch (e) {
       setError(e instanceof ApiError ? e.detail : t("content.load_failed"));
     }
@@ -66,6 +69,7 @@ export default function ContentLibraryPage() {
   const addCourse = (e: React.FormEvent) => {
     e.preventDefault();
     if (courseForm.title_en.trim().length < 3) return setError(t("content.err_title"));
+    if (!tracks.includes(courseForm.track)) return setError("Select an available learning track.");
     run(async () => {
       const c = await fetchApi<CourseRow>("/admin/content/courses", { method: "POST", body: JSON.stringify({ ...courseForm, semester: Number(courseForm.semester) }) });
       setCourseForm({ ...courseForm, title_en: "" });
@@ -120,17 +124,31 @@ export default function ContentLibraryPage() {
               <section className="space-y-3">
                 <form onSubmit={addCourse} noValidate className="bg-white rounded-card border border-line p-3 space-y-2" data-testid="course-form">
                   <h2 className="text-sm font-semibold flex items-center gap-2"><BookPlus className="w-4 h-4 text-brand" />{t("content.new_course")}</h2>
-                  <input className={cls} placeholder="Course title" value={courseForm.title_en} data-testid="course-title-en" onChange={(e) => setCourseForm({ ...courseForm, title_en: e.target.value })} />
-                  <div className="grid grid-cols-3 gap-2">
-                    <select className={cls} value={courseForm.semester} onChange={(e) => setCourseForm({ ...courseForm, semester: e.target.value })} aria-label={t("content.semester")} data-testid="course-semester">
-                      {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>{t("content.sem")} {s}</option>)}
+                  <label className="block text-xs font-semibold text-ink-soft space-y-1">
+                    <span>Course title</span>
+                    <input className={cls} placeholder="Enter course title" value={courseForm.title_en} data-testid="course-title-en" onChange={(e) => setCourseForm({ ...courseForm, title_en: e.target.value })} />
+                  </label>
+                  <label className="block text-xs font-semibold text-ink-soft space-y-1">
+                    <span>Target semester</span>
+                    <select className={cls} value={courseForm.semester} onChange={(e) => setCourseForm({ ...courseForm, semester: e.target.value })} aria-label="Target semester" data-testid="course-semester">
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>Semester {s}</option>)}
                     </select>
-                    <input className={cls} value={courseForm.track} onChange={(e) => setCourseForm({ ...courseForm, track: e.target.value })} aria-label={t("content.track")} />
-                    <select className={cls} value={courseForm.skill_key} onChange={(e) => setCourseForm({ ...courseForm, skill_key: e.target.value })} aria-label={t("content.skill")}>
-                      {skills.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </label>
+                  <label className="block text-xs font-semibold text-ink-soft space-y-1">
+                    <span>Target learning track</span>
+                    <select className={cls} value={courseForm.track} onChange={(e) => setCourseForm({ ...courseForm, track: e.target.value })} aria-label="Target learning track" data-testid="course-track">
+                      {tracks.length === 0 && <option value="All">Loading tracks…</option>}
+                      {tracks.map((track) => <option key={track} value={track}>{track === "All" ? "All Tracks" : track}</option>)}
                     </select>
-                  </div>
-                  <button type="submit" disabled={busy} data-testid="course-save" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("content.create")}</button>
+                  </label>
+                  <label className="block text-xs font-semibold text-ink-soft space-y-1">
+                    <span>Skill category</span>
+                    <select className={cls} value={courseForm.skill_key} onChange={(e) => setCourseForm({ ...courseForm, skill_key: e.target.value })} aria-label={t("content.skill")} data-testid="course-skill">
+                      {skills.map((s) => <option key={s} value={s}>{skillLabels[s] ?? s}</option>)}
+                    </select>
+                  </label>
+                  <p className="text-caption text-muted">Published courses are available only to students in the selected semester and learning track, across participating colleges.</p>
+                  <button type="submit" disabled={busy || tracks.length === 0} data-testid="course-save" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("content.create")}</button>
                 </form>
                 <ul className="bg-white rounded-card border border-line divide-y divide-line-soft" data-testid="course-list">
                   {courses.map((c) => (
@@ -138,7 +156,7 @@ export default function ContentLibraryPage() {
                       <button type="button" onClick={() => setSelected(c.id)} data-testid="course-row" aria-pressed={selected === c.id}
                         className={`w-full text-left px-3 py-2 text-xs ${selected === c.id ? "bg-brand-soft" : "hover:bg-surface-2"}`}>
                         <div className="font-semibold">{c.title_en}</div>
-                        <div className="text-caption text-muted">{t("content.sem")} {c.semester} · {c.track} · {c.lessons} {t("content.lessons")} · {t(`content.status_${c.status}`)}</div>
+                        <div className="text-caption text-muted">{t("content.sem")} {c.semester} · {c.track.trim().toLowerCase() === "all" ? "All Tracks" : c.track} · {c.lessons} {t("content.lessons")} · {t(`content.status_${c.status}`)}</div>
                       </button>
                     </li>
                   ))}

@@ -52,12 +52,13 @@ test.describe("Screens 46 and 11: content library (/admin/content) and my course
     await expect(page.getByTestId("template-row").filter({ hasText: "e2e.reminder" })).toContainText("Reminder for {student}");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/courses");
-    await expect(page.getByRole("heading", { level: 1, name: "என் பாடநெறிகள்" })).toBeVisible();
-    await page.getByTestId("course-card").filter({ hasText: "உருவாக்க AI அடிப்படைகள்" }).click();
-    await expect(page.getByRole("button", { name: /மொழி மாதிரி என்ன செய்கிறது/ })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "My courses" })).toBeVisible();
+    await page.getByTestId("course-card").filter({ hasText: "Generative AI foundations" }).click();
+    await expect(page.getByRole("button", { name: /What a language model does/i })).toBeVisible();
   });
 
   test("blocks students and college admins from the library", async ({ page, browser }) => {

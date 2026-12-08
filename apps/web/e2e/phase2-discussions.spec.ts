@@ -34,13 +34,14 @@ test.describe("Discussion messages", () => {
     await expect(msg.locator("[data-testid^='edit-']")).toHaveCount(0);
   });
 
-  test("the message actions in Tamil", async ({ page }) => {
+  test("the message actions in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/discussions");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.getByTestId("message-input").fill("வணக்கம்");
     await page.getByTestId("send").click();
     const sent = page.getByTestId("messages").locator("[data-testid^='msg-']", { hasText: "வணக்கம்" }).last();
-    await expect(sent).toContainText("திருத்து");
+    await expect(sent).toContainText("Edit");
     const msg = page.getByTestId((await sent.getAttribute("data-testid"))!);
     await msg.locator("[data-testid^='delete-']").click();
     await page.getByTestId("confirm-delete-ok").click();

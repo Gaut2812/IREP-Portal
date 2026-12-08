@@ -71,7 +71,7 @@ def _issue(user: User) -> AuthResponse:
     })
     return AuthResponse(access_token=token, user={
         "id": user.id, "email": user.email, "role": user.role, "name": user.name, "avatar": user.avatar_initials,
-        "college_id": user.college_id, "language_pref": user.language_pref,
+        "college_id": user.college_id, "language_pref": user.language_pref if user.role == "parent" else "en",
     })
 
 
@@ -370,7 +370,7 @@ def get_me(current_user: TokenPayload = Depends(get_current_user), db: Session =
     out = current_user.model_dump()
     user = db.execute(select(User).filter_by(id=current_user.sub, college_id=current_user.college_id)).scalar_one_or_none()
     out["id"] = current_user.sub
-    out["language_pref"] = user.language_pref if user else "en"
+    out["language_pref"] = user.language_pref if user and user.role == "parent" else "en"
     if user:
         out["name"] = out.get("name") or user.name
         out["avatar"] = out.get("avatar") or user.avatar_initials
@@ -391,6 +391,8 @@ def set_language(req: LanguageIn, current_user: TokenPayload = Depends(get_curre
     user = db.execute(select(User).filter_by(id=current_user.sub, college_id=current_user.college_id)).scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.role != "parent" and req.language != "en":
+        raise HTTPException(status_code=403, detail="Tamil language is available only for parents")
     user.language_pref = req.language
     record_audit(db, current_user, "user.language", "user", user.id, {"language": req.language})
     db.commit()

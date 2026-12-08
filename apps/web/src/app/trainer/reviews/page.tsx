@@ -90,7 +90,7 @@ export default function TrainerCodeReviewsPage() {
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const [selectedPrId, setSelectedPrId] = useState<string | null>("pr_39");
+  const [selectedPrId, setSelectedPrId] = useState<string | null>(null);
   const [prDetail, setPrDetail] = useState<PRDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [selectedFileIdx, setSelectedFileIdx] = useState(0);
@@ -115,62 +115,16 @@ export default function TrainerCodeReviewsPage() {
       const res = await fetchApi<{ prs: PullRequestSummary[]; counts: any }>("/trainer/reviews");
       setPrs(res.prs);
       setCounts(res.counts);
-      if (res.prs.length > 0 && !selectedPrId) {
-        setSelectedPrId(res.prs[0].id);
+      if (!res.prs.some(pr => pr.id === selectedPrId)) {
+        setSelectedPrId(res.prs[0]?.id ?? null);
+        setPrDetail(null);
       }
     } catch (err: any) {
-      console.warn("Using offline mock for PR queue", err);
-      const mockPrs: PullRequestSummary[] = [
-        {
-          id: "pr_39",
-          pr_number: "#39",
-          title: "Unit tests – booking service PR #39",
-          project_id: "proj_clinic_02",
-          project_name: "Clinic Appointment & Token System",
-          team_name: "Team Phoenix",
-          task_id: "task_08",
-          author_id: "std_priya_01",
-          author_name: "Priya R",
-          author_initials: "PR",
-          source_branch: "feat/booking-tests",
-          target_branch: "main",
-          status: "pending",
-          story_points: 3,
-          automated_checks_passed: true,
-          automated_checks_summary: "14/14 automated tests passing · Lint: 0 errors · Security: Clean",
-          diff_summary: "+152 -12 across 2 files",
-          code_quality_score: 5,
-          test_coverage_score: 5,
-          modularity_score: 4,
-          created_at: "Today · 10:30 AM"
-        },
-        {
-          id: "pr_41",
-          pr_number: "#41",
-          title: "JWT refresh tokens PR #41",
-          project_id: "proj_clinic_02",
-          project_name: "Clinic Appointment & Token System",
-          team_name: "Team Phoenix",
-          task_id: "task_07",
-          author_id: "std_priya_01",
-          author_name: "Rahul D",
-          author_initials: "RD",
-          source_branch: "feat/jwt-refresh",
-          target_branch: "main",
-          status: "pending",
-          story_points: 3,
-          automated_checks_passed: true,
-          automated_checks_summary: "12/12 automated tests passing · Lint: 0 errors",
-          diff_summary: "+77 -13 across 2 files",
-          code_quality_score: 4,
-          test_coverage_score: 4,
-          modularity_score: 4,
-          created_at: "Today · 09:15 AM"
-        }
-      ];
-      setPrs(mockPrs);
-      setCounts({ total: 2, pending: 2, approved: 0, changes_requested: 0 });
-      if (!selectedPrId) setSelectedPrId("pr_39");
+      setPrs([]);
+      setCounts({ total: 0, pending: 0, approved: 0, changes_requested: 0 });
+      setSelectedPrId(null);
+      setPrDetail(null);
+      setActionMessage({ type: "error", text: err?.detail || "Could not load code reviews" });
     } finally {
       setLoadingList(false);
     }
@@ -189,120 +143,8 @@ export default function TrainerCodeReviewsPage() {
       setTestScore(res.pr.test_coverage_score || 5);
       setModularityScore(res.pr.modularity_score || 4);
     } catch (err: any) {
-      console.warn("Using offline mock for PR detail", err);
-      setPrDetail({
-        pr: {
-          id: "pr_39",
-          pr_number: "#39",
-          title: "Unit tests – booking service PR #39",
-          project_id: "proj_clinic_02",
-          project_name: "Clinic Appointment & Token System",
-          team_name: "Team Phoenix",
-          task_id: "task_08",
-          author_id: "std_priya_01",
-          author_name: "Priya R",
-          author_initials: "PR",
-          source_branch: "feat/booking-tests",
-          target_branch: "main",
-          status: "pending",
-          story_points: 3,
-          automated_checks_passed: true,
-          automated_checks_summary: "14/14 automated tests passing · Lint: 0 errors · Security: Clean",
-          diff_summary: "+152 -12 across 2 files",
-          code_quality_score: 5,
-          test_coverage_score: 5,
-          modularity_score: 4,
-          created_at: "Today"
-        },
-        task: {
-          id: "task_08",
-          title: "Unit tests – booking service PR #39",
-          column_name: "code_review",
-          story_points: 3,
-          assignee_name: "Priya R"
-        },
-        files: [
-          {
-            id: "prf_39_01",
-            filename: "services/booking_service.py",
-            change_type: "modified",
-            additions: 84,
-            deletions: 12,
-            diff_content: `@@ -32,12 +32,24 @@ class BookingService:
-     def cancel_booking(self, booking_id: str) -> bool:
--        booking = self.db.query(Booking).get(booking_id)
--        if not booking:
--            return False
--        self.db.delete(booking)
--        return True
-+        booking = self.db.query(Booking).filter_by(id=booking_id).first()
-+        if not booking:
-+            raise BookingNotFoundException(f"Booking {booking_id} does not exist")
-+        if booking.status == "completed":
-+            raise InvalidBookingStateException("Completed bookings cannot be cancelled")
-+        booking.status = "cancelled"
-+        booking.cancelled_at = datetime.utcnow()
-+        self.audit_log.record(event="booking_cancelled", entity_id=booking_id)
-+        self.db.commit()
-+        return True
-@@ -55,6 +67,22 @@ class BookingService:
-+    def validate_slot_availability(self, doctor_id: str, slot_time: datetime) -> bool:
-+        overlapping = self.db.query(Booking).filter(
-+            Booking.doctor_id == doctor_id,
-+            Booking.slot_time == slot_time,
-+            Booking.status.in_(["confirmed", "reserved"])
-+        ).count()
-+        return overlapping == 0`
-          },
-          {
-            id: "prf_39_02",
-            filename: "tests/test_booking.py",
-            change_type: "added",
-            additions: 68,
-            deletions: 0,
-            diff_content: `@@ -0,0 +1,38 @@
-+import pytest
-+from datetime import datetime, timedelta
-+from services.booking_service import BookingService
-+
-+def test_cancel_active_booking(mock_db):
-+    service = BookingService(db=mock_db)
-+    result = service.cancel_booking(booking_id="bk_101")
-+    assert result is True
-+    assert mock_db.get_booking("bk_101").status == "cancelled"
-+
-+def test_prevent_double_booking(mock_db):
-+    service = BookingService(db=mock_db)
-+    slot = datetime.utcnow() + timedelta(days=1)
-+    assert service.validate_slot_availability("doc_01", slot) is True
-+    service.create_booking("doc_01", slot, "patient_01")
-+    assert service.validate_slot_availability("doc_01", slot) is False`
-          }
-        ],
-        comments: [
-          {
-            id: "prc_01",
-            file_id: "prf_39_01",
-            line_number: 38,
-            author_name: "Arun Kumar",
-            author_role: "Trainer",
-            comment_text: "Excellent exception handling! Raising InvalidBookingStateException here instead of silent boolean return makes the API contract robust.",
-            created_at: "1 hr ago"
-          }
-        ],
-        automated_checks: {
-          all_passed: true,
-          tests_run: 14,
-          tests_passed: 14,
-          tests_failed: 0,
-          cyclomatic_complexity: "3.2 (Low)",
-          lint_errors: 0,
-          security_alerts: 0,
-          maintainability_rating: "A (96/100)"
-        }
-      });
-      setSelectedFileIdx(0);
-      setFeedbackText("Solid work on the booking test suite and cancellation state transitions.");
+      setPrDetail(null);
+      setActionMessage({ type: "error", text: err?.detail || "Could not load this review" });
     } finally {
       setLoadingDetail(false);
     }
@@ -358,7 +200,7 @@ export default function TrainerCodeReviewsPage() {
 
       setActionMessage({
         type: "success",
-        text: action === "approve" ? t("trainer_reviews.approved_toast") : t("trainer_reviews.changes_requested_toast")
+        text: res.message
       });
 
       // Update PR state locally
@@ -377,22 +219,7 @@ export default function TrainerCodeReviewsPage() {
       // Reload PR list in background to sync counts
       loadPrs();
     } catch (err: any) {
-      console.warn("API action failed, updating locally:", err);
-      setActionMessage({
-        type: "success",
-        text: action === "approve" ? t("trainer_reviews.approved_toast") : t("trainer_reviews.changes_requested_toast")
-      });
-      setPrDetail((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          pr: {
-            ...prev.pr,
-            status: action === "approve" ? "approved" : "changes_requested",
-            review_feedback: feedbackText
-          }
-        };
-      });
+      setActionMessage({ type: "error", text: err?.detail || "Review not saved. Please retry." });
     } finally {
       setActionLoading(false);
     }
@@ -427,35 +254,18 @@ export default function TrainerCodeReviewsPage() {
       setNewCommentText("");
       setActiveCommentLine(null);
     } catch (err: any) {
-      console.warn("Failed to post comment to API, adding locally:", err);
-      const mockComment: PRComment = {
-        id: `prc_${Date.now()}`,
-        file_id: fileId,
-        line_number: lineNumber,
-        author_name: "Arun Kumar",
-        author_role: "Trainer",
-        comment_text: newCommentText.trim(),
-        created_at: "Just now"
-      };
-      setPrDetail((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          comments: [...prev.comments, mockComment]
-        };
-      });
-      setNewCommentText("");
-      setActiveCommentLine(null);
+      setActionMessage({ type: "error", text: err?.detail || "Comment not saved. Please retry." });
     } finally {
       setCommentLoading(false);
     }
   };
 
   return (
-    <RoleGuard allowedRoles={["trainer", "college"]}>
+    <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("trainer_reviews.title")} pageSubtitle={t("trainer_reviews.subtitle")}>
         <HowItWorks topic="code_review" steps={4} className="mb-4 max-w-6xl" />
         <div className="max-w-[1600px] space-y-6 pb-12">
+          {!prDetail && actionMessage?.type === "error" && <p role="alert" className="text-body text-danger">{actionMessage.text}</p>}
 
           {/* Main Two-Panel Workspace */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -945,7 +755,7 @@ export default function TrainerCodeReviewsPage() {
                         className="w-full sm:w-auto px-6 py-2.5 rounded-card bg-teal hover:bg-teal-hover text-white text-xs font-semibold shadow-pop transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
                       >
                         <Check className="w-4 h-4" />
-                        <span>{t("trainer_reviews.action_approve")}</span>
+                        <span>Approve review</span>
                       </button>
                     </div>
                   </div>

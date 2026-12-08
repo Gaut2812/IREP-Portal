@@ -16,6 +16,54 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     expect(await page.evaluate(() => localStorage.getItem("irep_token"))).toBeNull();
   });
 
+  test("desktop top bar retains account controls without a search field", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAs(page, "student");
+    await page.goto("/student");
+    const topBar = page.getByTestId("top-bar");
+    await expect(topBar).toBeVisible();
+    await expect(topBar.locator("input")).toHaveCount(0);
+    await expect(topBar.getByTestId("notification-bell")).toBeVisible();
+    await expect(topBar.getByTestId("profile-button")).toBeVisible();
+  });
+
+  test("IREP staff landing page title is in the top bar", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges");
+    await expect(page.getByTestId("top-bar").getByRole("heading", { level: 1, name: "Colleges and MoU terms" })).toBeVisible();
+  });
+
+  for (const [role, routes] of [
+    ["student", ["/student/courses", "/student/coding", "/student/tests"]],
+    ["trainer", ["/trainer/batches", "/trainer/live"]],
+    ["college", ["/college/structure", "/college/readiness"]],
+    ["parent", ["/parent/reports", "/parent/attendance"]],
+    ["admin", ["/admin/usage", "/admin/content"]],
+  ] as const) {
+    test(`${role} modules show one page title in the top bar`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await loginAs(page, role);
+      for (const route of routes) {
+        await page.goto(route);
+        await expect(page.locator(".irep-app-shell")).toHaveCSS("background-color", "rgb(232, 244, 255)");
+        await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-color", "rgb(30, 111, 217)");
+        await expect(page.getByTestId("desktop-sidebar")).toHaveCSS("background-image", "none");
+        const bar = page.getByTestId("top-bar");
+        const title = bar.getByRole("heading", { level: 1 });
+        await expect(title).toBeVisible();
+        await expect(title).not.toBeEmpty();
+        await expect(page.locator("main h1")).toHaveCount(0);
+        await expect(bar.locator("input")).toHaveCount(0);
+        await expect(bar.getByTestId("notification-bell")).toBeVisible();
+        await expect(bar.getByTestId("profile-button")).toBeVisible();
+        await expect(bar.getByTestId("lang-toggle")).toHaveCount(role === "parent" ? 1 : 0);
+        if (route === "/college/structure" || route === "/trainer/live") {
+          await expect(page.getByTestId("top-bar-page-details")).toBeVisible();
+        }
+      }
+    });
+  }
+
   test("signed-out visitors are sent to the login page", async ({ page }) => {
     await page.goto("/trainer");
     await page.waitForURL("**/login");
@@ -58,6 +106,7 @@ test.describe("App shell: profile menu, per-user notifications, mobile navigatio
     await page.getByTestId("open-nav").click();
     const nav = page.getByTestId("mobile-nav");
     await expect(nav).toBeVisible();
+    await expect(nav).toHaveCSS("background-color", "rgb(30, 111, 217)");
     await nav.getByRole("link", { name: "Message Trainer" }).click();
     await page.waitForURL("**/parent/messages");
     await expect(page.getByTestId("mobile-nav")).toHaveCount(0);

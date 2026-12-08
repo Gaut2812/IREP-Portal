@@ -112,7 +112,7 @@ export default function CollegeDashboardPage() {
 
   return (
     <RoleGuard allowedRoles={["college"]}>
-      <AppShell pageTitle={t("college_dashboard.title")} pageActions={filter}>
+      <AppShell pageTitle={t("college_dashboard.title")} pageActions={filter} titleInTopBar>
         <div className="space-y-6 max-w-7xl" data-testid="college-dashboard">
           {loading && (
             <div className="space-y-6 animate-pulse" aria-busy="true" aria-label={t("college_dashboard.loading")}>

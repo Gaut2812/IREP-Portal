@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { cn } from "@/lib/cn";
 
-/** The IREP "ip" mark on a white tile: it sits on the navy sidebar, login panel and classroom bar,
+/** The IREP Portal mark on a white tile: it sits on the navy sidebar, login panel and classroom bar,
  *  where the deep blue of the mark would otherwise disappear. Size with w-/h- classes. */
 export function BrandMark({ className, rounded = "rounded-tile" }: { className?: string; rounded?: string }) {
   return (

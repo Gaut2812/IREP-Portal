@@ -19,13 +19,17 @@ interface Task {
   id: string; title: string; tag: string; tag_type: string; assignee_initials: string; assignee_name: string;
   story_points: number; pr_number: string | null; pr_status: string | null; position: number;
   assignee_student_id: string | null; can_delete: boolean;
+  can_edit: boolean; can_assign: boolean; can_estimate: boolean; allowed_columns: ColKey[];
 }
 interface Member { student_id: string; name: string; initials: string; role: string; batch: string | null }
 interface Board {
   team: { id: string; name: string; project_title: string; client: string; repo: string | null; members: number; description: string | null; goals: string[] };
   member_list: Member[];
   can_manage: boolean;
-  sprint: { id: string; number: number; total: number; ends_week: number; goal: string | null } | null;
+  can_plan: boolean;
+  viewer_student_id: string | null;
+  standup_submitted: boolean;
+  sprint: { id: string; number: number; total: number; ends_week: number; goal: string | null; status: string } | null;
   change_request: { id: string; code: string; title: string; description: string | null; status: string } | null;
   columns: { key: ColKey; label: string; tasks: Task[] }[];
   metrics: { progress_pct: number; points_done: number; points_total: number; velocity_last: number | null; tasks_done: number; tasks_total: number };
@@ -39,28 +43,28 @@ const COUNT: Record<ColKey, string> = {
   todo: "bg-white border-line text-muted", in_progress: "bg-brand-soft border-brand-line text-info",
   code_review: "bg-warning-soft border-warning-line text-warning", done: "bg-success-soft border-success-line text-success",
 };
-const COLS: ColKey[] = ["todo", "in_progress", "code_review", "done"];
+type StandupRow = { id: string; name: string; date: string; yesterday: string; today: string; blockers: string | null };
 
 function fill(template: string, vars: Record<string, string | number>) {
   return Object.entries(vars).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), template);
 }
 
-function Card({ task, col, onMove, onEdit, onDelete, t }: {
-  task: Task; col: ColKey; onMove: (id: string, to: ColKey) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
+function Card({ task, col, canManage, viewerId, onMove, onEdit, onDelete, t }: {
+  task: Task; col: ColKey; canManage: boolean; viewerId: string | null; onMove: (id: string, to: ColKey) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id, data: { col } });
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id, data: { col }, disabled: task.allowed_columns.length <= 1 });
   const style = { transform: CSS.Translate.toString(transform), zIndex: isDragging ? 50 : undefined };
   const prLabel = task.pr_number ? (task.pr_status === "approved" ? "pr_approved" : task.pr_status === "changes_requested" ? "pr_changes" : "pr_pending") : null;
   return (
     <div ref={setNodeRef} style={style} data-testid={`card-${task.id}`}
       className={`bg-white p-3 rounded-card border border-line shadow-card space-y-2 ${isDragging ? "opacity-80 shadow-pop ring-2 ring-brand" : "hover:border-brand"}`}>
-      <div {...listeners} {...attributes} className="cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded" aria-roledescription="draggable card">
+      <div {...listeners} {...attributes} className={`${task.allowed_columns.length > 1 ? "cursor-grab active:cursor-grabbing" : ""} focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded`} aria-roledescription="draggable card">
         <p className={`text-xs font-semibold leading-tight ${col === "done" ? "text-muted" : "text-ink"}`}>{task.title}</p>
       </div>
       <div className="flex items-center gap-1 justify-end -mt-1">
         <span className="text-caption text-subtle mr-auto">{task.story_points} {t("board.pts")}</span>
-        <button type="button" onClick={() => onEdit(task)} className="p-1 rounded-tile text-subtle hover:text-brand hover:bg-brand-soft" aria-label={`${t("board.edit_task")}: ${task.title}`} data-testid={`edit-${task.id}`}><Pencil className="w-3.5 h-3.5" /></button>
-        {task.can_delete && <button type="button" onClick={() => onDelete(task)} className="p-1 rounded-tile text-subtle hover:text-danger hover:bg-danger-soft" aria-label={`${t("board.delete_task")}: ${task.title}`} data-testid={`delete-${task.id}`}><Trash2 className="w-3.5 h-3.5" /></button>}
+        {canManage && task.can_edit && <button type="button" onClick={() => onEdit(task)} className="p-1 rounded-tile text-subtle hover:text-brand hover:bg-brand-soft" aria-label={`${t("board.edit_task")}: ${task.title}`} data-testid={`edit-${task.id}`}><Pencil className="w-3.5 h-3.5" /></button>}
+        {canManage && task.can_delete && <button type="button" onClick={() => onDelete(task)} className="p-1 rounded-tile text-subtle hover:text-danger hover:bg-danger-soft" aria-label={`${t("board.delete_task")}: ${task.title}`} data-testid={`delete-${task.id}`}><Trash2 className="w-3.5 h-3.5" /></button>}
       </div>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -73,11 +77,20 @@ function Card({ task, col, onMove, onEdit, onDelete, t }: {
         </div>
         <span className={`w-6 h-6 rounded-full ${AVATAR[col]} text-white text-caption font-semibold flex items-center justify-center flex-shrink-0`} title={task.assignee_name}>{task.assignee_initials}</span>
       </div>
+      <p className="text-caption text-muted">Assigned to: {task.assignee_name}{viewerId && task.assignee_student_id === viewerId ? " (You)" : ""}</p>
+      {canManage ? <>
       <label className="sr-only" htmlFor={`move-${task.id}`}>{t("board.move_to")}</label>
-      <select id={`move-${task.id}`} value={col} onChange={(e) => onMove(task.id, e.target.value as ColKey)}
+      <select id={`move-${task.id}`} value={col} disabled={task.allowed_columns.length <= 1} onChange={(e) => onMove(task.id, e.target.value as ColKey)}
         className="w-full text-caption text-muted bg-surface-2 border border-line rounded px-1 py-0.5 focus:outline-none focus:border-brand" data-testid={`move-${task.id}`}>
-        {COLS.map((c) => <option key={c} value={c}>{t("board.move_to")}: {t(`board.col_${c}`)}</option>)}
+        {task.allowed_columns.map((c) => <option key={c} value={c}>{t("board.move_to")}: {t(`board.col_${c}`)}</option>)}
       </select>
+      {col === "code_review" && task.allowed_columns.includes("done") && <button type="button" onClick={() => onMove(task.id, "done")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`approve-${task.id}`}>Approve task</button>}
+      {col === "code_review" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile border border-line text-xs font-semibold" data-testid={`request-changes-${task.id}`}>Request changes</button>}
+      </> : <>
+        {col === "todo" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`start-${task.id}`}>Start task</button>}
+        {col === "in_progress" && task.allowed_columns.includes("code_review") && <button type="button" onClick={() => onMove(task.id, "code_review")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`submit-${task.id}`}>Submit for review</button>}
+        {col === "code_review" && <p className="text-caption text-muted">Awaiting trainer review{task.pr_status === "approved" ? " / GitHub merge" : ""}</p>}
+      </>}
     </div>
   );
 }
@@ -110,8 +123,9 @@ export default function SprintBoardPage() {
   const [crOpen, setCrOpen] = useState(false);
   const [form, setForm] = useState({ yesterday: "", today: "", blockers: "" });
   const [savingStandup, setSavingStandup] = useState(false);
-  const [standupDone, setStandupDone] = useState(false);
-  const [taskForm, setTaskForm] = useState<{ id: string | null; title: string; tag_type: string; story_points: number; assignee: string } | null>(null);
+  const [standupRows, setStandupRows] = useState<StandupRow[] | null>(null);
+  const [standupLoading, setStandupLoading] = useState(false);
+  const [taskForm, setTaskForm] = useState<{ id: string | null; title: string; tag_type: string; story_points: number; assignee: string; canAssign: boolean; canEstimate: boolean } | null>(null);
   const [savingTask, setSavingTask] = useState(false);
   const [delTask, setDelTask] = useState<Task | null>(null);
 
@@ -155,16 +169,21 @@ export default function SprintBoardPage() {
     const from = board.columns.find((c) => c.tasks.some((x) => x.id === taskId));
     if (!from) return;
     if (from.key === to && position === undefined) return;
+    const original = from.tasks.find((x) => x.id === taskId)!;
+    if (!original.allowed_columns.includes(to)) {
+      setToast({ text: "This transition requires trainer approval.", ok: false });
+      return;
+    }
     const snapshot = board;
     // optimistic update
-    const task = from.tasks.find((x) => x.id === taskId)!;
+    const task = original;
     const next = {
       ...board,
       columns: board.columns.map((c) => {
         let tasks = c.tasks.filter((x) => x.id !== taskId);
         if (c.key === to) {
           const at = position === undefined ? tasks.length : Math.min(position, tasks.length);
-          tasks = [...tasks.slice(0, at), task, ...tasks.slice(at)];
+          tasks = [...tasks.slice(0, at), { ...task, allowed_columns: [to] }, ...tasks.slice(at)];
         }
         return { ...c, tasks };
       }),
@@ -194,7 +213,7 @@ export default function SprintBoardPage() {
     try {
       await fetchApi(`/sprints/${board.sprint.id}/standups`, { method: "POST", body: JSON.stringify(form) });
       setStandupOpen(false);
-      setStandupDone(true);
+      await load();
       setToast({ text: t("board.standup_saved"), ok: true });
     } catch (err: any) {
       setToast({ text: err?.detail || t("board.error_title"), ok: false });
@@ -203,16 +222,35 @@ export default function SprintBoardPage() {
     }
   };
 
-  const openNewTask = () => setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3, assignee: "" });
-  const openEditTask = (task: Task) => setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
-    assignee: task.assignee_student_id || "" });
+  const viewStandups = async () => {
+    if (!board?.sprint) return;
+    setStandupLoading(true);
+    try {
+      const response = await fetchApi<{ standups: StandupRow[] }>(`/sprints/${board.sprint.id}/standups`);
+      setStandupRows(response.standups);
+    } catch (err: any) {
+      setToast({ text: err?.detail || "Could not load stand-ups", ok: false });
+    } finally {
+      setStandupLoading(false);
+    }
+  };
+
+  const openNewTask = () => {
+    if (!board?.can_manage || board.sprint?.status !== "active") return;
+    setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3, assignee: "", canAssign: true, canEstimate: true });
+  };
+  const openEditTask = (task: Task) => {
+    if (!board?.can_manage || !task.can_edit) return;
+    setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
+      assignee: task.assignee_student_id || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
+  };
   const saveTask = async () => {
-    if (!taskForm || taskForm.title.trim().length < 3) return;
+    if (!board?.can_manage || !taskForm || taskForm.title.trim().length < 3) return;
     setSavingTask(true);
     try {
-      const body = { title: taskForm.title.trim(), tag_type: taskForm.tag_type, story_points: taskForm.story_points };
+      const body = { title: taskForm.title.trim(), tag_type: taskForm.tag_type, ...(taskForm.canEstimate || !taskForm.id ? { story_points: taskForm.story_points } : {}) };
       if (taskForm.id) {
-        await fetchApi(`/tasks/${taskForm.id}`, { method: "PATCH", body: JSON.stringify({ ...body, ...(taskForm.assignee ? { assignee_student_id: taskForm.assignee } : { unassign: true }) }) });
+        await fetchApi(`/tasks/${taskForm.id}`, { method: "PATCH", body: JSON.stringify({ ...body, ...(taskForm.canAssign ? (taskForm.assignee ? { assignee_student_id: taskForm.assignee } : { unassign: true }) : {}) }) });
       } else {
         await fetchApi(`/teams/${teamId}/tasks`, { method: "POST", body: JSON.stringify({ ...body, assignee_student_id: taskForm.assignee || null }) });
       }
@@ -254,6 +292,7 @@ export default function SprintBoardPage() {
               {/* Header strip (PDF 6) */}
               <div className="bg-white rounded-card border border-line p-4 shadow-card flex flex-wrap items-center justify-between gap-4" data-testid="board-header">
                 <div className="flex flex-wrap items-center gap-3">
+                  {board.sprint?.status === "closed" && <span className="chip-green">Project completed · Read only</span>}
                   {board.sprint && <span className="chip-purple font-semibold">{fill(t("board.sprint_of"), { n: board.sprint.number, t: board.sprint.total })}</span>}
                   <span className="text-xs font-semibold text-ink">
                     {board.team.project_title} · {fill(t("board.client"), { c: board.team.client })}{board.sprint ? ` · ${fill(t("board.ends_week"), { w: board.sprint.ends_week })}` : ""}
@@ -265,13 +304,13 @@ export default function SprintBoardPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                <button onClick={openNewTask} disabled={!board.sprint} className="px-3.5 py-1.5 border border-brand text-brand hover:bg-brand-soft text-xs font-semibold rounded-tile flex items-center gap-1.5 disabled:opacity-50" data-testid="add-task">
+                {board.can_manage && <button onClick={openNewTask} disabled={board.sprint?.status !== "active"} className="px-3.5 py-1.5 border border-brand text-brand hover:bg-brand-soft text-xs font-semibold rounded-tile flex items-center gap-1.5 disabled:opacity-50" data-testid="add-task">
                   <Plus className="w-3.5 h-3.5" /><span>{t("board.add_task")}</span>
-                </button>
-                <button onClick={() => setStandupOpen(true)} className="px-3.5 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-tile shadow-card flex items-center gap-1.5" data-testid="standup-button">
-                  {standupDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
-                  <span>{standupDone ? t("board.standup_done") : t("board.daily_standup")}</span>
-                </button>
+                </button>}
+                {board.can_manage ? <button onClick={viewStandups} disabled={!board.sprint || standupLoading} className="px-3.5 py-1.5 border border-brand text-brand text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="view-standups">View stand-ups ({board.standups_today})</button> : <button disabled={board.sprint?.status !== "active"} onClick={() => setStandupOpen(true)} className="px-3.5 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-tile shadow-card flex items-center gap-1.5" data-testid="standup-button">
+                  {board.standup_submitted ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
+                  <span>{board.standup_submitted ? t("board.standup_done") : t("board.daily_standup")}</span>
+                </button>}
                 </div>
               </div>
 
@@ -308,7 +347,7 @@ export default function SprintBoardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {board.columns.map((c) => (
                     <Column key={c.key} col={c.key} tasks={c.tasks} t={t}>
-                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} onMove={(id, to) => move(id, to)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
+                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} canManage={board.can_manage} viewerId={board.viewer_student_id} onMove={(id, to) => move(id, to)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
                     </Column>
                   ))}
                 </div>
@@ -347,7 +386,16 @@ export default function SprintBoardPage() {
           )}
         </div>
 
-        {standupOpen && board && (
+        {standupRows !== null && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-label="Team stand-ups">
+            <div className="bg-white rounded-card max-w-xl w-full max-h-[80dvh] overflow-y-auto p-5 space-y-3 shadow-pop border border-line">
+              <div className="flex justify-between items-center"><h2 className="text-heading font-semibold">Team stand-ups</h2><button onClick={() => setStandupRows(null)} aria-label="Close"><X className="w-4 h-4" /></button></div>
+              {standupRows.length === 0 && <p className="text-body text-muted">No stand-ups submitted yet.</p>}
+              {standupRows.map(row => <article key={row.id} className="border border-line rounded-tile p-3 space-y-1 text-body"><p className="font-semibold">{row.name} · {row.date}</p><p>Completed: {row.yesterday}</p><p>Today: {row.today}</p>{row.blockers && <p className="text-danger">Blockers: {row.blockers}</p>}</article>)}
+            </div>
+          </div>
+        )}
+        {standupOpen && board && !board.can_manage && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-label={t("board.daily_standup")} data-testid="standup-dialog">
             <div className="bg-white rounded-card max-w-md w-full p-6 space-y-4 shadow-pop border border-line">
               <h3 className="text-base font-semibold text-ink">{fill(t("board.standup_title"), { t: board.team.name })}</h3>
@@ -378,7 +426,7 @@ export default function SprintBoardPage() {
           </div>
         )}
 
-        {taskForm && board && (
+        {taskForm && board?.can_manage && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-labelledby="task-dialog-title" data-testid="task-dialog">
             <div className="bg-white rounded-card max-w-md w-full p-6 space-y-3 shadow-pop border border-line">
               <h3 id="task-dialog-title" className="text-base font-semibold text-ink">{taskForm.id ? t("board.edit_task") : t("board.add_task")}</h3>
@@ -394,17 +442,17 @@ export default function SprintBoardPage() {
                   </select>
                 </label>
                 <label className="block text-xs font-semibold text-ink">{t("board.story_points")}
-                  <select value={taskForm.story_points} onChange={(e) => setTaskForm({ ...taskForm, story_points: Number(e.target.value) })} data-testid="task-points"
+                  <select disabled={!taskForm.canEstimate} value={taskForm.story_points} onChange={(e) => setTaskForm({ ...taskForm, story_points: Number(e.target.value) })} data-testid="task-points"
                     className="mt-1 w-full px-2 py-2 border border-line rounded-tile bg-surface-2 font-normal">
                     {[1, 2, 3, 5, 8, 13].map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                 </label>
               </div>
               <label className="block text-xs font-semibold text-ink">{t("board.assignee")}
-                <select value={taskForm.assignee} onChange={(e) => setTaskForm({ ...taskForm, assignee: e.target.value })} data-testid="task-assignee"
+                <select disabled={!taskForm.canAssign} value={taskForm.assignee} onChange={(e) => setTaskForm({ ...taskForm, assignee: e.target.value })} data-testid="task-assignee"
                   className="mt-1 w-full px-2 py-2 border border-line rounded-tile bg-surface-2 font-normal">
                   <option value="">{t("board.unassigned")}</option>
-                  {board.member_list.map((mm) => <option key={mm.student_id} value={mm.student_id}>{mm.name}</option>)}
+                  {board.member_list.map((mm) => <option key={mm.student_id} value={mm.student_id}>{mm.name}{mm.student_id === board.viewer_student_id ? " (You)" : ""}</option>)}
                 </select>
               </label>
               <div className="flex gap-2 pt-1">
@@ -415,7 +463,7 @@ export default function SprintBoardPage() {
           </div>
         )}
 
-        {delTask && (
+        {delTask && board?.can_manage && (
           <ConfirmDelete itemName={delTask.title}
             onConfirm={async () => { await fetchApi(`/tasks/${delTask.id}`, { method: "DELETE" }); setToast({ text: t("board.task_deleted"), ok: true }); await load(); }}
             onClose={() => setDelTask(null)} />

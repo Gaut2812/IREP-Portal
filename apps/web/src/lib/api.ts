@@ -21,7 +21,11 @@ export class ApiError extends Error {
 /** Structured API errors carry {code, message, message_ta}: show the user's language. */
 function structuredDetail(d: { code?: string; message?: string; message_ta?: string }): { text: string; code?: string } {
   let lang = "en";
-  try { lang = localStorage.getItem("irep_lang") || "en"; } catch { /* storage blocked */ }
+  try {
+    const user = JSON.parse(localStorage.getItem("irep_user") || "null");
+    const path = window.location.pathname;
+    if (user?.role === "parent" && (path === "/parent" || path.startsWith("/parent/"))) lang = user.language_pref || "en";
+  } catch { /* storage blocked */ }
   return { text: (lang === "ta" && d.message_ta) || d.message || "", code: d.code };
 }
 

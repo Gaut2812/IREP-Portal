@@ -6,7 +6,13 @@ test.describe("Screen 12: Student Dashboard (/student)", () => {
     await loginAs(page, "student");
     await page.goto("/student");
 
-    await expect(page.getByText(/Good (morning|afternoon|evening), Priya/)).toBeVisible();
+    const topBar = page.getByTestId("top-bar");
+    await expect(topBar.getByRole("heading", { level: 1, name: "Student Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Student Dashboard" })).toHaveCount(1);
+    const greeting = page.getByTestId("student-greeting");
+    await expect(greeting.getByText(/Good (morning|afternoon|evening), Priya/)).toBeVisible();
+    await expect(greeting.getByText(/Semester 5/)).toBeVisible();
+    await expect(page.getByTestId("student-dashboard").locator(":scope > div").first()).toHaveAttribute("data-testid", "student-greeting");
 
     // Row 1 KPI cards
     const readiness = page.getByTestId("readiness-card");
@@ -40,12 +46,12 @@ test.describe("Screen 12: Student Dashboard (/student)", () => {
     await expect(drawer).not.toBeVisible();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("dashboard remains English despite an old Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student");
-    await expect(page.getByRole("heading", { name: "மாணவர் டாஷ்போர்டு" })).toBeVisible();
-    await expect(page.getByText("தயார்நிலை மதிப்பெண்")).toBeVisible();
-    await expect(page.getByTestId("skill-progress")).toContainText("DSA வடிவங்கள்");
+    await expect(page.getByTestId("top-bar")).toBeVisible();
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("blocks the parent role", async ({ page }) => {

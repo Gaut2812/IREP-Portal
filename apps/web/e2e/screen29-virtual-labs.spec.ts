@@ -77,11 +77,12 @@ test.describe("Screen 29: Virtual Labs (/student/labs)", () => {
     await expect(page.getByTestId("toast")).toContainText("Cyber Range is starting");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/labs");
-    await expect(page.getByRole("tab", { name: "அனைத்து லேப்கள்" })).toBeVisible();
-    await expect(page.getByText("செயலில் உள்ள அமர்வு")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("tab", { name: "All labs" })).toBeVisible();
+    await expect(page.getByText("Active session")).toBeVisible();
   });
 
   test("blocks the parent role", async ({ page }) => {

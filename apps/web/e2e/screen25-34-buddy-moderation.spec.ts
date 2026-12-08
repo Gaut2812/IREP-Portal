@@ -25,10 +25,11 @@ test.describe("Screen 25: AI Study Buddy (/student/buddy)", () => {
     await expect(page.getByTestId("buddy-answer")).toHaveCount(0);
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/buddy");
-    await expect(page.getByRole("heading", { level: 1, name: "AI படிப்புத் துணை" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "AI Study Buddy" })).toBeVisible();
   });
 
   test("trainers cannot open Study Buddy", async ({ page }) => {

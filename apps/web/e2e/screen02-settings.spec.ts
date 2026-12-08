@@ -61,11 +61,10 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
     await expect(page.getByTestId("invite-resent-box").getByTestId("invite-link-value")).toHaveValue(/#token=/);
   });
 
-  test("set-password page supports Tamil and explains a bad link", async ({ page }) => {
+  test("set-password page stays English and explains a bad link", async ({ page }) => {
     await page.goto("/auth/set-password#token=not-a-real-token-123");
     await expect(page.getByTestId("set-password-invalid")).toContainText("This link is not valid");
-    await page.getByTestId("set-password-lang").click();
-    await expect(page.getByTestId("set-password-invalid")).toContainText("இந்த இணைப்பு செல்லாது");
+    await expect(page.getByTestId("set-password-lang")).toHaveCount(0);
   });
 
   test("a data request raised here is completed on 48 and downloaded here", { tag: "@L27" }, async ({ page, browser }) => {
@@ -96,10 +95,12 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
     expect((await download).suggestedFilename()).toBe("irep-export-std_priya_01.json");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("college settings remain English", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/settings");
-    await expect(page.getByTestId("user-save")).toHaveText("பயனரைச் சேர்");
+    await expect(page.getByTestId("user-save")).toBeVisible();
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 
   test("blocks the trainer role", async ({ page }) => {

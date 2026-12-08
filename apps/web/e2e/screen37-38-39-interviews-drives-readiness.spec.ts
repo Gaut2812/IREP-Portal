@@ -50,11 +50,12 @@ test.describe("Screen 37: trainer mock interviews (/trainer/interviews)", () => 
     await expect(page.getByTestId("slots").getByTestId("slot-booked").filter({ hasText: "Priya R" }).first()).toBeVisible();
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/interviews");
-    await expect(page.getByRole("heading", { level: 1, name: "மாதிரி நேர்காணல்கள்" })).toBeVisible();
-    await expect(page.getByTestId("to-score")).toContainText("மதிப்பிட வேண்டியவை");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Mock interviews" })).toBeVisible();
+    await expect(page.getByTestId("to-score")).toContainText("To score");
   });
 
   test("blocks the student role", async ({ page }) => {
@@ -125,11 +126,12 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
     await expect(page.getByTestId("drive-drv_demo_service")).toContainText("Shortlist published");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/drives");
-    await expect(page.getByRole("heading", { level: 1, name: "மாதிரி வேலைவாய்ப்பு முகாம்கள்" })).toBeVisible();
-    await expect(page.getByTestId("drive-drv_demo_product")).toContainText("மாதிரி முகாம்: தயாரிப்பு நிறுவன முறை");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Mock drives" })).toBeVisible();
+    await expect(page.getByTestId("drive-drv_demo_product")).toContainText("Mock drive: product-company pattern");
   });
 
   test("blocks the trainer role", async ({ page }) => {
@@ -155,11 +157,12 @@ test.describe("Screen 39: placement readiness (/college/readiness)", () => {
     await expect(page.getByTestId("readiness-students")).toContainText("Trainer notes and chats are never shown");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "college", { lang: "ta" });
     await page.goto("/college/readiness");
-    await expect(page.getByRole("heading", { level: 1, name: "வேலைவாய்ப்புத் தயார்நிலை" })).toBeVisible();
-    await expect(page.getByTestId("readiness-groups")).toContainText("பிரிவு வாரியாக");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Placement readiness" })).toBeVisible();
+    await expect(page.getByTestId("readiness-groups")).toContainText("By branch");
   });
 
   test("blocks the parent role", async ({ page }) => {

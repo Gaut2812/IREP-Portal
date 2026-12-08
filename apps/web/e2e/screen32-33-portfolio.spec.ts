@@ -10,7 +10,7 @@ test.describe("Screen 32: Student Portfolio (/student/portfolio)", () => {
     await page.goto("/student/portfolio");
 
     // 1. Header & Hero Card
-    await expect(page.getByRole("main").getByRole("heading", { name: "Student Portfolio" })).toBeVisible();
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Student Portfolio" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Priya R" })).toBeVisible();
     await expect(page.getByText(/AI & DS/i).first()).toBeVisible();
     await expect(page.getByText(/Placement Readiness/i)).toBeVisible();
@@ -42,15 +42,16 @@ test.describe("Screen 32: Student Portfolio (/student/portfolio)", () => {
     await expect(page.getByPlaceholder("e.g. Smart City Traffic Optimizer")).toBeVisible();
   });
 
-  test("should render bilingual Tamil translation on student portfolio", async ({ page }) => {
+  test("student portfolio stays English despite a legacy Tamil preference", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("irep_lang", "ta");
     });
 
     await page.goto("/student/portfolio");
-    await expect(page.getByRole("main").getByRole("heading", { name: "மாணவர் போர்ட்ஃபோலியோ" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "+ புதிய புராஜெக்ட் சேர்க்க" })).toBeVisible();
-    await expect(page.getByText("சரிபார்க்கப்பட்ட தொழில்நுட்பத் திறன்கள்")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Student Portfolio" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "+ Add Project" })).toBeVisible();
+    await expect(page.getByText("Verified Technical Skills")).toBeVisible();
   });
 });
 
@@ -73,7 +74,7 @@ test.describe("Screen 33: Parent Projects & Portfolio (/parent/portfolio)", () =
     await page.goto("/parent/portfolio");
 
     // 1. Header & Ward Banner
-    await expect(page.getByRole("main").getByRole("heading", { name: "Projects & Portfolio" })).toBeVisible();
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Projects & Portfolio" })).toBeVisible();
     await expect(page.getByText("Engineering Project Portfolio")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Priya R" })).toBeVisible();
 
@@ -121,12 +122,11 @@ test.describe("Screen 33: Parent Projects & Portfolio (/parent/portfolio)", () =
   });
 
   test("should render bilingual Tamil translation on parent portfolio", async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem("irep_lang", "ta");
-    });
-
-    await page.goto("/parent/portfolio");
-    await expect(page.getByRole("main").getByRole("heading", { name: "திட்டப்பணிகள் & போர்ட்ஃபோலியோ" })).toBeVisible();
+    await page.goto("/parent");
+    await page.getByTestId("lang-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ta");
+    await page.getByTestId("desktop-sidebar").locator('a[href="/parent/portfolio"]').click();
+    await expect(page.getByTestId("top-bar").getByRole("heading", { name: "திட்டப்பணிகள் & போர்ட்ஃபோலியோ" })).toBeVisible();
     await expect(page.getByText("பொறியியல் திட்டப்பணி போர்ட்ஃபோலியோ")).toBeVisible();
     await expect(page.getByText("திட்டப்பணி டெமோ நாள் அழைப்பு")).toBeVisible();
     await expect(page.getByRole("button", { name: "ஆம், நான் கலந்துகொள்கிறேன்" })).toBeVisible();

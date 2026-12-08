@@ -141,7 +141,7 @@ export default function TrainerDashboardPage() {
 
   return (
     <RoleGuard allowedRoles={["trainer"]}>
-      <AppShell pageTitle={t("trainer_dashboard.title")}>
+      <AppShell pageTitle={t("trainer_dashboard.title")} titleInTopBar>
         <div className="space-y-6 max-w-7xl pb-10" data-testid="trainer-dashboard">
           {loading && (
             <div className="space-y-6 animate-pulse" aria-busy="true" aria-label={t("trainer_dashboard.loading")}>

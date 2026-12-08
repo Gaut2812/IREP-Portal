@@ -68,11 +68,12 @@ test.describe("Screen 45: Colleges and MoU terms (/admin/colleges)", () => {
     await page.waitForURL("**/admin/colleges");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "admin", { lang: "ta" });
     await page.goto("/admin/colleges");
-    await expect(page.getByRole("heading", { level: 1, name: "கல்லூரிகள் மற்றும் ஒப்பந்த விதிமுறைகள்" })).toBeVisible();
-    await expect(page.getByTestId("new-college")).toContainText("புதிய கல்லூரி");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { level: 1, name: "Colleges and MoU terms" })).toBeVisible();
+    await expect(page.getByTestId("new-college")).toContainText("New college");
   });
 
   test("blocks the college admin role", async ({ page }) => {

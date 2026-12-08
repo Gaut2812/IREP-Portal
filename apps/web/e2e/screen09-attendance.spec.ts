@@ -61,10 +61,11 @@ test.describe("Screen 09: Attendance (/trainer/attendance)", () => {
     await expect(page.getByTestId("att-row").filter({ hasText: "Sneha N" })).toContainText("Was in the lab; network dropped");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("remains English with a legacy Tamil preference", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/checkin");
-    await expect(page.getByTestId("checkin-submit")).toHaveText("வருகையைப் பதிவு செய்");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("checkin-submit")).toHaveText("Check in");
   });
 
   test("blocks the student role from the trainer page", async ({ page }) => {

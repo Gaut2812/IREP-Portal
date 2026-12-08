@@ -91,10 +91,12 @@ test.describe("Screen 49: support desk (/support, /admin/support)", () => {
     await expect(page.getByTestId("staff-message")).toContainText("fixed, please reload");
   });
 
-  test("supports the Tamil toggle", async ({ page }) => {
+  test("shared support remains English outside the parent workspace", async ({ page }) => {
     await loginAs(page, "parent", { lang: "ta" });
     await page.goto("/support");
-    await expect(page.getByRole("heading", { level: 1, name: "சிக்கலைத் தெரிவிக்கவும்" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Report a problem" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
   });
 
   test("only IREP staff open the support desk", async ({ page }) => {

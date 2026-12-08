@@ -77,7 +77,7 @@ export default function SuperAdminPage() {
 
   return (
     <RoleGuard allowedRoles={["admin"]}>
-      <AppShell pageTitle={t("super_admin.title")}>
+      <AppShell pageTitle={t("super_admin.title")} titleInTopBar>
         <div className="space-y-6 max-w-5xl">
           {forbidden ? (
             <div className={card} data-testid="super-forbidden">

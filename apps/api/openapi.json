@@ -6378,7 +6378,7 @@
           "Sprint Board"
         ],
         "summary": "Add Task",
-        "description": "Any team member (or the team's trainer) adds a card to To do of the active sprint.",
+        "description": "Only an authorized trainer creates tasks in the active sprint.",
         "operationId": "add_task_api_v1_teams__team_id__tasks_post",
         "security": [
           {
@@ -6450,7 +6450,7 @@
           "Sprint Board"
         ],
         "summary": "Edit Task",
-        "description": "Team members edit any card of their team (title, tag, points, assignee): it is a shared board.",
+        "description": "Only an authorized trainer may edit an open task.",
         "operationId": "edit_task_api_v1_tasks__task_id__patch",
         "security": [
           {
@@ -6520,7 +6520,7 @@
           "Sprint Board"
         ],
         "summary": "Delete Task",
-        "description": "A student deletes a card they created or own while it is open; the trainer any card. A card with a pull request\nstays (the review history points at it).",
+        "description": "Only the trainer deletes open tasks; preserve review and change-request history.",
         "operationId": "delete_task_api_v1_tasks__task_id__delete",
         "security": [
           {
@@ -25247,6 +25247,31 @@
               }
             ],
             "title": "Sprint Goal"
+          },
+          "member_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Ids"
+          },
+          "lead_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Id"
           }
         },
         "type": "object",

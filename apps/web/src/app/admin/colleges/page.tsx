@@ -93,7 +93,7 @@ export default function AdminCollegesPage() {
 
   return (
     <RoleGuard allowedRoles={["admin"]}>
-      <AppShell pageTitle={t("admin_colleges.title")}>
+      <AppShell pageTitle={t("admin_colleges.title")} titleInTopBar>
         <div className="space-y-6 max-w-6xl">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             {/* the shell renders the page title as the only h1 */}

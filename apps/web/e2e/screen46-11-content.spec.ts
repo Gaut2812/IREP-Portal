@@ -9,16 +9,17 @@ test.describe("Screens 46 and 11: content library (/admin/content) and my course
     await page.goto("/admin/content");
     await page.getByTestId("course-save").click();                                   // empty title: inline error, no request
     await expect(page.getByTestId("content-error")).toHaveText("Enter a title.");
+    await expect(page.getByTestId("course-title-ta")).toHaveCount(0);
     await page.getByTestId("course-title-en").fill(title);
-    await page.getByTestId("course-title-ta").fill("உங்கள் திட்டத்தை வழங்குதல்");
     await page.getByLabel("Skill bar it feeds").selectOption("communication");
     await page.getByTestId("course-save").click();
     await expect(page.getByTestId("course-heading")).toHaveText(title);
 
+    await expect(page.getByTestId("lesson-title-ta")).toHaveCount(0);
+    await expect(page.getByTestId("lesson-body-ta")).toHaveCount(0);
+    await expect(page.getByText("Course description (Tamil)", { exact: true })).toHaveCount(0);
     await page.getByTestId("lesson-title-en").fill("Structure a five-minute demo");
-    await page.getByTestId("lesson-title-ta").fill("ஐந்து நிமிட விளக்கத்தை அமைத்தல்");
     await page.getByTestId("lesson-body-en").fill("Problem, approach, live demo, results, next steps.");
-    await page.getByTestId("lesson-body-ta").fill("சிக்கல், அணுகுமுறை, நேரடி விளக்கம், முடிவுகள், அடுத்த படிகள்.");
     await page.getByTestId("lesson-save").click();
     await expect(page.getByTestId("lesson-row")).toHaveCount(1);
     await page.getByTestId("course-publish").click();

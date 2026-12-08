@@ -29,8 +29,8 @@ export default function ContentLibraryPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState<{ kind: "course" | "lesson"; id: string; name: string } | null>(null);
-  const [courseForm, setCourseForm] = useState({ title_en: "", title_ta: "", semester: "5", track: "All", skill_key: "future_skills" });
-  const [lessonForm, setLessonForm] = useState({ title_en: "", title_ta: "", body_en: "", body_ta: "", duration_min: "20" });
+  const [courseForm, setCourseForm] = useState({ title_en: "", semester: "5", track: "All", skill_key: "future_skills" });
+  const [lessonForm, setLessonForm] = useState({ title_en: "", body_en: "", duration_min: "20" });
   const [tplForm, setTplForm] = useState({ key: "", title_en: "", title_ta: "", body_en: "", body_ta: "" });
 
   const loadCourses = useCallback(async () => {
@@ -68,7 +68,7 @@ export default function ContentLibraryPage() {
     if (courseForm.title_en.trim().length < 3) return setError(t("content.err_title"));
     run(async () => {
       const c = await fetchApi<CourseRow>("/admin/content/courses", { method: "POST", body: JSON.stringify({ ...courseForm, semester: Number(courseForm.semester) }) });
-      setCourseForm({ ...courseForm, title_en: "", title_ta: "" });
+      setCourseForm({ ...courseForm, title_en: "" });
       await loadCourses();
       setSelected(c.id);
     });
@@ -79,7 +79,7 @@ export default function ContentLibraryPage() {
     if (lessonForm.title_en.trim().length < 2) return setError(t("content.err_title"));
     run(async () => {
       await fetchApi(`/admin/content/courses/${selected}/lessons`, { method: "POST", body: JSON.stringify({ ...lessonForm, duration_min: Number(lessonForm.duration_min) }) });
-      setLessonForm({ title_en: "", title_ta: "", body_en: "", body_ta: "", duration_min: lessonForm.duration_min });
+      setLessonForm({ title_en: "", body_en: "", duration_min: lessonForm.duration_min });
       await Promise.all([loadLessons(), loadCourses()]);
     });
   };
@@ -120,8 +120,7 @@ export default function ContentLibraryPage() {
               <section className="space-y-3">
                 <form onSubmit={addCourse} noValidate className="bg-white rounded-card border border-line p-3 space-y-2" data-testid="course-form">
                   <h2 className="text-sm font-semibold flex items-center gap-2"><BookPlus className="w-4 h-4 text-brand" />{t("content.new_course")}</h2>
-                  <input className={cls} placeholder={t("content.title_en")} value={courseForm.title_en} data-testid="course-title-en" onChange={(e) => setCourseForm({ ...courseForm, title_en: e.target.value })} />
-                  <input className={cls} placeholder={t("content.title_ta")} value={courseForm.title_ta} data-testid="course-title-ta" onChange={(e) => setCourseForm({ ...courseForm, title_ta: e.target.value })} />
+                  <input className={cls} placeholder="Course title" value={courseForm.title_en} data-testid="course-title-en" onChange={(e) => setCourseForm({ ...courseForm, title_en: e.target.value })} />
                   <div className="grid grid-cols-3 gap-2">
                     <select className={cls} value={courseForm.semester} onChange={(e) => setCourseForm({ ...courseForm, semester: e.target.value })} aria-label={t("content.semester")} data-testid="course-semester">
                       {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>{t("content.sem")} {s}</option>)}
@@ -149,7 +148,7 @@ export default function ContentLibraryPage() {
               {current && (
                 <section className="lg:col-span-2 space-y-3">
                   <div className="bg-white rounded-card border border-line p-3 flex items-center justify-between gap-2">
-                    <div><h2 className="text-sm font-semibold" data-testid="course-heading">{current.title_en}</h2><p className="text-caption text-muted">{current.title_ta}</p></div>
+                    <div><h2 className="text-sm font-semibold" data-testid="course-heading">{current.title_en}</h2></div>
                     <button type="button" disabled={busy} onClick={() => setPublished(current)} data-testid="course-publish"
                       className={`px-3 py-1.5 text-xs font-semibold rounded-tile inline-flex items-center gap-1 ${current.status === "published" ? "border border-line-strong" : "bg-success text-white"}`}>
                       <Send className="w-3.5 h-3.5" />{current.status === "published" ? t("content.unpublish") : t("content.publish")}
@@ -164,8 +163,7 @@ export default function ContentLibraryPage() {
                     {lessons.map((l) => (
                       <li key={l.id} className="px-3 py-2 text-xs flex items-start justify-between gap-2" data-testid="lesson-row">
                         <div className="min-w-0">
-                          <div className="font-semibold">{l.position}. {l.title_en} <span className="font-normal text-muted">/ {l.title_ta || "—"} · {l.duration_min} {t("content.min")}</span></div>
-                          {!l.body_ta && <div className="text-caption text-muted">Tamil translation optional</div>}
+                          <div className="font-semibold">{l.position}. {l.title_en} <span className="font-normal text-muted">· {l.duration_min} {t("content.min")}</span></div>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <LessonVideo lessonId={l.id} hasVideo={!!l.video_url} t={t} onChange={loadLessons} />
@@ -175,10 +173,8 @@ export default function ContentLibraryPage() {
                     ))}
                   </ol>
                   <form onSubmit={addLesson} noValidate className="bg-white rounded-card border border-line p-3 grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="lesson-form">
-                    <input className={cls} placeholder={t("content.lesson_title_en")} value={lessonForm.title_en} data-testid="lesson-title-en" onChange={(e) => setLessonForm({ ...lessonForm, title_en: e.target.value })} />
-                    <input className={cls} placeholder={t("content.lesson_title_ta")} value={lessonForm.title_ta} data-testid="lesson-title-ta" onChange={(e) => setLessonForm({ ...lessonForm, title_ta: e.target.value })} />
-                    <textarea className={cls} rows={3} placeholder={t("content.body_en")} value={lessonForm.body_en} data-testid="lesson-body-en" onChange={(e) => setLessonForm({ ...lessonForm, body_en: e.target.value })} />
-                    <textarea className={cls} rows={3} placeholder={t("content.body_ta")} value={lessonForm.body_ta} data-testid="lesson-body-ta" onChange={(e) => setLessonForm({ ...lessonForm, body_ta: e.target.value })} />
+                    <input className={cls} placeholder="Lesson title" value={lessonForm.title_en} data-testid="lesson-title-en" onChange={(e) => setLessonForm({ ...lessonForm, title_en: e.target.value })} />
+                    <textarea className={cls} rows={3} placeholder="Lesson content" value={lessonForm.body_en} data-testid="lesson-body-en" onChange={(e) => setLessonForm({ ...lessonForm, body_en: e.target.value })} />
                     <button type="submit" disabled={busy} data-testid="lesson-save" className="md:col-span-2 px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("content.add_lesson")}</button>
                   </form>
                 </section>

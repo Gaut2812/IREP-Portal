@@ -25,7 +25,7 @@ function UploadButton({ accept, label, onFile, testId, busy }: { accept: string;
 export function CourseMediaPanel({ course, onChange, t }: { course: MediaCourse; onChange: () => Promise<void> | void; t: (k: string) => string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [desc, setDesc] = useState({ en: course.description_en || "", ta: course.description_ta || "" });
+  const [desc, setDesc] = useState(course.description_en || "");
   const [del, setDel] = useState<"thumbnail" | "intro_video" | null>(null);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -39,17 +39,13 @@ export function CourseMediaPanel({ course, onChange, t }: { course: MediaCourse;
   });
   const saveDesc = () => run(() => fetchApi(`/admin/content/courses/${course.id}`, { method: "PUT", body: JSON.stringify({
     title_en: course.title_en, title_ta: course.title_ta, track: course.track, semester: course.semester, skill_key: course.skill_key,
-    description_en: desc.en, description_ta: desc.ta }) }));
+    description_en: desc, description_ta: course.description_ta }) }));
 
   return (
     <div className="bg-white rounded-card border border-line p-3 space-y-3 text-xs" data-testid="course-media">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <label className="font-semibold text-ink-soft">{t("content.description_en")}
-          <textarea rows={2} value={desc.en} onChange={(e) => setDesc({ ...desc, en: e.target.value })} data-testid="course-desc-en"
-            className="mt-1 w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile font-normal" />
-        </label>
-        <label className="font-semibold text-ink-soft">{t("content.description_ta")}
-          <textarea rows={2} value={desc.ta} onChange={(e) => setDesc({ ...desc, ta: e.target.value })}
+      <div>
+        <label className="font-semibold text-ink-soft">Course description
+          <textarea rows={2} value={desc} onChange={(e) => setDesc(e.target.value)} data-testid="course-desc-en"
             className="mt-1 w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile font-normal" />
         </label>
       </div>

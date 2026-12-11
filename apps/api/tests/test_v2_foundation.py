@@ -1,0 +1,113 @@
+import pytest
+from sqlalchemy import create_engine, MetaData, Table, Column, String, Boolean, insert, update
+from sqlalchemy.exc import IntegrityError
+from services.v2_foundation import Foundation, PolicyError
+
+
+@pytest.fixture
+def setup():
+    md = MetaData()
+    users = Table('users', md, Column('id', String, primary_key=True), Column('role', String),
+                  Column('college_id', String), Column('is_active', Boolean))
+    colleges = Table('colleges', md, Column('id', String, primary_key=True), Column('status', String))
+    branches = Table('branches', md, Column('id', String, primary_key=True), Column('college_id', String))
+    f = Foundation(md)
+    engine = create_engine('sqlite://')
+    with engine.begin() as c:
+        c.exec_driver_sql('PRAGMA foreign_keys=ON')
+        md.create_all(c)
+        c.execute(insert(colleges), [dict(id=x, status='active') for x in ('c1','c2')])
+        c.execute(insert(branches), [dict(id='d1', college_id='c1'), dict(id='d2', college_id='c2')])
+        c.execute(insert(users), [dict(id=i, role=r, college_id=co, is_active=True) for i,r,co in [
+            ('admin','irep_admin','c1'), ('s1','student','c1'), ('s2','student','c2'),
+            ('s3','student','c1'), ('t1','trainer','c1'), ('t2','trainer','c2'),
+            ('co1','college_admin','c1'), ('co2','college_admin','c2')]])
+    yield engine, f
+    engine.dispose()
+
+
+def submit(c, f, student='s1', college='c1', branch='d1', **kwargs):
+    args = dict(college_id=college, branch_id=branch, register_no='abc', program='AI', evidence_ref='private/proof', email_verified=True)
+    args.update(kwargs)
+    f.submit_affiliation(c, student, **args)
+
+
+def verified(c,f,s='s1',co='c1',d='d1',**kwargs):
+    submit(c,f,s,co,d,**kwargs)
+    f.review(c,'admin',s,'verified')
+
+
+def batch(c,f,b='b1',capacity=2,program='AI'):
+    f.create_batch(c,'admin',b,program,capacity)
+    f.assign_trainer(c,'admin',b,'t1')
+
+
+def test_cross_college_training_and_readiness(setup):
+    e,f=setup
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); batch(c,f)
+        assert f.allocate(c,'admin','s1','b1')=='allocated'
+        assert f.allocate(c,'admin','s2','b1')=='allocated'
+        assert f.student_access(c,'s1','b1') and f.student_access(c,'s2','b1')
+        assert f.trainer_access(c,'t1','b1') and not f.trainer_access(c,'t2','b1')
+        assert f.college_readiness_access(c,'co1','s1') and not f.college_readiness_access(c,'co1','s2')
+        assert f.college_readiness_access(c,'co2','s2')
+
+
+@pytest.mark.parametrize('actor', ['co1','s1','t1'])
+def test_nonstaff_cannot_allocate_or_review(setup,actor):
+    e,f=setup
+    with e.begin() as c:
+        submit(c,f); batch(c,f)
+        with pytest.raises(PolicyError): f.review(c,actor,'s1','verified')
+        with pytest.raises(PolicyError): f.allocate(c,actor,'s1','b1')
+        with pytest.raises(PolicyError): f.create_batch(c,actor,'b2','AI',5)
+        with pytest.raises(PolicyError): f.assign_trainer(c,actor,'b1','t2')
+
+
+def test_pending_and_email_and_department(setup):
+    e,f=setup
+    with e.begin() as c:
+        with pytest.raises(PolicyError): submit(c,f,email_verified=False)
+        with pytest.raises(PolicyError): submit(c,f,branch='d2')
+        submit(c,f); batch(c,f)
+        with pytest.raises(PolicyError): f.allocate(c,'admin','s1','b1')
+        assert not f.student_access(c,'s1','b1')
+        assert not f.college_readiness_access(c,'co1','s1')
+
+
+def test_capacity_transfer_and_idempotence(setup):
+    e,f=setup
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); batch(c,f,capacity=1); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1')
+        assert f.allocate(c,'admin','s1','b1')=='unchanged'
+        with pytest.raises(PolicyError): f.allocate(c,'admin','s2','b1')
+        with pytest.raises(PolicyError): f.allocate(c,'admin','s1','b2')
+        assert f.allocate(c,'admin','s1','b2',transfer=True)=='transferred'
+        assert not f.student_access(c,'s1','b1') and f.student_access(c,'s1','b2')
+        assert f.allocate(c,'admin','s2','b1')=='allocated'
+
+
+def test_correction_and_duplicate(setup):
+    e,f=setup
+    with e.begin() as c:
+        submit(c,f); f.review(c,'admin','s1','correction'); submit(c,f,register_no='xyz')
+        f.review(c,'admin','s1','verified')
+        with pytest.raises(PolicyError): submit(c,f)
+        with pytest.raises(PolicyError): f.review(c,'admin','s1','rejected')
+    with pytest.raises(IntegrityError):
+        with e.begin() as c: submit(c,f,'s3',register_no='XYZ')
+
+
+def test_program_trainer_and_suspension(setup):
+    e,f=setup
+    with e.begin() as c:
+        verified(c,f); batch(c,f,'wrong',program='Cloud'); f.create_batch(c,'admin','unassigned','AI',1)
+        with pytest.raises(PolicyError): f.allocate(c,'admin','s1','wrong')
+        with pytest.raises(PolicyError): f.allocate(c,'admin','s1','unassigned')
+        batch(c,f); f.allocate(c,'admin','s1','b1')
+        c.execute(update(f.users).where(f.users.c.id=='t1').values(is_active=False))
+        assert not f.trainer_access(c,'t1','b1')
+        c.execute(update(f.colleges).where(f.colleges.c.id=='c1').values(status='suspended'))
+        assert not f.student_access(c,'s1','b1') and not f.college_readiness_access(c,'co1','s1')

@@ -64,6 +64,11 @@ app.add_middleware(
     expose_headers=["X-IREP-Reason"],       # the web app tells "sign in again with 2FA" from "signed out"
 )
 
+# Local-only V2 preview; do not change legacy routes or production access.
+from routers import v2_foundation
+if v2_foundation.preview_enabled():
+    app.include_router(v2_foundation.router, prefix=settings.API_V1_PREFIX)
+
 # Register routers under /api/v1
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(student.router, prefix=settings.API_V1_PREFIX)

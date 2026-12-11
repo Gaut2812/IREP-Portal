@@ -12,6 +12,7 @@ from sqlalchemy import engine_from_config, pool
 from alembic import context
 from core.database import Base, db_url
 import models.schema
+import models.v2  # register additive V2 tables for migration metadata
 
 config = context.config
 

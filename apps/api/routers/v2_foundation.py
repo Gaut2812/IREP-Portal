@@ -575,3 +575,68 @@ def answer_assessment_v2(tid:str,req:AnswerIn,user=Depends(actor),db:Session=Dep
 def submit_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"student")
     return attempt_change(db,user,tid,"submit",lambda c:v2_assessments.act(c,user.sub,tid,"submit"))
+
+
+# V2 live classroom: local scheduling and manual attendance, not a video provider.
+from datetime import datetime as V2DateTime
+from models.v2 import classroom
+
+class LiveScheduleIn(Input):
+    batch_id: str = Field(min_length=1,max_length=64)
+    title: str = Field(min_length=1,max_length=160)
+    agenda: str = Field(min_length=1,max_length=3000)
+    starts_at: V2DateTime
+    duration_minutes: int = Field(ge=5,le=180,strict=True)
+
+class AttendanceIn(Input):
+    student_id: str = Field(min_length=1,max_length=64)
+    status: Literal["Present","Absent","Excused"]
+    reason: str = Field(min_length=1,max_length=500)
+
+@router.get("/trainer/live")
+def v2_trainer_sessions(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:classroom.listing(db.connection(),user.sub,True))}
+
+@router.post("/trainer/live",status_code=201)
+def v2_schedule(req:LiveScheduleIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    sid="v2live_"+uuid4().hex
+    return change(db,user,"live.schedule","v2_session",sid,{"batch_id":req.batch_id},
+        lambda c:classroom.schedule(c,user.sub,sid,req.batch_id,req.title,req.agenda,req.starts_at,req.duration_minutes))
+
+@router.get("/trainer/live/{sid}")
+def v2_live_detail(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return course_read(lambda:classroom.details(db.connection(),user.sub,sid))
+
+@router.post("/trainer/live/{sid}/start")
+def v2_live_start(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"live.start","v2_session",sid,{},lambda c:classroom.start(c,user.sub,sid))
+
+@router.post("/trainer/live/{sid}/end")
+def v2_live_end(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"live.end","v2_session",sid,{},lambda c:classroom.close(c,user.sub,sid))
+
+@router.post("/trainer/live/{sid}/cancel")
+def v2_live_cancel(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"live.cancel","v2_session",sid,{},lambda c:classroom.close(c,user.sub,sid,cancel=True))
+
+@router.post("/trainer/live/{sid}/attendance")
+def v2_live_attendance(sid:str,req:AttendanceIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"live.manual_attendance","v2_session",sid,req.model_dump(),
+        lambda c:classroom.attendance(c,user.sub,sid,req.student_id,req.status,req.reason))
+
+@router.get("/student/live")
+def v2_student_sessions(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return {"items":course_read(lambda:classroom.listing(db.connection(),user.sub))}
+
+@router.post("/student/live/{sid}/join")
+def v2_live_join(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"live.preview_join","v2_session",sid,{},lambda c:classroom.join(c,user.sub,sid))

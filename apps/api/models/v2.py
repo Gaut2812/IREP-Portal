@@ -25,3 +25,7 @@ coding = Coding(foundation)
 from services.v2_assessments import Assessments
 
 assessments = Assessments(foundation)
+
+from services.v2_classroom import Classroom
+
+classroom = Classroom(foundation)

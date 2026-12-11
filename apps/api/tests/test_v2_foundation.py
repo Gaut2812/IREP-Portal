@@ -231,3 +231,38 @@ def test_v2_assessment_scope_timer_and_scoring(setup):
         with pytest.raises(PolicyError): a.add_question(c,'t1','a1','Late',['a','b','c','d'],0,1)
         f.allocate(c,'admin','s1','b2',transfer=True)
         with pytest.raises(PolicyError): a.start(c,'s1','a1','x4',now)
+
+
+def test_v2_classroom_schedule_scope_and_attendance(setup):
+    from datetime import datetime, timedelta, timezone
+    from services.v2_classroom import Classroom
+    e,f=setup
+    live=Classroom(f)
+    f.aff.metadata.create_all(e)
+    now=datetime(2026,1,1,12)
+    starts=(now+timedelta(minutes=5)).replace(tzinfo=timezone.utc)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); verified(c,f,'s3',register_no='other')
+        batch(c,f); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1'); f.allocate(c,'admin','s3','b2')
+        with pytest.raises(PolicyError): live.schedule(c,'t2','l0','b1','Python','Agenda',starts,60,now)
+        live.schedule(c,'t1','l1','b1','Python','Agenda',starts,60,now)
+        with pytest.raises(PolicyError): live.schedule(c,'t1','l2','b2','Overlap','Agenda',starts,60,now)
+        assert len(live.listing(c,'s1',now=now))==1
+        assert live.listing(c,'s3',now=now)==[]
+        with pytest.raises(PolicyError): live.start(c,'t2','l1',now)
+        with pytest.raises(PolicyError): live.join(c,'s1','l1',now)
+        assert live.start(c,'t1','l1',now)=='live'
+        assert live.start(c,'t1','l1',now)=='unchanged'
+        assert len(live.details(c,'t1','l1',now)['roster'])==2
+        with pytest.raises(PolicyError): live.join(c,'s3','l1',now)
+        assert live.join(c,'s1','l1',now)=='preview_joined'
+        assert live.listing(c,'s1',now=now)[0]['attendance'] is None
+        with pytest.raises(PolicyError): live.attendance(c,'t1','l1','s1','Present','Confirmed',now)
+        with pytest.raises(PolicyError): live.join(c,'s1','l1',now+timedelta(hours=2))
+        live.close(c,'t1','l1',now=now+timedelta(minutes=10))
+        live.attendance(c,'t1','l1','s1','Present','Trainer confirmed demo',now)
+        assert live.listing(c,'s1',now=now)[0]['attendance']=='Present'
+        assert live.listing(c,'s2',now=now)[0]['attendance'] is None
+        with pytest.raises(PolicyError): live.attendance(c,'t1','l1','s3','Present','Outside roster',now)
+        with pytest.raises(PolicyError): live.join(c,'s1','l1',now)

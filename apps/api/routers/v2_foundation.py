@@ -204,7 +204,7 @@ class RegisterIn(AffiliationIn):
     @classmethod
     def demo_email(cls, v):
         v = v.strip().lower()
-        if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,100}@example\\.invalid", v):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,100}@example[.]invalid", v):
             raise ValueError("Use a fictional @example.invalid email")
         return v
 

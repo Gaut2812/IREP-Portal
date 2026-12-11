@@ -156,8 +156,12 @@ async def restrict_v2_college_viewer(request, call_next):
         if payload and payload.role == "v2_college_viewer":
             prefix = settings.API_V1_PREFIX + "/v2/college/readiness"
             path = request.url.path
-            if request.method != "GET" or not (path == prefix or path.startswith(prefix + "/") or path == settings.API_V1_PREFIX + "/v2/college/recruitment-requests"):
-                return JSONResponse(status_code=403, content={"detail":"Read-only V2 college account"})
+            inbox = settings.API_V1_PREFIX + "/v2/college/recruitment-requests"
+            read_allowed = request.method == "GET" and (path == prefix or path.startswith(prefix + "/") or path == inbox)
+            parts = path[len(inbox)+1:].split("/") if path.startswith(inbox + "/") else []
+            decision_allowed = request.method == "POST" and len(parts)==2 and bool(parts[0]) and parts[1]=="decision"
+            if not (read_allowed or decision_allowed):
+                return JSONResponse(status_code=403, content={"detail":"V2 college account: readiness and recruitment only"})
         if payload and payload.role == "v2_employer":
             prefix = settings.API_V1_PREFIX + "/v2/employer/"
             if not request.url.path.startswith(prefix):

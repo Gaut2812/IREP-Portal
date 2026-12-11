@@ -828,3 +828,33 @@ def v2_revoke(user=Depends(actor),db:Session=Depends(get_db)):
 def v2_college_requests(user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"v2_college_viewer")
     return {"items":course_read(lambda:recruitment.college_requests(db.connection(),user.sub))}
+
+
+class CollegeRecruitmentDecision(Input):
+    decision: Literal["forwarded","rejected"]
+
+class StudentRecruitmentDecision(Input):
+    decision: Literal["accepted","declined"]
+
+@router.post("/college/recruitment-requests/{rid}/decision")
+def v2_college_recruitment_decision(rid:str,req:CollegeRecruitmentDecision,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_college_viewer")
+    return change(db,user,"recruitment.college_decision","v2_request",rid,req.model_dump(),
+        lambda c:recruitment.college_decision(c,user.sub,rid,req.decision))
+
+@router.get("/student/recruitment-requests")
+def v2_student_recruitment_requests(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return {"items":course_read(lambda:recruitment.student_requests(db.connection(),user.sub))}
+
+@router.post("/student/recruitment-requests/{rid}/decision")
+def v2_student_recruitment_decision(rid:str,req:StudentRecruitmentDecision,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"recruitment.student_decision","v2_request",rid,req.model_dump(),
+        lambda c:recruitment.student_decision(c,user.sub,rid,req.decision))
+
+@router.post("/employer/requests/{rid}/withdraw")
+def v2_employer_withdraw(rid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_employer")
+    return change(db,user,"recruitment.employer_withdraw","v2_request",rid,{},
+        lambda c:recruitment.employer_withdraw(c,user.sub,rid))

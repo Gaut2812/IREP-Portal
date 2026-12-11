@@ -422,3 +422,48 @@ def test_v2_recruitment_consent_and_college_routing(setup):
         assert r.discover(c,'t2')[0]['candidate_id']!=candidate['candidate_id']
         r.review(c,'admin','t2','suspended','Demo suspension')
         with pytest.raises(PolicyError): r.discover(c,'t2')
+
+
+def test_v2_recruitment_forwarding_response_and_withdrawal(setup):
+    from services.v2_recruitment import Recruitment
+    e,f=setup
+    r=Recruitment(f)
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        c.execute(update(f.users).where(f.users.c.id.in_(['co1','co2'])).values(role='v2_college_viewer'))
+        c.execute(update(f.users).where(f.users.c.id=='t2').values(role='v2_employer'))
+        verified(c,f); verified(c,f,'s2','c2','d2')
+        r.register(c,'t2','Demo Company','demo-proof')
+        r.review(c,'admin','t2','verified','demo')
+        r.share(c,'s1','Python',True)
+        candidate=r.discover(c,'t2')[0]['candidate_id']
+        r.request_candidate(c,'t2','req1',candidate,'Intern','Demo role')
+        assert r.student_requests(c,'s1')==[]
+        with pytest.raises(PolicyError): r.student_decision(c,'s1','req1','accepted')
+        with pytest.raises(PolicyError): r.college_decision(c,'co2','req1','forwarded')
+        assert r.college_decision(c,'co1','req1','forwarded')=='forwarded'
+        assert r.college_decision(c,'co1','req1','forwarded')=='forwarded'
+        assert r.student_requests(c,'s2')==[]
+        assert r.student_requests(c,'s1')[0]['status']=='forwarded'
+        with pytest.raises(PolicyError): r.student_decision(c,'s2','req1','accepted')
+        assert r.student_decision(c,'s1','req1','accepted')=='accepted'
+        assert r.student_decision(c,'s1','req1','accepted')=='accepted'
+        assert r.employer_requests(c,'t2')[0]['status']=='accepted'
+        assert r.college_requests(c,'co1')[0]['status']=='accepted'
+        with pytest.raises(PolicyError): r.student_decision(c,'s1','req1','declined')
+        with pytest.raises(PolicyError): r.college_decision(c,'co1','req1','rejected')
+        r.revoke(c,'s1')
+        assert r.student_requests(c,'s1')[0]['status']=='withdrawn'
+        assert r.college_requests(c,'co1')==[]
+        r.share(c,'s1','Python',True)
+        candidate=r.discover(c,'t2')[0]['candidate_id']
+        r.request_candidate(c,'t2','req2',candidate,'Intern','Demo role')
+        r.college_decision(c,'co1','req2','forwarded')
+        r.student_decision(c,'s1','req2','declined')
+        assert next(x for x in r.student_requests(c,'s1') if x['id']=='req2')['status']=='declined'
+        with pytest.raises(PolicyError): r.employer_withdraw(c,'t2','req2')
+        r.share(c,'s2','SQL',True)
+        candidate=next(x['candidate_id'] for x in r.discover(c,'t2') if x['skills']=='SQL')
+        r.request_candidate(c,'t2','req3',candidate,'Intern','Demo role')
+        assert r.employer_withdraw(c,'t2','req3')=='withdrawn'
+        with pytest.raises(PolicyError): r.college_decision(c,'co2','req3','forwarded')

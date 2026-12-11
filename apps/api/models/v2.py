@@ -41,3 +41,7 @@ readiness = Readiness(foundation, courses, coding, assessments, classroom)
 from services.v2_recruitment import Recruitment
 
 recruitment = Recruitment(foundation)
+
+from services.v2_parents import Parents
+
+parents = Parents(foundation, readiness)

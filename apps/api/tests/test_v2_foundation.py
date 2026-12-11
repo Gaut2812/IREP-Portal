@@ -467,3 +467,41 @@ def test_v2_recruitment_forwarding_response_and_withdrawal(setup):
         r.request_candidate(c,'t2','req3',candidate,'Intern','Demo role')
         assert r.employer_withdraw(c,'t2','req3')=='withdrawn'
         with pytest.raises(PolicyError): r.college_decision(c,'co2','req3','forwarded')
+
+
+def test_v2_parent_linking_expiry_and_revocation(setup):
+    from datetime import datetime,timedelta
+    from services.v2_courses import Courses
+    from services.v2_coding import Coding
+    from services.v2_assessments import Assessments
+    from services.v2_classroom import Classroom
+    from services.v2_readiness import Readiness
+    from services.v2_parents import Parents
+    e,f=setup
+    p=Parents(f,Readiness(f,Courses(f),Coding(f),Assessments(f),Classroom(f)))
+    f.aff.metadata.create_all(e)
+    now=datetime(2026,1,1,12)
+    with e.begin() as c:
+        c.execute(update(f.users).where(f.users.c.id.in_(['co1','co2'])).values(role='v2_parent_viewer'))
+        verified(c,f); verified(c,f,'s2','c2','d2')
+        batch(c,f); f.allocate(c,'admin','s1','b1')
+        assert p.children(c,'co1')==[]
+        with pytest.raises(PolicyError): p.report(c,'co1','s1')
+        code=p.issue(c,'co1',now)['code']
+        with pytest.raises(PolicyError): p.approve(c,'s1',code,False,now)
+        with pytest.raises(PolicyError): p.approve(c,'s1',code,True,now+timedelta(minutes=10))
+        code=p.issue(c,'co1',now)['code']
+        assert p.approve(c,'s1',code,True,now)=='linked'
+        with pytest.raises(PolicyError): p.approve(c,'s2',code,True,now)
+        assert len(p.children(c,'co1'))==1 and p.children(c,'co2')==[]
+        assert p.report(c,'co1','s1')['allocated']
+        with pytest.raises(PolicyError): p.report(c,'co1','s2')
+        with pytest.raises(PolicyError): p.report(c,'co2','s1')
+        with pytest.raises(PolicyError): p.revoke(c,'s2','co1',now)
+        assert p.revoke(c,'s1','co1',now)=='revoked'
+        assert p.children(c,'co1')==[]
+        with pytest.raises(PolicyError): p.report(c,'co1','s1')
+        code=p.issue(c,'co1',now)['code']
+        p.approve(c,'s1',code,True,now)
+        c.execute(update(f.users).where(f.users.c.id=='s1').values(is_active=False))
+        assert p.children(c,'co1')==[]

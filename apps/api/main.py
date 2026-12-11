@@ -166,6 +166,12 @@ async def restrict_v2_college_viewer(request, call_next):
             prefix = settings.API_V1_PREFIX + "/v2/employer/"
             if not request.url.path.startswith(prefix):
                 return JSONResponse(status_code=403, content={"detail":"V2 employer account only"})
+        if payload and payload.role == "v2_parent_viewer":
+            prefix = settings.API_V1_PREFIX + "/v2/parent/"
+            path = request.url.path
+            allowed = (request.method == "GET" and (path == prefix + "students" or path.startswith(prefix + "students/"))) or (request.method == "POST" and path == prefix + "link-code")
+            if not allowed:
+                return JSONResponse(status_code=403, content={"detail":"V2 parent account only"})
     return await call_next(request)
 
 

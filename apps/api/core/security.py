@@ -182,4 +182,4 @@ def websocket_user(token: Optional[str]) -> Optional[TokenPayload]:
     if payload is None:
         return None
     from core.active_users import is_active
-    return payload if payload.role not in ("v2_college_viewer","v2_employer") and is_active(payload.sub) else None
+    return payload if payload.role not in ("v2_college_viewer","v2_employer","v2_parent_viewer") and is_active(payload.sub) else None

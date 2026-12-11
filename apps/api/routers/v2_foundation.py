@@ -858,3 +858,50 @@ def v2_employer_withdraw(rid:str,user=Depends(actor),db:Session=Depends(get_db))
     role(user,"v2_employer")
     return change(db,user,"recruitment.employer_withdraw","v2_request",rid,{},
         lambda c:recruitment.employer_withdraw(c,user.sub,rid))
+
+
+# Synthetic parent account linking. Never use this to establish real guardianship.
+from models.v2 import parents as v2_parents
+
+class ParentLinkIn(Input):
+    code: SecretStr
+    consent: Literal[True]
+
+@router.post("/parent/link-code")
+def v2_parent_link_code(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_parent_viewer")
+    try:
+        result=v2_parents.issue(db.connection(),user.sub)
+        record_audit(db,user,"v2.parent.code_issued","v2_parent_link",user.sub,{})
+        db.commit()
+        return result
+    except (PolicyError,IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(409,"Cannot issue linking code") from exc
+
+@router.get("/student/parent-links")
+def v2_student_parent_links(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return {"items":course_read(lambda:v2_parents.student_links(db.connection(),user.sub))}
+
+@router.post("/student/parent-links/approve")
+def v2_parent_approve(req:ParentLinkIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"parent.approve","v2_parent_link",user.sub,{"consent_version":"demo-v1"},
+        lambda c:v2_parents.approve(c,user.sub,req.code.get_secret_value().strip(),req.consent))
+
+@router.post("/student/parent-links/{parent_id}/revoke")
+def v2_parent_revoke(parent_id:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"parent.revoke","v2_parent_link",user.sub,{"parent_id":parent_id},
+        lambda c:v2_parents.revoke(c,user.sub,parent_id))
+
+@router.get("/parent/students")
+def v2_parent_students(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_parent_viewer")
+    return {"items":course_read(lambda:v2_parents.children(db.connection(),user.sub))}
+
+@router.get("/parent/students/{student_id}")
+def v2_parent_report(student_id:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_parent_viewer")
+    return course_read(lambda:v2_parents.report(db.connection(),user.sub,student_id))

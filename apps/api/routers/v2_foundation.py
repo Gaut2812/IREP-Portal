@@ -372,7 +372,16 @@ def publish_course(course_id: str, user=Depends(actor), db: Session = Depends(ge
 @router.get("/student/courses")
 def student_courses(user=Depends(actor), db: Session = Depends(get_db)):
     role(user, "student")
-    return {"items": course_read(lambda: courses.student_list(db.connection(), user.sub))}
+    def rows():
+        c=db.connection()
+        items=courses.student_list(c,user.sub)
+        for item in items:
+            detail=courses.detail(c,user.sub,item["id"],student=True)
+            lessons=[l for m in detail["modules"] for l in m["lessons"]]
+            item["lesson_count"]=len(lessons)
+            item["completed_count"]=sum(bool(l.get("completed")) for l in lessons)
+        return items
+    return {"items":course_read(rows)}
 
 @router.get("/student/courses/{course_id}")
 def student_course(course_id: str, user=Depends(actor), db: Session = Depends(get_db)):
@@ -1037,3 +1046,23 @@ def v2_admin_account_state(uid:str,req:AdminStateIn,user=Depends(staff),db:Sessi
     result=change(db,user,"account.state","v2_user",uid,req.model_dump(),work)
     invalidate_user_state([uid])
     return result
+
+
+@router.get("/student/dashboard")
+def v2_student_dashboard(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    c=db.connection()
+    report=v2_readiness.report(c,user.sub)
+    bid=report["batch_id"]
+    solved=0
+    sessions=[]
+    if bid and f.student_access(c,user.sub,bid):
+        solved=c.scalar(select(func.count(func.distinct(coding.sub.c.problem_id)))
+            .select_from(coding.sub.join(coding.problem,coding.problem.c.id==coding.sub.c.problem_id))
+            .where(coding.sub.c.student_id==user.sub,coding.sub.c.status=="Accepted",
+                   coding.sub.c.total>0,coding.sub.c.passed==coding.sub.c.total,
+                   coding.problem.c.batch_id==bid,coding.problem.c.status=="published")) or 0
+        sessions=classroom.listing(c,user.sub)
+    return {"readiness":report,"problems_solved":solved,
+            "sessions":[s for s in sessions if s["status"] in ("scheduled","live")][:10],
+            "courses":courses.student_list(c,user.sub),"assessments":v2_assessments.listing(c,user.sub)}

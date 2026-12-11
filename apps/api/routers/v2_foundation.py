@@ -491,3 +491,87 @@ def submit_v2_code(pid: str, req: CodeIn, user=Depends(actor), db: Session = Dep
     if not f.student_access(db.connection(), user.sub, db.scalar(select(coding.problem.c.batch_id).where(coding.problem.c.id == pid))):
         raise HTTPException(404, "Problem not available")
     return {"id": sid, "status": status, "passed": passed, "total": total}
+
+
+# V2 timed practice assessments
+from models.v2 import assessments as v2_assessments
+
+class AssessmentIn(Input):
+    batch_id: str = Field(min_length=1,max_length=64)
+    title: str = Field(min_length=1,max_length=160)
+    description: str = Field(min_length=1,max_length=2000)
+    duration_minutes: int = Field(ge=1,le=180,strict=True)
+
+class QuestionIn(Input):
+    prompt: str = Field(min_length=1,max_length=2000)
+    options: list[str] = Field(min_length=4,max_length=4)
+    correct: int = Field(ge=0,le=3,strict=True)
+    marks: int = Field(ge=1,le=10,strict=True)
+
+class AnswerIn(Input):
+    question_id: str = Field(min_length=1,max_length=64)
+    choice: int = Field(ge=0,le=3,strict=True)
+
+@router.get("/trainer/assessments")
+def trainer_assessments_v2(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:v2_assessments.listing(db.connection(),user.sub,True))}
+
+@router.post("/trainer/assessments",status_code=201)
+def create_assessment_v2(req:AssessmentIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    tid="v2a_"+uuid4().hex
+    return change(db,user,"assessment.create","v2_assessment",tid,{"batch_id":req.batch_id},
+        lambda c:v2_assessments.create(c,user.sub,tid,req.batch_id,req.title,req.description,req.duration_minutes))
+
+@router.get("/trainer/assessments/{tid}")
+def trainer_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return course_read(lambda:v2_assessments.trainer_detail(db.connection(),user.sub,tid))
+
+@router.post("/trainer/assessments/{tid}/questions",status_code=201)
+def add_question_v2(tid:str,req:QuestionIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"assessment.question","v2_assessment",tid,{},
+        lambda c:v2_assessments.add_question(c,user.sub,tid,req.prompt,req.options,req.correct,req.marks))
+
+@router.post("/trainer/assessments/{tid}/publish")
+def publish_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"assessment.publish","v2_assessment",tid,{},
+        lambda c:v2_assessments.publish(c,user.sub,tid))
+
+@router.get("/trainer/assessments/{tid}/results")
+def results_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:v2_assessments.results(db.connection(),user.sub,tid))}
+
+@router.get("/student/assessments")
+def student_assessments_v2(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return {"items":course_read(lambda:v2_assessments.listing(db.connection(),user.sub))}
+
+def attempt_change(db,user,tid,action,work):
+    try:
+        result=work(db.connection())
+        record_audit(db,user,"v2.assessment."+action,"v2_attempt",result["id"],{"test_id":tid,"status":result["status"]})
+        db.commit()
+        return result
+    except (PolicyError,IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(409,"Assessment unavailable or invalid attempt") from exc
+
+@router.post("/student/assessments/{tid}/start")
+def start_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return attempt_change(db,user,tid,"start",lambda c:v2_assessments.start(c,user.sub,tid,"v2at_"+uuid4().hex))
+
+@router.post("/student/assessments/{tid}/answer")
+def answer_assessment_v2(tid:str,req:AnswerIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return attempt_change(db,user,tid,"answer",lambda c:v2_assessments.act(c,user.sub,tid,"answer",req.question_id,req.choice))
+
+@router.post("/student/assessments/{tid}/submit")
+def submit_assessment_v2(tid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return attempt_change(db,user,tid,"submit",lambda c:v2_assessments.act(c,user.sub,tid,"submit"))

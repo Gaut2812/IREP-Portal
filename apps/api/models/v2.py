@@ -21,3 +21,7 @@ courses = Courses(foundation)
 from services.v2_coding import Coding
 
 coding = Coding(foundation)
+
+from services.v2_assessments import Assessments
+
+assessments = Assessments(foundation)

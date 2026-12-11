@@ -191,3 +191,43 @@ def test_v2_coding_scope_hidden_and_submission(setup):
         f.allocate(c,'admin','s1','b2',transfer=True)
         with pytest.raises(PolicyError): lab.history(c,'s1','p1')
         assert len(lab.history(c,'t1','p1',True)) == 1
+
+
+def test_v2_assessment_scope_timer_and_scoring(setup):
+    from datetime import datetime, timedelta
+    from services.v2_assessments import Assessments
+    e,f=setup
+    a=Assessments(f)
+    f.aff.metadata.create_all(e)
+    now=datetime(2026,1,1,12)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); verified(c,f,'s3',register_no='other')
+        batch(c,f); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1'); f.allocate(c,'admin','s3','b2')
+        with pytest.raises(PolicyError): a.create(c,'t2','a0','b1','Test','Instructions',5)
+        a.create(c,'t1','a1','b1','Test','Instructions',5)
+        assert a.listing(c,'s1') == []
+        with pytest.raises(PolicyError): a.publish(c,'t1','a1')
+        a.add_question(c,'t1','a1','2+2?', ['2','3','4','5'],2,3)
+        a.add_question(c,'t1','a1','1+1?', ['1','2','3','4'],1,2)
+        a.publish(c,'t1','a1')
+        assert 'questions' not in a.listing(c,'s1')[0]
+        with pytest.raises(PolicyError): a.start(c,'s3','a1','x',now)
+        first=a.start(c,'s1','a1','x1',now)
+        assert first['remaining_seconds']==300
+        assert 'correct' not in first['questions'][0]
+        assert a.start(c,'s1','a1','x2',now+timedelta(minutes=1))['id']=='x1'
+        assert a.act(c,'s1','a1','answer','1',2,now+timedelta(seconds=5))['answers']=={'1':2}
+        with pytest.raises(PolicyError): a.act(c,'s1','a1','answer','9',0,now+timedelta(seconds=6))
+        final=a.act(c,'s1','a1','submit',now=now+timedelta(minutes=2))
+        assert final['score']==3 and final['max_score']==5 and final['status']=='submitted'
+        assert a.act(c,'s1','a1','answer','2',1,now+timedelta(minutes=3))['score']==3
+        a.start(c,'s2','a1','x3',now)
+        a.act(c,'s2','a1','answer','2',1,now+timedelta(seconds=5))
+        expired=a.act(c,'s2','a1','answer','1',2,now+timedelta(minutes=5))
+        assert expired['status']=='expired' and expired['score']==2
+        assert len(a.results(c,'t1','a1',now+timedelta(minutes=6)))==2
+        with pytest.raises(PolicyError): a.results(c,'t2','a1')
+        with pytest.raises(PolicyError): a.add_question(c,'t1','a1','Late',['a','b','c','d'],0,1)
+        f.allocate(c,'admin','s1','b2',transfer=True)
+        with pytest.raises(PolicyError): a.start(c,'s1','a1','x4',now)

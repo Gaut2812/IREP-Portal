@@ -384,3 +384,110 @@ def complete_lesson(course_id: str, lesson_id: str, user=Depends(actor), db: Ses
     role(user, "student")
     return change(db, user, "lesson.complete", "v2_lesson", lesson_id, {"course_id": course_id},
         lambda c: courses.complete(c, user.sub, course_id, lesson_id))
+
+
+# V2 coding lab. Never send hidden test data or fake grades to a learner.
+from models.v2 import coding
+from services.judge0_service import get_execution_engine, RunnerBusy, UNAVAILABLE
+
+class ProblemIn(Input):
+    batch_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=10000)
+    difficulty: Literal["Easy","Medium","Hard"]
+
+class CaseIn(Input):
+    input_data: str = Field(max_length=4000)
+    expected_output: str = Field(max_length=4000)
+    hidden: bool
+
+class CodeIn(Input):
+    language: Literal["python","cpp","java","javascript"]
+    source: str = Field(min_length=1, max_length=30000)
+
+@router.get("/trainer/coding")
+def trainer_problems(user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return {"items": course_read(lambda: coding.listing(db.connection(), user.sub, True))}
+
+@router.post("/trainer/coding", status_code=201)
+def create_problem(req: ProblemIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    pid = "v2p_" + uuid4().hex
+    return change(db, user, "coding.create", "v2_problem", pid, {"batch_id": req.batch_id},
+        lambda c: coding.create(c, user.sub, pid, req.batch_id, req.title, req.description, req.difficulty))
+
+@router.get("/trainer/coding/{pid}")
+def trainer_problem(pid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return course_read(lambda: coding.detail(db.connection(), user.sub, pid, True))
+
+@router.post("/trainer/coding/{pid}/cases", status_code=201)
+def add_coding_case(pid: str, req: CaseIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return change(db, user, "coding.case", "v2_problem", pid, {},
+        lambda c: coding.add_case(c, user.sub, pid, req.input_data, req.expected_output, req.hidden))
+
+@router.post("/trainer/coding/{pid}/publish")
+def publish_problem(pid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return change(db, user, "coding.publish", "v2_problem", pid, {},
+        lambda c: coding.publish(c, user.sub, pid))
+
+@router.get("/trainer/coding/{pid}/submissions")
+def trainer_coding_history(pid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return {"items": course_read(lambda: coding.history(db.connection(), user.sub, pid, True))}
+
+@router.get("/student/coding")
+def student_problems(user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return {"items": course_read(lambda: coding.listing(db.connection(), user.sub)),
+            "runner": "judge0" if get_execution_engine().runs_real_code else "ungraded"}
+
+@router.get("/student/coding/{pid}")
+def student_problem(pid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return course_read(lambda: coding.detail(db.connection(), user.sub, pid))
+
+@router.get("/student/coding/{pid}/submissions")
+def student_coding_history(pid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return {"items": course_read(lambda: coding.history(db.connection(), user.sub, pid))}
+
+@router.post("/student/coding/{pid}/submit", status_code=201)
+def submit_v2_code(pid: str, req: CodeIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    runner = get_execution_engine()
+    sid = "v2sub_" + uuid4().hex
+    try:
+        tests = coding.submit(db.connection(), user.sub, pid, sid, req.language, req.source, runner.runs_real_code)
+        record_audit(db, user, "v2.coding.submit", "v2_submission", sid, {"problem_id": pid})
+        db.commit()
+    except PolicyError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Conflicting submission") from exc
+    if not runner.runs_real_code:
+        return {"id": sid, "status": "Ungraded", "passed": None, "total": None}
+    # Release all database locks before making a potentially slow sandbox request.
+    # No host exec, no hidden-case outputs, and no simulated verdict.
+    status, passed, total = "Unavailable", None, None
+    try:
+        result = runner.execute_suite(req.source, req.language, tests, time_limit_ms=2000, memory_limit_mb=256)
+        if (result.status != UNAVAILABLE and result.tests_total == len(tests)
+                and 0 <= result.tests_passed <= result.tests_total):
+            status, passed, total = result.status, result.tests_passed, result.tests_total
+    except RunnerBusy:
+        status = "Unavailable"
+    except Exception:
+        # Provider errors are not a learner's wrong answer.
+        status = "Unavailable"
+    coding.finish(db.connection(), sid, status, passed, total)
+    db.commit()
+    # Recheck scope following execution; a transfer may have occurred.
+    if not f.student_access(db.connection(), user.sub, db.scalar(select(coding.problem.c.batch_id).where(coding.problem.c.id == pid))):
+        raise HTTPException(404, "Problem not available")
+    return {"id": sid, "status": status, "passed": passed, "total": total}

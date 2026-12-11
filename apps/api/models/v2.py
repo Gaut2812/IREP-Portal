@@ -17,3 +17,7 @@ registration_challenges = Table("v2_registration_challenges", Base.metadata,
 from services.v2_courses import Courses
 
 courses = Courses(foundation)
+
+from services.v2_coding import Coding
+
+coding = Coding(foundation)

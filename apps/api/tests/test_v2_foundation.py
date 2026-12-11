@@ -151,3 +151,43 @@ def test_v2_course_authorization_and_progress(setup):
         f.allocate(c,'admin','s1','b2',transfer=True)
         assert cs.student_list(c,'s1') == []
         with pytest.raises(PolicyError): cs.complete(c,'s1','c1','l1')
+
+
+def test_v2_coding_scope_hidden_and_submission(setup):
+    from services.v2_coding import Coding
+    e,f=setup
+    lab=Coding(f)
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); verified(c,f,'s3',register_no='other')
+        batch(c,f); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1'); f.allocate(c,'admin','s3','b2')
+        with pytest.raises(PolicyError): lab.create(c,'t2','p0','b1','Sum','Read two integers','Easy')
+        with pytest.raises(PolicyError): lab.create(c,'co1','p0','b1','Sum','Read two integers','Easy')
+        lab.create(c,'t1','p1','b1','Sum','Read two integers','Easy')
+        assert lab.listing(c,'s1') == []
+        with pytest.raises(PolicyError): lab.publish(c,'t1','p1')
+        lab.add_case(c,'t1','p1','1 2','3',False)
+        with pytest.raises(PolicyError): lab.publish(c,'t1','p1')
+        lab.add_case(c,'t1','p1','99 100','199',True)
+        with pytest.raises(PolicyError): lab.add_case(c,'t1','p1','99 100','200',True)
+        lab.publish(c,'t1','p1')
+        assert len(lab.detail(c,'s1','p1')['cases']) == 1
+        assert 'cases' not in lab.listing(c,'s1')[0]
+        assert len(lab.detail(c,'t1','p1',True)['cases']) == 2
+        assert lab.listing(c,'s3') == []
+        with pytest.raises(PolicyError): lab.detail(c,'s3','p1')
+        with pytest.raises(PolicyError): lab.submit(c,'s3','p1','sub0','python','print(3)',False)
+        with pytest.raises(PolicyError): lab.add_case(c,'t1','p1','0 0','0',True)
+        lab.submit(c,'s1','p1','sub1','python','print(3)',False)
+        assert lab.history(c,'s1','p1')[0]['status'] == 'Ungraded'
+        assert lab.history(c,'s1','p1')[0]['passed'] is None
+        assert lab.history(c,'s2','p1') == []
+        with pytest.raises(PolicyError): lab.submit(c,'s1','p1','sub2','python','print(3)',False)
+        with pytest.raises(PolicyError): lab.finish(c,'sub1','Accepted',2,2)
+        lab.submit(c,'s2','p1','sub3','python','print(3)',True)
+        lab.finish(c,'sub3','Wrong Answer',1,2)
+        assert lab.history(c,'s2','p1')[0]['passed'] == 1
+        f.allocate(c,'admin','s1','b2',transfer=True)
+        with pytest.raises(PolicyError): lab.history(c,'s1','p1')
+        assert len(lab.history(c,'t1','p1',True)) == 1

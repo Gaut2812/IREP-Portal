@@ -117,3 +117,37 @@ def test_program_trainer_and_suspension(setup):
         assert not f.trainer_access(c,'t1','b1')
         c.execute(update(f.colleges).where(f.colleges.c.id=='c1').values(status='suspended'))
         assert not f.student_access(c,'s1','b1') and not f.college_readiness_access(c,'co1','s1')
+
+
+def test_v2_course_authorization_and_progress(setup):
+    from services.v2_courses import Courses
+    e,f=setup
+    cs=Courses(f)
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); verified(c,f,'s3',register_no='other')
+        batch(c,f); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1'); f.allocate(c,'admin','s3','b2')
+        with pytest.raises(PolicyError): cs.create(c,'t2','c0','b1','Python','Basics')
+        with pytest.raises(PolicyError): cs.create(c,'co1','c0','b1','Python','Basics')
+        cs.create(c,'t1','c1','b1','Python','Basics')
+        assert cs.student_list(c,'s1') == []
+        with pytest.raises(PolicyError): cs.detail(c,'s1','c1',student=True)
+        with pytest.raises(PolicyError): cs.publish(c,'t1','c1')
+        cs.add_module(c,'t1','c1','m1','Introduction')
+        with pytest.raises(PolicyError): cs.publish(c,'t1','c1')
+        cs.add_lesson(c,'t1','c1','m1','l1','Variables','Python variables')
+        with pytest.raises(PolicyError): cs.publish(c,'t2','c1')
+        cs.publish(c,'t1','c1')
+        assert len(cs.student_list(c,'s1')) == len(cs.student_list(c,'s2')) == 1
+        assert cs.student_list(c,'s3') == []
+        with pytest.raises(PolicyError): cs.detail(c,'s3','c1',student=True)
+        with pytest.raises(PolicyError): cs.complete(c,'s3','c1','l1')
+        with pytest.raises(PolicyError): cs.add_lesson(c,'t1','c1','m1','l2','New','Text')
+        assert cs.complete(c,'s1','c1','l1') == 'completed'
+        assert cs.complete(c,'s1','c1','l1') == 'unchanged'
+        assert cs.detail(c,'s1','c1',student=True)['modules'][0]['lessons'][0]['completed']
+        assert not cs.detail(c,'s2','c1',student=True)['modules'][0]['lessons'][0]['completed']
+        f.allocate(c,'admin','s1','b2',transfer=True)
+        assert cs.student_list(c,'s1') == []
+        with pytest.raises(PolicyError): cs.complete(c,'s1','c1','l1')

@@ -13,3 +13,7 @@ registration_challenges = Table("v2_registration_challenges", Base.metadata,
     Column("password_hash", String(255), nullable=False),
     Column("details", JSON, nullable=False),
     Column("expires_at", DateTime, nullable=False))
+
+from services.v2_courses import Courses
+
+courses = Courses(foundation)

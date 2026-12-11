@@ -125,7 +125,7 @@ def onboarding(user=Depends(actor), db: Session = Depends(get_db)):
     bid = db.scalar(select(f.enrollment.c.batch_id).where(f.enrollment.c.student_id == user.sub))
     eligible = bool(bid and f.student_access(db.connection(), user.sub, bid))
     return {"affiliation": dict(aff) if aff else None, "batch_id": bid if eligible else None,
-            "allocation_eligible": eligible, "learning_enabled": False}
+            "allocation_eligible": eligible, "learning_enabled": eligible}
 
 @router.get("/trainer/batches")
 def my_batches(user=Depends(actor), db: Session = Depends(get_db)):
@@ -310,3 +310,77 @@ def correct_affiliation(req: AffiliationIn, user=Depends(actor), db: Session = D
     return change(db, user, "affiliation.correct", "v2_affiliation", user.sub,
         {"college_id": req.college_id}, lambda c: f.submit_affiliation(c, user.sub,
             **details, email_verified=True))
+
+
+# V2 course authoring and learning; all authorization is server-side.
+from models.v2 import courses
+
+class CourseIn(Input):
+    batch_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=2000)
+
+class ModuleIn(Input):
+    title: str = Field(min_length=1, max_length=160)
+
+class LessonIn(ModuleIn):
+    content: str = Field(min_length=1, max_length=20000)
+
+def course_read(work):
+    try:
+        return work()
+    except PolicyError as exc:
+        raise HTTPException(404, "Course not available") from exc
+
+@router.get("/trainer/courses")
+def trainer_courses(user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return {"items": course_read(lambda: courses.trainer_list(db.connection(), user.sub))}
+
+@router.post("/trainer/courses", status_code=201)
+def create_course(req: CourseIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    cid = "v2c_" + uuid4().hex
+    return change(db, user, "course.create", "v2_course", cid, {"batch_id": req.batch_id},
+        lambda c: courses.create(c, user.sub, cid, req.batch_id, req.title, req.description))
+
+@router.get("/trainer/courses/{course_id}")
+def trainer_course(course_id: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return course_read(lambda: courses.detail(db.connection(), user.sub, course_id))
+
+@router.post("/trainer/courses/{course_id}/modules", status_code=201)
+def add_module(course_id: str, req: ModuleIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    mid = "v2m_" + uuid4().hex
+    return change(db, user, "course.module", "v2_module", mid, {"course_id": course_id},
+        lambda c: courses.add_module(c, user.sub, course_id, mid, req.title))
+
+@router.post("/trainer/courses/{course_id}/modules/{module_id}/lessons", status_code=201)
+def add_lesson(course_id: str, module_id: str, req: LessonIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    lid = "v2l_" + uuid4().hex
+    return change(db, user, "course.lesson", "v2_lesson", lid, {"course_id": course_id, "module_id": module_id},
+        lambda c: courses.add_lesson(c, user.sub, course_id, module_id, lid, req.title, req.content))
+
+@router.post("/trainer/courses/{course_id}/publish")
+def publish_course(course_id: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "trainer")
+    return change(db, user, "course.publish", "v2_course", course_id, {},
+        lambda c: courses.publish(c, user.sub, course_id))
+
+@router.get("/student/courses")
+def student_courses(user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return {"items": course_read(lambda: courses.student_list(db.connection(), user.sub))}
+
+@router.get("/student/courses/{course_id}")
+def student_course(course_id: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return course_read(lambda: courses.detail(db.connection(), user.sub, course_id, student=True))
+
+@router.post("/student/courses/{course_id}/lessons/{lesson_id}/complete")
+def complete_lesson(course_id: str, lesson_id: str, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    return change(db, user, "lesson.complete", "v2_lesson", lesson_id, {"course_id": course_id},
+        lambda c: courses.complete(c, user.sub, course_id, lesson_id))

@@ -303,3 +303,60 @@ def test_v2_lab_scope_and_monthly_quota(setup):
         f.allocate(c,'admin','s1','b2',transfer=True)
         with pytest.raises(PolicyError): labs.launch(c,'s1','g','x9',datetime(2026,2,1))
         assert labs.stop(c,'s1','x8',datetime(2026,2,1,0,1))['status']=='stopped'
+
+
+def test_v2_readiness_evidence_and_scope(setup):
+    from datetime import datetime,timedelta,timezone
+    from services.v2_courses import Courses
+    from services.v2_coding import Coding
+    from services.v2_assessments import Assessments
+    from services.v2_classroom import Classroom
+    from services.v2_readiness import Readiness
+    e,f=setup
+    cs,code,a,live=Courses(f),Coding(f),Assessments(f),Classroom(f)
+    rd=Readiness(f,cs,code,a,live)
+    f.aff.metadata.create_all(e)
+    now=datetime(2026,1,1,12)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2')
+        batch(c,f)
+        f.allocate(c,'admin','s1','b1')
+        assert rd.report(c,'s2',now)['status']=='Awaiting allocation'
+        assert rd.report(c,'s1',now)['score'] is None
+        cs.create(c,'t1','c1','b1','Python','Learn')
+        cs.add_module(c,'t1','c1','m1','Intro')
+        cs.add_lesson(c,'t1','c1','m1','l1','Lesson','Text')
+        cs.publish(c,'t1','c1')
+        cs.complete(c,'s1','c1','l1')
+        a.create(c,'t1','a1','b1','Quiz','Instructions',5)
+        a.add_question(c,'t1','a1','2+2?',['1','2','3','4'],3,5)
+        a.publish(c,'t1','a1')
+        a.start(c,'s1','a1','at1',now)
+        a.act(c,'s1','a1','answer','1',3,now)
+        a.act(c,'s1','a1','submit',now=now)
+        code.create(c,'t1','p1','b1','Sum','Statement','Easy')
+        code.add_case(c,'t1','p1','1 2','3',False)
+        code.add_case(c,'t1','p1','2 3','5',True)
+        code.publish(c,'t1','p1')
+        code.submit(c,'s1','p1','sub1','python','print(3)',False)
+        live.schedule(c,'t1','ls1','b1','Class','Agenda',(now+timedelta(minutes=5)).replace(tzinfo=timezone.utc),60,now)
+        live.start(c,'t1','ls1',now)
+        live.join(c,'s1','ls1',now)
+        live.close(c,'t1','ls1',now=now+timedelta(minutes=10))
+        r=rd.report(c,'s1',now+timedelta(minutes=11))
+        assert r['score'] is None and r['coverage_weight']==55
+        assert [p['score'] for p in r['components']]==[100,100,None,None]
+        # Fixture injects a graded record to test arithmetic, never the demo runner.
+        c.execute(insert(code.sub).values(id='graded1',problem_id='p1',student_id='s1',
+            language='python',source='test fixture',status='Wrong Answer',passed=1,total=2,created_at=now))
+        live.attendance(c,'t1','ls1','s1','Present','Confirmed',now)
+        r=rd.report(c,'s1',now+timedelta(minutes=11))
+        assert r['coverage_weight']==100 and r['score']==82.5
+        assert len(rd.batch_reports(c,'t1','b1',now))==1
+        with pytest.raises(PolicyError): rd.batch_reports(c,'t2','b1',now)
+        code.create(c,'t1','p2','b1','Another','Statement','Easy')
+        code.add_case(c,'t1','p2','x','x',False)
+        code.add_case(c,'t1','p2','y','y',True)
+        code.publish(c,'t1','p2')
+        r=rd.report(c,'s1',now+timedelta(minutes=11))
+        assert r['score'] is None and r['coverage_weight']==82.5

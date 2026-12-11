@@ -702,3 +702,17 @@ def v2_launch_lab(lid:str,user=Depends(actor),db:Session=Depends(get_db)):
 def v2_stop_lab(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"student")
     return v2_lab_session_change(db,user,"stop",lambda c:v2_labs.stop(c,user.sub,sid))
+
+
+# Read-only V2 evidence preview: no college-owned score configuration or hiring decisions.
+from models.v2 import readiness as v2_readiness
+
+@router.get("/student/readiness")
+def v2_student_readiness(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return course_read(lambda:v2_readiness.report(db.connection(),user.sub))
+
+@router.get("/trainer/batches/{batch_id}/readiness")
+def v2_trainer_readiness(batch_id:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:v2_readiness.batch_reports(db.connection(),user.sub,batch_id))}

@@ -33,3 +33,7 @@ classroom = Classroom(foundation)
 from services.v2_labs import Labs
 
 labs = Labs(foundation)
+
+from services.v2_readiness import Readiness
+
+readiness = Readiness(foundation, courses, coding, assessments, classroom)

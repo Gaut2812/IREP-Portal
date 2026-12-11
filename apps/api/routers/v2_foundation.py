@@ -144,3 +144,20 @@ def roster(batch_id: str, user=Depends(actor), db: Session = Depends(get_db)):
         .join(f.aff, f.aff.c.user_id == f.users.c.id)
         .where(f.enrollment.c.batch_id == batch_id)).mappings().all()
     return {"items": [dict(r) for r in rows if f.student_access(db.connection(), r["id"], batch_id)]}
+
+
+@router.get("/admin/batches/{batch_id}")
+def batch_detail(batch_id: str, user=Depends(staff), db: Session = Depends(get_db)):
+    batch = db.execute(select(f.batch).where(f.batch.c.id == batch_id)).mappings().one_or_none()
+    if batch is None:
+        raise HTTPException(404, "Batch not found")
+    trainers = db.execute(select(f.users.c.id, f.users.c.name, f.users.c.is_active)
+        .join(f.assignment, f.assignment.c.trainer_id == f.users.c.id)
+        .where(f.assignment.c.batch_id == batch_id)).mappings().all()
+    students = db.execute(select(f.users.c.id, f.users.c.name, f.aff.c.college_id, f.aff.c.status)
+        .join(f.enrollment, f.enrollment.c.student_id == f.users.c.id)
+        .join(f.aff, f.aff.c.user_id == f.users.c.id)
+        .where(f.enrollment.c.batch_id == batch_id)).mappings().all()
+    return {"batch": dict(batch), "trainers": [dict(r) for r in trainers],
+            "students": [dict(r) for r in students],
+            "available_seats": max(0, batch["capacity"] - len(students))}

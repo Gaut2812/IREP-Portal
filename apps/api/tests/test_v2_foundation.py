@@ -15,7 +15,7 @@ def setup():
     md = MetaData()
     users = Table('users', md, Column('id', String, primary_key=True), Column('role', String),
                   Column('college_id', String), Column('is_active', Boolean), Column('name', String))
-    colleges = Table('colleges', md, Column('id', String, primary_key=True), Column('status', String))
+    colleges = Table('colleges', md, Column('id', String, primary_key=True), Column('status', String), Column('name', String))
     branches = Table('branches', md, Column('id', String, primary_key=True), Column('college_id', String))
     f = Foundation(md)
     engine = create_engine('sqlite://')
@@ -390,3 +390,35 @@ def test_v2_college_readiness_isolation_and_privacy(setup):
         with pytest.raises(PolicyError): f.create_batch(c,'co1','bad','AI',5)
         c.execute(update(f.colleges).where(f.colleges.c.id=='c1').values(status='inactive'))
         with pytest.raises(PolicyError): rd.college_reports(c,'co1')
+
+
+def test_v2_recruitment_consent_and_college_routing(setup):
+    from services.v2_recruitment import Recruitment
+    e,f=setup
+    r=Recruitment(f)
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        c.execute(update(f.users).where(f.users.c.id.in_(['co1','co2'])).values(role='v2_college_viewer'))
+        c.execute(update(f.users).where(f.users.c.id=='t2').values(role='v2_employer'))
+        verified(c,f); verified(c,f,'s2','c2','d2')
+        r.register(c,'t2','Demo Company','demo-proof')
+        with pytest.raises(PolicyError): r.discover(c,'t2')
+        with pytest.raises(PolicyError): r.review(c,'t1','t2','verified','demo')
+        r.review(c,'admin','t2','verified','demo')
+        assert r.discover(c,'t2')==[]
+        with pytest.raises(PolicyError): r.share(c,'s1','Python',False)
+        r.share(c,'s1','Python',True)
+        candidate=r.discover(c,'t2')[0]
+        assert set(candidate)=={'candidate_id','skills','program','college_name'}
+        r.request_candidate(c,'t2','req1',candidate['candidate_id'],'Intern','Demo role')
+        assert len(r.college_requests(c,'co1'))==1
+        assert r.college_requests(c,'co2')==[]
+        assert 'student_id' not in r.employer_requests(c,'t2')[0]
+        r.revoke(c,'s1')
+        assert r.discover(c,'t2')==[] and r.college_requests(c,'co1')==[]
+        assert r.employer_requests(c,'t2')[0]['status']=='withdrawn'
+        with pytest.raises(PolicyError): r.request_candidate(c,'t2','req2',candidate['candidate_id'],'Intern','Demo')
+        r.share(c,'s1','Python',True)
+        assert r.discover(c,'t2')[0]['candidate_id']!=candidate['candidate_id']
+        r.review(c,'admin','t2','suspended','Demo suspension')
+        with pytest.raises(PolicyError): r.discover(c,'t2')

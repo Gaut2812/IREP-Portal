@@ -37,3 +37,7 @@ labs = Labs(foundation)
 from services.v2_readiness import Readiness
 
 readiness = Readiness(foundation, courses, coding, assessments, classroom)
+
+from services.v2_recruitment import Recruitment
+
+recruitment = Recruitment(foundation)

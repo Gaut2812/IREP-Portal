@@ -730,3 +730,101 @@ def v2_college_readiness(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100
 def v2_college_student_readiness(student_id:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"v2_college_viewer")
     return course_read(lambda:v2_readiness.college_detail(db.connection(),user.sub,student_id))
+
+
+# Local employer sign-up and opt-in candidate discovery.
+from models.v2 import recruitment
+
+class EmployerIn(Input):
+    name: str = Field(min_length=2,max_length=100)
+    email: str = Field(min_length=5,max_length=255)
+    password: SecretStr
+    company: str = Field(min_length=2,max_length=160)
+    evidence_ref: str = Field(min_length=3,max_length=160)
+
+class EmployerReviewIn(Input):
+    decision: Literal["verified","rejected","suspended"]
+    reason: str = Field(min_length=3,max_length=500)
+
+class ShareIn(Input):
+    skills: str = Field(min_length=1,max_length=1000)
+    consent: Literal[True]
+
+class CandidateRequestIn(Input):
+    candidate_id: str = Field(min_length=1,max_length=64)
+    job_title: str = Field(min_length=1,max_length=160)
+    message: str = Field(min_length=1,max_length=1000)
+
+@router.post("/employer-registration",dependencies=[Depends(registration_guard)],status_code=201)
+def v2_employer_registration(req:EmployerIn,db:Session=Depends(get_db)):
+    email=req.email.strip().lower()
+    password=req.password.get_secret_value()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,100}@example[.]invalid",email) or not 12<=len(password.encode("utf-8"))<=72 or len(req.name.strip())<2:
+        raise HTTPException(422,"Use fictional email, name and password (12–72 bytes)")
+    if db.scalar(select(func.count()).select_from(recruitment.employer))>=30:
+        raise HTTPException(429,"Local demo employer limit reached")
+    uid="v2emp_"+uuid4().hex
+    try:
+        db.add(User(id=uid,email=email,name=req.name.strip(),role="v2_employer",
+            college_id="irep_platform",hashed_password=get_password_hash(password),is_active=True))
+        db.flush()
+        recruitment.register(db.connection(),uid,req.company,"demo:"+req.evidence_ref)
+        record_audit(db,TokenPayload(sub=uid,role="v2_employer",college_id="irep_platform"),
+            "v2.employer.register","v2_employer",uid,{"mode":"synthetic"})
+        db.commit()
+    except (PolicyError,IntegrityError) as exc:
+        db.rollback()
+        raise HTTPException(409,"Invalid or conflicting demo registration") from exc
+    return {"status":"pending"}
+
+@router.get("/admin/employers")
+def v2_employers(user=Depends(staff),db:Session=Depends(get_db)):
+    return {"items":course_read(lambda:recruitment.admin_list(db.connection(),user.sub))}
+
+@router.post("/admin/employers/{uid}/review")
+def v2_employer_review(uid:str,req:EmployerReviewIn,user=Depends(staff),db:Session=Depends(get_db)):
+    return change(db,user,"employer.review","v2_employer",uid,req.model_dump(),
+        lambda c:recruitment.review(c,user.sub,uid,req.decision,req.reason))
+
+@router.get("/employer/status")
+def v2_employer_status(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_employer")
+    return course_read(lambda:recruitment.employer_status(db.connection(),user.sub))
+
+@router.get("/employer/candidates")
+def v2_candidates(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=50),user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_employer")
+    return {"items":course_read(lambda:recruitment.discover(db.connection(),user.sub,offset,limit))}
+
+@router.get("/employer/requests")
+def v2_employer_requests(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_employer")
+    return {"items":course_read(lambda:recruitment.employer_requests(db.connection(),user.sub))}
+
+@router.post("/employer/requests",status_code=201)
+def v2_candidate_request(req:CandidateRequestIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_employer")
+    rid="v2req_"+uuid4().hex
+    return change(db,user,"recruitment.request","v2_request",rid,{},
+        lambda c:recruitment.request_candidate(c,user.sub,rid,req.candidate_id,req.job_title,req.message))
+
+@router.get("/student/recruitment-profile")
+def v2_profile(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return course_read(lambda:recruitment.profile_status(db.connection(),user.sub))
+
+@router.post("/student/recruitment-profile/share")
+def v2_share(req:ShareIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"recruitment.share","v2_profile",user.sub,{"consent_version":"demo-v1"},
+        lambda c:recruitment.share(c,user.sub,req.skills,req.consent))
+
+@router.post("/student/recruitment-profile/revoke")
+def v2_revoke(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return change(db,user,"recruitment.revoke","v2_profile",user.sub,{},lambda c:recruitment.revoke(c,user.sub))
+
+@router.get("/college/recruitment-requests")
+def v2_college_requests(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_college_viewer")
+    return {"items":course_read(lambda:recruitment.college_requests(db.connection(),user.sub))}

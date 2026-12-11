@@ -4,6 +4,12 @@ from sqlalchemy.exc import IntegrityError
 from services.v2_foundation import Foundation, PolicyError
 
 
+@pytest.fixture(scope="session", autouse=True)
+def token_test_users():
+    """Override the legacy autouse fixture: these tests use only their own SQLite DB."""
+    yield
+
+
 @pytest.fixture
 def setup():
     md = MetaData()

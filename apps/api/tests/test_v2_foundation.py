@@ -266,3 +266,40 @@ def test_v2_classroom_schedule_scope_and_attendance(setup):
         assert live.listing(c,'s2',now=now)[0]['attendance'] is None
         with pytest.raises(PolicyError): live.attendance(c,'t1','l1','s3','Present','Outside roster',now)
         with pytest.raises(PolicyError): live.join(c,'s1','l1',now)
+
+
+def test_v2_lab_scope_and_monthly_quota(setup):
+    from datetime import datetime,timedelta
+    from services.v2_labs import Labs
+    e,f=setup
+    labs=Labs(f)
+    f.aff.metadata.create_all(e)
+    now=datetime(2026,1,1,12)
+    with e.begin() as c:
+        verified(c,f); verified(c,f,'s2','c2','d2'); verified(c,f,'s3',register_no='other')
+        batch(c,f); batch(c,f,'b2')
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1'); f.allocate(c,'admin','s3','b2')
+        with pytest.raises(PolicyError): labs.create(c,'t2','bad','b1','GPU','Instructions','gpu',120)
+        labs.create(c,'t1','g','b1','GPU','Instructions','gpu',120)
+        labs.create(c,'t1','p','b1','CPU','Instructions','cpu',60)
+        assert labs.listing(c,'s1')==[]
+        labs.publish(c,'t1','g'); labs.publish(c,'t1','p')
+        assert labs.listing(c,'s3')==[]
+        with pytest.raises(PolicyError): labs.launch(c,'s3','g','x',now)
+        first=labs.launch(c,'s1','g','x1',now)
+        assert first['remaining_seconds']==7200 and first['mode']=='preview'
+        assert labs.launch(c,'s1','g','x2',now)['id']=='x1'
+        with pytest.raises(PolicyError): labs.launch(c,'s1','p','x3',now)
+        with pytest.raises(PolicyError): labs.stop(c,'s2','x1',now)
+        labs.stop(c,'s1','x1',now+timedelta(minutes=30))
+        second=labs.launch(c,'s1','g','x4',now+timedelta(minutes=30))
+        assert second['remaining_seconds']==5400
+        assert labs.overview(c,'s1',now+timedelta(hours=2))['quota'][1]['remaining_seconds']==0
+        with pytest.raises(PolicyError): labs.launch(c,'s1','g','x5',now+timedelta(hours=2))
+        assert labs.launch(c,'s2','g','x6',now+timedelta(hours=2))['remaining_seconds']==7200
+        assert labs.launch(c,'s1','p','x7',now+timedelta(hours=2))['remaining_seconds']==3600
+        labs.stop(c,'s1','x7',now+timedelta(hours=2,minutes=1))
+        assert labs.launch(c,'s1','g','x8',datetime(2026,2,1))['remaining_seconds']==7200
+        f.allocate(c,'admin','s1','b2',transfer=True)
+        with pytest.raises(PolicyError): labs.launch(c,'s1','g','x9',datetime(2026,2,1))
+        assert labs.stop(c,'s1','x8',datetime(2026,2,1,0,1))['status']=='stopped'

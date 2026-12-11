@@ -640,3 +640,65 @@ def v2_student_sessions(user=Depends(actor),db:Session=Depends(get_db)):
 def v2_live_join(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"student")
     return change(db,user,"live.preview_join","v2_session",sid,{},lambda c:classroom.join(c,user.sub,sid))
+
+
+# Local V2 lab entitlement preview. No adapter calls or resource provisioning.
+from models.v2 import labs as v2_labs
+
+class LabIn(Input):
+    batch_id: str = Field(min_length=1,max_length=64)
+    title: str = Field(min_length=1,max_length=160)
+    instructions: str = Field(min_length=1,max_length=10000)
+    kind: Literal["cpu","gpu"]
+    session_minutes: int = Field(ge=5,le=120,strict=True)
+
+@router.get("/trainer/labs")
+def v2_trainer_labs(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:v2_labs.listing(db.connection(),user.sub,True))}
+
+@router.post("/trainer/labs",status_code=201)
+def v2_create_lab(req:LabIn,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    lid="v2lab_"+uuid4().hex
+    return change(db,user,"lab.create","v2_lab",lid,{"batch_id":req.batch_id},
+        lambda c:v2_labs.create(c,user.sub,lid,req.batch_id,req.title,req.instructions,req.kind,req.session_minutes))
+
+@router.post("/trainer/labs/{lid}/publish")
+def v2_publish_lab(lid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return change(db,user,"lab.publish","v2_lab",lid,{},lambda c:v2_labs.publish(c,user.sub,lid))
+
+@router.get("/trainer/labs/{lid}/usage")
+def v2_lab_usage(lid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"trainer")
+    return {"items":course_read(lambda:v2_labs.trainer_usage(db.connection(),user.sub,lid))}
+
+@router.get("/student/labs")
+def v2_student_labs(user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return {"items":course_read(lambda:v2_labs.listing(db.connection(),user.sub)),
+            **course_read(lambda:v2_labs.overview(db.connection(),user.sub))}
+
+def v2_lab_session_change(db,user,action,work):
+    try:
+        result=work(db.connection())
+        record_audit(db,user,"v2.lab."+action,"v2_lab_session",result["id"],{"mode":"preview"})
+        db.commit()
+        return result
+    except PolicyError as exc:
+        db.rollback()
+        raise HTTPException(409,str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,"Conflicting lab session") from exc
+
+@router.post("/student/labs/{lid}/launch")
+def v2_launch_lab(lid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return v2_lab_session_change(db,user,"launch",lambda c:v2_labs.launch(c,user.sub,lid,"v2ls_"+uuid4().hex))
+
+@router.post("/student/lab-sessions/{sid}/stop")
+def v2_stop_lab(sid:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"student")
+    return v2_lab_session_change(db,user,"stop",lambda c:v2_labs.stop(c,user.sub,sid))

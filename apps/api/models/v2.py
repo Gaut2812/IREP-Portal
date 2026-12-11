@@ -29,3 +29,7 @@ assessments = Assessments(foundation)
 from services.v2_classroom import Classroom
 
 classroom = Classroom(foundation)
+
+from services.v2_labs import Labs
+
+labs = Labs(foundation)

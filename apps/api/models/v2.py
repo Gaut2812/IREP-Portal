@@ -4,3 +4,12 @@ import models.schema  # register referenced tables
 from services.v2_foundation import Foundation
 
 foundation = Foundation(Base.metadata)
+
+from sqlalchemy import Table, Column, String, JSON, DateTime
+
+registration_challenges = Table("v2_registration_challenges", Base.metadata,
+    Column("email", String(255), primary_key=True),
+    Column("token_hash", String(64), nullable=False),
+    Column("password_hash", String(255), nullable=False),
+    Column("details", JSON, nullable=False),
+    Column("expires_at", DateTime, nullable=False))

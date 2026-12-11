@@ -84,7 +84,7 @@ def change(db, user, action, entity, target, detail, work):
 def affiliations(user=Depends(staff), db: Session = Depends(get_db)):
     return {"items": [dict(r) for r in db.execute(select(
         f.aff.c.user_id, f.users.c.name, f.aff.c.college_id, f.aff.c.branch_id,
-        f.aff.c.register_no, f.aff.c.program, f.aff.c.status
+        f.aff.c.register_no, f.aff.c.program, f.aff.c.study_year, f.aff.c.status
     ).join(f.users, f.users.c.id == f.aff.c.user_id).order_by(f.aff.c.user_id).limit(200)).mappings()]}
 
 @router.post("/admin/affiliations/{student_id}/review")
@@ -120,7 +120,7 @@ def allocate(batch_id: str, req: Allocate, user=Depends(staff), db: Session = De
 @router.get("/student/onboarding")
 def onboarding(user=Depends(actor), db: Session = Depends(get_db)):
     role(user, "student")
-    aff = db.execute(select(f.aff.c.status, f.aff.c.program, f.aff.c.college_id).where(
+    aff = db.execute(select(f.aff.c.status, f.aff.c.program, f.aff.c.college_id, f.aff.c.branch_id, f.aff.c.register_no, f.aff.c.study_year).where(
         f.aff.c.user_id == user.sub)).mappings().one_or_none()
     bid = db.scalar(select(f.enrollment.c.batch_id).where(f.enrollment.c.student_id == user.sub))
     eligible = bool(bid and f.student_access(db.connection(), user.sub, bid))
@@ -161,3 +161,152 @@ def batch_detail(batch_id: str, user=Depends(staff), db: Session = Depends(get_d
     return {"batch": dict(batch), "trainers": [dict(r) for r in trainers],
             "students": [dict(r) for r in students],
             "available_seats": max(0, batch["capacity"] - len(students))}
+
+
+# Registration is deliberately synthetic-only until real mail and evidence storage exist.
+import hashlib
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from sqlalchemy import delete, func
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from models.v2 import registration_challenges as challenges
+from models.schema import User
+from core.security import get_password_hash
+from pydantic import SecretStr, field_validator
+
+def registration_guard():
+    if not preview_enabled() or (settings.NOTIFY_ADAPTER or "").lower() != "fake":
+        raise HTTPException(404, "Local registration preview disabled")
+
+class AffiliationIn(Input):
+    college_id: str = Field(min_length=1, max_length=64)
+    branch_id: str = Field(min_length=1, max_length=64)
+    register_no: str = Field(min_length=1, max_length=64)
+    program: Literal["AI and Data Science"]
+    study_year: int = Field(ge=1, le=4, strict=True)
+    evidence_ref: str = Field(min_length=3, max_length=120)
+
+    @field_validator("register_no", "evidence_ref")
+    @classmethod
+    def clean(cls, v):
+        v = v.strip()
+        if not v or len(v) < 3:
+            raise ValueError("Enter a valid demo reference")
+        return v
+
+class RegisterIn(AffiliationIn):
+    name: str = Field(min_length=2, max_length=100)
+    email: str = Field(min_length=5, max_length=255)
+    password: SecretStr
+
+    @field_validator("email")
+    @classmethod
+    def demo_email(cls, v):
+        v = v.strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,100}@example\\.invalid", v):
+            raise ValueError("Use a fictional @example.invalid email")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def password_length(cls, v):
+        if not 12 <= len(v.get_secret_value().encode("utf-8")) <= 72:
+            raise ValueError("Use 12 to 72 UTF-8 bytes")
+        return v
+
+class ConfirmIn(Input):
+    email: str = Field(min_length=5, max_length=255)
+    code: SecretStr
+
+def now_utc():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+def check_directory(db, req):
+    valid = db.execute(select(f.colleges.c.id).join(f.branches,
+        f.branches.c.college_id == f.colleges.c.id).where(
+        f.colleges.c.id == req.college_id, f.colleges.c.status == "active",
+        f.branches.c.id == req.branch_id)).first()
+    if not valid:
+        raise HTTPException(422, "Select a valid college and department")
+
+@router.get("/registration/directory", dependencies=[Depends(registration_guard)])
+def registration_directory(db: Session = Depends(get_db)):
+    rows = db.execute(select(f.colleges.c.id.label("college_id"),
+        f.colleges.c.name.label("college_name"), f.branches.c.id.label("branch_id"),
+        f.branches.c.name.label("branch_name")).join(f.branches,
+        f.branches.c.college_id == f.colleges.c.id).where(f.colleges.c.status == "active")
+        .order_by(f.colleges.c.name, f.branches.c.name)).mappings()
+    return {"items": [dict(r) for r in rows], "programs": ["AI and Data Science"]}
+
+@router.post("/registration/start", dependencies=[Depends(registration_guard)])
+def start_registration(req: RegisterIn, db: Session = Depends(get_db)):
+    check_directory(db, req)
+    if len(req.name.strip()) < 2:
+        raise HTTPException(422, "Enter a name")
+    if db.scalar(select(f.users.c.id).where(func.lower(f.users.c.email) == req.email)):
+        raise HTTPException(409, "Demo account already exists")
+    now = now_utc()
+    token = secrets.token_urlsafe(24)
+    details = req.model_dump(exclude={"password", "email"})
+    details["name"] = req.name.strip()
+    details["evidence_ref"] = "demo:" + req.evidence_ref
+    values = dict(email=req.email, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+        password_hash=get_password_hash(req.password.get_secret_value()), details=details,
+        expires_at=now + timedelta(minutes=10))
+    # At most one live challenge per email. Expired challenges can be replaced.
+    stmt = sqlite_insert(challenges).values(**values).on_conflict_do_update(
+        index_elements=[challenges.c.email],
+        set_={k:v for k,v in values.items() if k != "email"},
+        where=challenges.c.expires_at <= now)
+    if db.execute(stmt).rowcount != 1:
+        db.rollback()
+        raise HTTPException(429, "A code is already active. Use it or retry after ten minutes.")
+    db.commit()
+    # Local fake delivery only; never enable this path in production.
+    print("[V2 LOCAL DEMO] Verification code for " + req.email + ": " + token, flush=True)
+    return {"status": "confirmation_required", "expires_in": 600}
+
+@router.post("/registration/confirm", dependencies=[Depends(registration_guard)], status_code=201)
+def confirm_registration(req: ConfirmIn, db: Session = Depends(get_db)):
+    email = req.email.strip().lower()
+    code = req.code.get_secret_value().strip()
+    if len(code) != 32:
+        raise HTTPException(400, "Invalid or expired demo code")
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    row = db.execute(select(challenges).where(challenges.c.email == email,
+        challenges.c.token_hash == digest, challenges.c.expires_at > now_utc())).mappings().one_or_none()
+    if not row:
+        raise HTTPException(400, "Invalid or expired demo code")
+    details = dict(row["details"])
+    uid = "v2s_" + uuid4().hex
+    try:
+        # Conditional delete is the single-use claim; account and affiliation commit together.
+        if db.execute(delete(challenges).where(challenges.c.email == email,
+            challenges.c.token_hash == digest, challenges.c.expires_at > now_utc())).rowcount != 1:
+            raise HTTPException(400, "Invalid or expired demo code")
+        db.add(User(id=uid, email=email, name=details.pop("name"), role="student",
+            college_id="irep_platform", hashed_password=row["password_hash"], is_active=True))
+        db.flush()
+        f.submit_affiliation(db.connection(), uid, **details, email_verified=True)
+        record_audit(db, TokenPayload(sub=uid, role="student", college_id="irep_platform"),
+            "v2.registration.demo_confirmed", "v2_affiliation", uid,
+            {"verification_mode": "local_fake"}, college_id=details["college_id"])
+        db.commit()
+    except (IntegrityError, PolicyError) as exc:
+        db.rollback()
+        raise HTTPException(409, "Account or affiliation conflicts with an existing record") from exc
+    return {"status": "pending", "id": uid}
+
+@router.post("/student/affiliation/correction", dependencies=[Depends(registration_guard)])
+def correct_affiliation(req: AffiliationIn, user=Depends(actor), db: Session = Depends(get_db)):
+    role(user, "student")
+    check_directory(db, req)
+    old = db.execute(select(f.aff.c.status).where(f.aff.c.user_id == user.sub)).scalar_one_or_none()
+    if old not in ("correction", "rejected"):
+        raise HTTPException(409, "No correction requested")
+    details = req.model_dump()
+    details["evidence_ref"] = "demo:" + req.evidence_ref
+    return change(db, user, "affiliation.correct", "v2_affiliation", user.sub,
+        {"college_id": req.college_id}, lambda c: f.submit_affiliation(c, user.sub,
+            **details, email_verified=True))

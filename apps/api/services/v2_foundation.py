@@ -21,6 +21,7 @@ class Foundation:
             Column('branch_id', String(64), ForeignKey('branches.id'), nullable=False),
             Column('register_no', String(64), nullable=False),
             Column('program', String(64), nullable=False),
+            Column('study_year', Integer, nullable=True),
             Column('evidence_ref', String(512), nullable=False),
             Column('status', String(16), nullable=False),
             UniqueConstraint('college_id', 'register_no', name='uq_v2_affiliation_register'),
@@ -68,11 +69,13 @@ class Foundation:
         return row
 
     def submit_affiliation(self, conn, actor, *, college_id, branch_id, register_no,
-                           program, evidence_ref, email_verified):
+                           program, evidence_ref, email_verified, study_year=None):
         self._role(conn, actor, 'student')
         if email_verified is not True:
             raise PolicyError('Verified email required')
         register_no, program = register_no.strip().upper(), program.strip()
+        if study_year is not None and (type(study_year) is not int or not 1 <= study_year <= 4):
+            raise PolicyError('Invalid study year')
         if not register_no or len(register_no) > 64 or not program or len(program) > 64 or not evidence_ref or len(evidence_ref) > 512:
             raise PolicyError('Invalid affiliation fields')
         college = self._row(conn, self.colleges, self.colleges.c.id == college_id)
@@ -82,7 +85,7 @@ class Foundation:
         self._lock(conn, self.users, self.users.c.id, actor)
         old = self._row(conn, self.aff, self.aff.c.user_id == actor)
         fields = dict(college_id=college_id, branch_id=branch_id, register_no=register_no,
-                      program=program, evidence_ref=evidence_ref, status='pending')
+                      program=program, study_year=study_year, evidence_ref=evidence_ref, status='pending')
         if old:
             self._lock(conn, self.aff, self.aff.c.user_id, actor)
             old = self._row(conn, self.aff, self.aff.c.user_id == actor)

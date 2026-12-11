@@ -505,3 +505,33 @@ def test_v2_parent_linking_expiry_and_revocation(setup):
         p.approve(c,'s1',code,True,now)
         c.execute(update(f.users).where(f.users.c.id=='s1').values(is_active=False))
         assert p.children(c,'co1')==[]
+
+
+def test_v2_admin_overview_and_account_safety(setup):
+    from services.v2_admin import overview,check_account_state
+    from services.v2_courses import Courses
+    from services.v2_coding import Coding
+    from services.v2_assessments import Assessments
+    from services.v2_classroom import Classroom
+    from services.v2_labs import Labs
+    from services.v2_recruitment import Recruitment
+    from services.v2_readiness import Readiness
+    from services.v2_parents import Parents
+    e,f=setup
+    cs,code,a,live,labs,r=Courses(f),Coding(f),Assessments(f),Classroom(f),Labs(f),Recruitment(f)
+    p=Parents(f,Readiness(f,cs,code,a,live))
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        verified(c,f);batch(c,f)
+        f.allocate(c,'admin','s1','b1')
+        report=overview(c,f,'admin',cs,code,a,live,labs,r,p)
+        assert report['active_colleges']==2 and report['active_batches']==1
+        assert report['allocated_students']==1 and report['reserved_seats']==2
+        assert report['affiliations_by_status']=={'verified':1}
+        assert report['published_courses']==0 and report['preview_lab_sessions']==0
+        with pytest.raises(PolicyError): overview(c,f,'t1',cs,code,a,live,labs,r,p)
+        with pytest.raises(PolicyError): check_account_state(c,f,'admin','t1',False)
+        with pytest.raises(PolicyError): check_account_state(c,f,'admin','admin',False)
+        with pytest.raises(PolicyError): check_account_state(c,f,'admin','s1',False)
+        with pytest.raises(PolicyError): check_account_state(c,f,'t1','t2',False)
+        assert check_account_state(c,f,'admin','t2',False)['role']=='trainer'

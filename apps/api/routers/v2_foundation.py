@@ -905,3 +905,135 @@ def v2_parent_students(user=Depends(actor),db:Session=Depends(get_db)):
 def v2_parent_report(student_id:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"v2_parent_viewer")
     return course_read(lambda:v2_parents.report(db.connection(),user.sub,student_id))
+
+
+# V2 platform administration: synthetic local records only.
+from models.schema import College, Branch
+from models.v2 import parents as admin_parents
+from services.v2_admin import overview as admin_overview, check_account_state, MANAGED_ROLES
+from core.active_users import invalidate as invalidate_user_state
+
+class AdminCollegeIn(Input):
+    name: str = Field(min_length=2,max_length=160)
+    code: str = Field(min_length=2,max_length=32)
+    department: str = Field(min_length=2,max_length=128)
+    department_code: str = Field(min_length=2,max_length=32)
+
+class AdminDepartmentIn(Input):
+    name: str = Field(min_length=2,max_length=128)
+    code: str = Field(min_length=2,max_length=32)
+
+class AdminAccountIn(Input):
+    name: str = Field(min_length=2,max_length=100)
+    email: str = Field(min_length=5,max_length=255)
+    password: SecretStr
+    account_role: Literal["trainer","v2_college_viewer","v2_parent_viewer"]
+    college_id: str | None = Field(default=None,max_length=64)
+
+class AdminStateIn(Input):
+    active: bool = Field(strict=True)
+    reason: str = Field(min_length=3,max_length=500)
+
+def admin_text(value,min_len=2):
+    value=value.strip()
+    if len(value)<min_len:
+        raise PolicyError("Invalid text")
+    return value
+
+def admin_code(value):
+    value=value.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_-]{2,32}",value):
+        raise PolicyError("Use 2–32 letters, digits, underscores or hyphens for codes")
+    return value
+
+@router.get("/admin/overview")
+def v2_admin_overview(user=Depends(staff),db:Session=Depends(get_db)):
+    return admin_overview(db.connection(),f,user.sub,courses,coding,v2_assessments,classroom,v2_labs,recruitment,admin_parents)
+
+@router.get("/admin/directory")
+def v2_admin_directory(user=Depends(staff),db:Session=Depends(get_db)):
+    colleges=[dict(r) for r in db.execute(select(f.colleges.c.id,f.colleges.c.name,
+        f.colleges.c.code,f.colleges.c.status).order_by(f.colleges.c.name)).mappings()]
+    departments=[dict(r) for r in db.execute(select(f.branches.c.id,f.branches.c.college_id,
+        f.branches.c.name,f.branches.c.code).order_by(f.branches.c.name)).mappings()]
+    return {"colleges":colleges,"departments":departments}
+
+@router.post("/admin/directory/colleges",status_code=201)
+def v2_admin_create_college(req:AdminCollegeIn,user=Depends(staff),db:Session=Depends(get_db)):
+    cid="v2col_"+uuid4().hex
+    def work(c):
+        name=admin_text(req.name);code=admin_code(req.code)
+        dept=admin_text(req.department);dept_code=admin_code(req.department_code)
+        if c.scalar(select(f.colleges.c.id).where(func.lower(f.colleges.c.name)==name.lower())):
+            raise PolicyError("College name already exists")
+        db.add(College(id=cid,college_id=cid,name=name,code=code,status="active"))
+        db.flush()
+        db.add(Branch(id="v2dept_"+uuid4().hex,college_id=cid,name=dept,code=dept_code))
+        db.flush()
+        return "created"
+    return change(db,user,"directory.college_create","v2_college",cid,{"mode":"synthetic"},work)
+
+@router.post("/admin/directory/colleges/{cid}/departments",status_code=201)
+def v2_admin_add_department(cid:str,req:AdminDepartmentIn,user=Depends(staff),db:Session=Depends(get_db)):
+    did="v2dept_"+uuid4().hex
+    def work(c):
+        f._lock(c,f.colleges,f.colleges.c.id,cid)
+        college=f._row(c,f.colleges,f.colleges.c.id==cid)
+        if college["status"]!="active":
+            raise PolicyError("Active college required")
+        name=admin_text(req.name);code=admin_code(req.code)
+        if c.scalar(select(f.branches.c.id).where(f.branches.c.college_id==cid,
+                (func.lower(f.branches.c.name)==name.lower()) | (func.upper(f.branches.c.code)==code))):
+            raise PolicyError("Department already exists")
+        db.add(Branch(id=did,college_id=cid,name=name,code=code))
+        db.flush()
+        return "created"
+    return change(db,user,"directory.department_create","v2_department",did,{"college_id":cid},work)
+
+@router.get("/admin/accounts")
+def v2_admin_accounts(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),
+                      user=Depends(staff),db:Session=Depends(get_db)):
+    cond=func.lower(f.users.c.email).like("%@example.invalid")
+    total=db.scalar(select(func.count()).select_from(f.users).where(cond))
+    rows=db.execute(select(f.users.c.id,f.users.c.name,f.users.c.email,f.users.c.role,
+        f.users.c.college_id,f.users.c.is_active).where(cond).order_by(f.users.c.id)
+        .offset(offset).limit(limit)).mappings()
+    return {"items":[dict(r) for r in rows],"total":total}
+
+@router.post("/admin/accounts",status_code=201)
+def v2_admin_create_account(req:AdminAccountIn,user=Depends(staff),db:Session=Depends(get_db)):
+    uid="v2user_"+uuid4().hex
+    def work(c):
+        email=req.email.strip().lower();password=req.password.get_secret_value()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,100}@example[.]invalid",email):
+            raise PolicyError("Use a fictional @example.invalid email")
+        if not 12<=len(password.encode("utf-8"))<=72:
+            raise PolicyError("Password must contain 12–72 UTF-8 bytes")
+        cid="irep_platform"
+        if req.account_role=="v2_college_viewer":
+            college=f._row(c,f.colleges,f.colleges.c.id==req.college_id)
+            if not college or college["status"]!="active":
+                raise PolicyError("Select an active college")
+            cid=college["id"]
+        elif req.college_id:
+            raise PolicyError("Trainer and parent accounts are platform accounts")
+        db.add(User(id=uid,email=email,name=admin_text(req.name),role=req.account_role,
+            college_id=cid,hashed_password=get_password_hash(password),is_active=True))
+        db.flush()
+        return "created"
+    return change(db,user,"account.create","v2_user",uid,{"role":req.account_role},work)
+
+@router.post("/admin/accounts/{uid}/state")
+def v2_admin_account_state(uid:str,req:AdminStateIn,user=Depends(staff),db:Session=Depends(get_db)):
+    def work(c):
+        row=check_account_state(c,f,user.sub,uid,req.active)
+        if not row["email"].lower().endswith("@example.invalid"):
+            raise PolicyError("Only fictional accounts may be changed")
+        admin_text(req.reason,3)
+        target=db.get(User,uid)
+        target.is_active=req.active
+        db.flush()
+        return "active" if req.active else "inactive"
+    result=change(db,user,"account.state","v2_user",uid,req.model_dump(),work)
+    invalidate_user_state([uid])
+    return result

@@ -14,7 +14,7 @@ def token_test_users():
 def setup():
     md = MetaData()
     users = Table('users', md, Column('id', String, primary_key=True), Column('role', String),
-                  Column('college_id', String), Column('is_active', Boolean))
+                  Column('college_id', String), Column('is_active', Boolean), Column('name', String))
     colleges = Table('colleges', md, Column('id', String, primary_key=True), Column('status', String))
     branches = Table('branches', md, Column('id', String, primary_key=True), Column('college_id', String))
     f = Foundation(md)
@@ -360,3 +360,33 @@ def test_v2_readiness_evidence_and_scope(setup):
         code.publish(c,'t1','p2')
         r=rd.report(c,'s1',now+timedelta(minutes=11))
         assert r['score'] is None and r['coverage_weight']==82.5
+
+
+def test_v2_college_readiness_isolation_and_privacy(setup):
+    from services.v2_courses import Courses
+    from services.v2_coding import Coding
+    from services.v2_assessments import Assessments
+    from services.v2_classroom import Classroom
+    from services.v2_readiness import Readiness
+    e,f=setup
+    rd=Readiness(f,Courses(f),Coding(f),Assessments(f),Classroom(f))
+    f.aff.metadata.create_all(e)
+    with e.begin() as c:
+        c.execute(update(f.users).where(f.users.c.id.in_(['co1','co2'])).values(role='v2_college_viewer'))
+        verified(c,f); verified(c,f,'s2','c2','d2'); submit(c,f,'s3',register_no='pending')
+        batch(c,f)
+        f.allocate(c,'admin','s1','b1'); f.allocate(c,'admin','s2','b1')
+        c.execute(update(f.users).where(f.users.c.id=='s1').values(college_id='c2'))
+        page=rd.college_reports(c,'co1')
+        assert page['total']==1 and [r['student_id'] for r in page['items']]==['s1']
+        assert [r['student_id'] for r in rd.college_reports(c,'co2')['items']]==['s2']
+        assert rd.college_reports(c,'co1',offset=1,limit=1)['items']==[]
+        assert rd.college_detail(c,'co1','s1')['score'] is None
+        assert 'batch_id' not in rd.college_detail(c,'co1','s1')
+        assert 'evidence_ref' not in page['items'][0]
+        with pytest.raises(PolicyError): rd.college_detail(c,'co1','s2')
+        with pytest.raises(PolicyError): rd.college_detail(c,'co1','s3')
+        with pytest.raises(PolicyError): rd.college_reports(c,'t1')
+        with pytest.raises(PolicyError): f.create_batch(c,'co1','bad','AI',5)
+        c.execute(update(f.colleges).where(f.colleges.c.id=='c1').values(status='inactive'))
+        with pytest.raises(PolicyError): rd.college_reports(c,'co1')

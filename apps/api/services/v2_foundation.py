@@ -170,7 +170,7 @@ class Foundation:
 
     def college_readiness_access(self, conn, actor, student):
         try:
-            college_user = self._role(conn, actor, 'college_admin')
+            college_user = self._role(conn, actor, 'college_admin', 'v2_college_viewer')
             self._role(conn, student, 'student')
             aff = self._affiliation(conn, student)
         except PolicyError:

@@ -146,6 +146,22 @@ def _audit_super_request(token: str, method: str, path: str, status_code: int, i
 
 
 @app.middleware("http")
+async def restrict_v2_college_viewer(request, call_next):
+    # A V2 viewer must never inherit any legacy college-management routes.
+    if v2_foundation.preview_enabled():
+        from core.security import decode_access_token
+        from fastapi.responses import JSONResponse
+        auth = request.headers.get("authorization") or ""
+        payload = decode_access_token(auth[7:]) if auth[:7].lower() == "bearer " else None
+        if payload and payload.role == "v2_college_viewer":
+            prefix = settings.API_V1_PREFIX + "/v2/college/readiness"
+            path = request.url.path
+            if request.method != "GET" or not (path == prefix or path.startswith(prefix + "/")):
+                return JSONResponse(status_code=403, content={"detail":"Read-only V2 college account"})
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def audit_every_super_admin_request(request, call_next):
     """docs/PERMISSIONS.md: everything the super admin does goes to the audit log, reads included,
     with the outcome (status code). Specific events (staff.invited, mou.created, ...) are written too."""

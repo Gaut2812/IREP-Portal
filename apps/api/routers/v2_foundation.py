@@ -716,3 +716,17 @@ def v2_student_readiness(user=Depends(actor),db:Session=Depends(get_db)):
 def v2_trainer_readiness(batch_id:str,user=Depends(actor),db:Session=Depends(get_db)):
     role(user,"trainer")
     return {"items":course_read(lambda:v2_readiness.batch_reports(db.connection(),user.sub,batch_id))}
+
+
+from fastapi import Query
+
+@router.get("/college/readiness")
+def v2_college_readiness(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),
+                         user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_college_viewer")
+    return course_read(lambda:v2_readiness.college_reports(db.connection(),user.sub,offset,limit))
+
+@router.get("/college/readiness/{student_id}")
+def v2_college_student_readiness(student_id:str,user=Depends(actor),db:Session=Depends(get_db)):
+    role(user,"v2_college_viewer")
+    return course_read(lambda:v2_readiness.college_detail(db.connection(),user.sub,student_id))

@@ -1,0 +1,51 @@
+iP
+Virtual Labs
+Docker & Kubernetes Lab
+Running
+Practice · anytime, no tasks
+Stops at 3:39 PM · 1 h 52 min left · idle stop after 20 min
+CPU
+31%
+RAM
+1.4 / 3 GB
+Disk
+2.8 / 10 GB
+Extend +30 min
+Reset machine
+Stop
+Home · ~/
+▾ shop-app/
+Dockerfile
+app.py
+requirements.txt
+▾ k8s/
+deploy.yaml
+service.yaml
+notes.md
+Home folder kept. Images, 
+containers and the cluster reset 
+when the lab stops.
+Download all (.zip)
+>_ Terminal 1
+Dockerfile
++
+YAML
+Cluster
+Logs
+priya@irep-k8s:~/shop-app$ docker build -t shop-app:v1 . 
+[+] Building 8.2s (9/9) FINISHED 
+=> naming to docker.io/library/shop-app:v1 
+priya@irep-k8s:~/shop-app$ docker run -d -p 8080:5000 --name shop shop-app:v1 
+3f9c1a7e2b44 
+priya@irep-k8s:~/shop-app$ curl -s localhost:8080/health 
+{"status": "ok"} 
+priya@irep-k8s:~/shop-app$ kubectl apply -f ../k8s/ 
+deployment.apps/shop created 
+service/shop created 
+priya@irep-k8s:~/shop-app$ kubectl get pods 
+NAME                    READY   STATUS              RESTARTS   AGE 
+shop-5c9d8b7f6-2kqzt    1/1     Running             0          9s 
+shop-5c9d8b7f6-h7wpx    0/1     ContainerCreating   0          9s 
+priya@irep-k8s:~/shop-app$ 
+Connected · 48 ms · Docker 28 · k3s v1.37 · 2 vCPU · 3 GB
+Ctrl+Shift+C copy · Ctrl+Shift+V paste · Ctrl+Shift+Esc leave terminal

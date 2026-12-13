@@ -56,3 +56,6 @@ apps/web/debug.log
 
 # OpenVidu local deployment (cloned for development; not part of this repo)
 openvidu-local-deployment/
+
+# labs visual pass screenshots (apps/web/e2e/labs-visual.spec.ts)
+docs/labs/reference/actual/

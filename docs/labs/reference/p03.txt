@@ -1,0 +1,51 @@
+iP
+IREP Portal
+Dashboard
+My Courses
+Coding Lab
+Practice Tests
+Virtual Labs
+Sprint Board
+Mock Interviews
+AI Study Buddy
+My data & consent
+Certificates
+Portfolio
+Live Sessions
+Discussions
+PR
+Priya R
+Student · AI & DS · Sem 5
+39
+PR
+Virtual Labs
+Starting Linux Sandbox
+Usually under a minute. You can leave this page; we'll tell you when it's ready.
+✓
+Checking access 
+Semester 5 · lab time left 2,911 min
+✓
+Waiting in queue 
+Waited 18 s · Saturday labs are busy
+Starting your machine 
+Ubuntu 24.04 on lab server Chennai-1
+Loading your home folder 
+0.4 GB saved from last time
+Ready
+Cancel
+Notify me when ready
+Open lab (when ready)
+Your Linux Sandbox
+System
+Ubuntu 24.04, sudo
+Size
+1 vCPU · 512 MB
+Home folder
+2 GB, kept
+Session
+Up to 2 h
+Idle stop
+After 20 min
+Everything outside your home folder resets 
+when the lab stops. Keep your work in ~/ or 
+push it to GitHub.

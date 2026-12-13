@@ -107,6 +107,10 @@ class FakeLabAgent(LabAgent):
             if m:
                 self.machines[session_id] = MockMachine(m.kind, m.home)
 
+    def home_used_mb(self, home_key: str) -> float:
+        files = self.homes.get(home_key) or {}
+        return round(sum(len(c.encode()) for c in files.values()) / (1024 * 1024), 1)
+
     def has(self, session_id: str) -> bool:
         return session_id in self.machines
 

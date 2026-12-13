@@ -1149,6 +1149,8 @@
     "college_name": "Demo Engineering College",
     "open_menu": "Open menu",
     "close_menu": "Close menu",
+    "all_sections": "Show all sections",
+    "fewer_sections": "Show fewer sections",
     "collapse_menu": "Collapse menu",
     "expand_menu": "Expand menu",
     "main_menu": "Main menu",

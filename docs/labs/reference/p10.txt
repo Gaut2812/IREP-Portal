@@ -1,0 +1,82 @@
+iP
+IREP Portal
+Dashboard
+Batches
+Schedule
+Attendance
+Approvals
+Assessments
+Mock Interviews
+Code Reviews
+At-Risk Students
+Lab board
+Reports
+Messages
+Live Classroom
+AK
+Arun Kumar
+Trainer
+27
+AK
+Lab board
+Batch
+Live sessions · 24
+Assessments
+Access requests 3
+Usage
+All · 24
+In assessment · 18
+Practice · 6
+Idle 15+ min · 2
++15 min for all
+Message all
+Student
+Lab
+Doing
+Idle
+Left
+Actions
+Priya R
+Selected
+Docker & K8s
+Assessment  2 / 4 tasks
+0 min
+38 min
+View
+Karthik V
+Docker & K8s
+Assessment  1 / 4 tasks
+17 min
+35 min
+View
+Divya M
+Docker & K8s
+Submitted  50 / 50
+—
+—
+Result
+Rahul P
+Linux Sandbox
+Practice
+2 min
+96 min
+View
+Vignesh A
+Docker & K8s
+Lab server lost
+—
+—
+Give retry
+Priya R
+Deploy and expose a web app · 38 min left
+View only
+priya@irep-k8s:~$ kubectl get svc 
+NAME         TYPE        CLUSTER-IP   PORT(S) 
+kubernetes   ClusterIP   10.43.0.1    443/TCP 
+priya@irep-k8s:~$ kubectl expose deployment web 
+--type=NodePort --port=80
+Message to Priya
++15 min
+Stop lab
+Send
+Live view only. Nothing is recorded.

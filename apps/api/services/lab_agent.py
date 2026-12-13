@@ -62,6 +62,10 @@ class LabAgent(ABC):
     def run_checks(self, session_id: str, tasks: List[Dict]) -> List[Dict]:
         """Run each task's check against the machine. Returns [{task_id, status, message}]."""
 
+    def home_used_mb(self, home_key: str) -> float:
+        """Size of a saved practice home in MB (0 when the agent does not know it yet)."""
+        return 0.0
+
 
 class AgentClient(LabAgent):
     """The real lab-agent (§11.1). Deliberately not implemented in this phase."""

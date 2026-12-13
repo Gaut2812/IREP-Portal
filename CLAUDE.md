@@ -57,11 +57,15 @@ docker compose run --rm api python ops/teams_check.py              # Graph token
 cd apps/web
 pnpm install --frozen-lockfile   # apps/web/pnpm-lock.yaml is the lockfile CI uses
 pnpm exec tsc --noEmit
+pnpm test:unit                   # vitest (labs contract, mocks, presets)
+pnpm run labs:types              # after editing contracts/labs.openapi.yaml
 pnpm build
+node scripts/labs-bundle-check.mjs   # after build: lab route budget, no mock code in production
 pnpm exec playwright test        # starts API and web unless already running; re-seed first
 # if `next dev` already holds :3000, test the production build elsewhere: pnpm exec next start -p 3100, then
 # PLAYWRIGHT_TEST_BASE_URL=http://localhost:3100 pnpm exec playwright test
 pnpm exec playwright test -c playwright.keycloak.config.ts   # Keycloak sign-in; stop other APIs on :8000 first
+pnpm exec playwright test -c playwright.labs.config.ts      # labs visual pass on mocks (:3101); then open docs/labs/reference/compare.html
 ```
 
 Demo logins: `priya.r@demo.edu`, `arun.k@demo.edu`, `admin@demo.edu`, `staff@irep.demo` (IREP staff), `super@irep.demo` (super admin) (password `password123`). Parents sign in with mobile 9876543210 or 9876543214 plus the OTP that development returns.
@@ -137,7 +141,8 @@ Changes to auth, messaging policy, Microsoft Graph, labs, Judge0, migrations tha
 - Public demo server: `infra/demo` (README there). `ENVIRONMENT=demo`: local sign-in with the demo accounts, demo adapters, no email or SMS, parent codes on screen, and no anonymous demo profile (`demo` is not in `DEMO_AUTH_ENVIRONMENTS`). Caddy gate: basic auth for pages plus a secret cookie for API calls. Never real data.
 - Parent OTP stays in the API in Keycloak mode (Keycloak 26 has no email/SMS OTP): `PARENT_OTP_CHANNEL=email` (default) or `sms`. Files: always `services/storage.get_storage()` (keys, not paths); `S3Storage` is a stub.
 - Specs: `docs/screens/NN-*.md` before building a screen.
-- Labs v1.6 (Linux, Docker & K8s): `docs/labs/LABS_FRONTEND_PLAN.md`, screen spec `docs/screens/29-50-virtual-labs-and-lab-board.md`. M0 done: tables (`0040_lab_assessments`), `services/lab_agent.py` + fake agent (`LAB_ADAPTER=fake`; production refuses it), dev presets `/dev/labs/preset` (dev/test only), seed, theme tokens `action` and `term-*`. Links L40–L43 `planned`.
+- Labs frontend v1.5 (re-planned 2026-12-12; replaces v1.6's frontend choices: MSW mocks, JupyterHub terminal path for the pilot, 240 min/week practice limit, lab assessment scores feed L34). Contract `apps/web/contracts/labs.openapi.yaml` + `labs.ws.md`, mounted at `/api/v1/labs` (three v1.5 paths clash with existing routes). Code in `apps/web/src/features/labs` (README there): zod-parsed client, MSW mocks with `NEXT_PUBLIC_USE_MOCKS=true` (presets via dev panel or `?mock=`); the `@irep/labs-mock-layer` alias in `next.config.ts` keeps mock code out of other builds. Step 1 (M0) done; lab text still goes in `components/labs/copy.ts`. UI steps 3–14 and the visual pass are done on mocks; the API serves the contract's S1/S5 reads (`routers/labs_v15.py`, `services/labs_portal.py`); the rest is planned slice by slice in `docs/labs/LABS_UI_IMPLEMENTATION_PLAN.md` §6.
+- Labs v1.6 (Linux, Docker & K8s, backend side): `docs/labs/LABS_FRONTEND_PLAN.md`, screen spec `docs/screens/29-50-virtual-labs-and-lab-board.md`. M0 done: tables (`0040_lab_assessments`), `services/lab_agent.py` + fake agent (`LAB_ADAPTER=fake`; production refuses it), dev presets `/dev/labs/preset` (dev/test only), seed, theme tokens `action` and `term-*`. Links L40–L43 `planned`.
 - UI: `docs/UI_STANDARDS.md` (tokens in `globals.css` `@theme`, kit in `components/ui`, Inter + Noto Sans Tamil). CI runs `python scripts/ui_codemod.py --check src` in `apps/web`: no hex classes, nothing below 12px, no bold/black.
 - S15: 37 trainer mock interviews (`/trainer/interviews`, L16), 38 mock drives (`/college/drives`; a `drive` event on 42 creates its `MockDrive`, L29; publishing turns interview rounds into slots on 37, L17), 39 placement readiness (`/college/readiness`, L34/L35). S16: billing on 47 (`/admin/billing` SUPER, `/college/billing`; `services/billing.py`, paise, GST `BILLING_GST_PCT`) and DPDP (`Student.date_of_birth`, unknown = minor; optional purposes for a minor need a parent grant with an OTP sign-in in the last 15 min (`auth_time` claim) or a paper form; `/parent/consent`, `/student/privacy`, `/me/data-requests`; demo minor Vinoth S, parent mobile 9876543216).
 - Study Buddy (25): `STUDY_BUDDY_ADAPTER=fake` (dev) or `anthropic` (Claude; production requires it; install `anthropic` on that server, it is not in requirements.txt yet). Redacts emails and phones; trainers see counts only (L21).

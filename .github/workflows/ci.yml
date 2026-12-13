@@ -125,15 +125,26 @@ jobs:
         run: |
           npx --yes openapi-typescript@7.13.0 apps/api/openapi.json -o packages/api-client/src/schema.d.ts
           git diff --exit-code packages/api-client || (echo "Regenerate: cd packages/api-client && npm run generate" && exit 1)
+      - name: Labs contract types match contracts/labs.openapi.yaml
+        working-directory: apps/web
+        run: |
+          pnpm run labs:types
+          git diff --exit-code src/features/labs/api/types.gen.ts || (echo "Regenerate: cd apps/web && pnpm run labs:types" && exit 1)
       - name: Typecheck
         working-directory: apps/web
         run: pnpm exec tsc --noEmit
+      - name: Unit tests (vitest; labs contract, mocks and presets)
+        working-directory: apps/web
+        run: pnpm test:unit
       - name: UI standards (tokens, type scale, weights; docs/UI_STANDARDS.md)
         working-directory: apps/web
         run: python scripts/ui_codemod.py --check src
       - name: Build
         working-directory: apps/web
         run: pnpm build
+      - name: Labs bundle check (200 KB budget, heavy libraries lazy, no mock code in production)
+        working-directory: apps/web
+        run: node scripts/labs-bundle-check.mjs
       - name: Install Chromium
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium

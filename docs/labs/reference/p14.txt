@@ -1,0 +1,69 @@
+iP
+IREP Portal
+Dashboard
+Batches
+Schedule
+Attendance
+Approvals
+Assessments
+Mock Interviews
+Code Reviews
+At-Risk Students
+Lab board
+Reports
+Messages
+Live Classroom
+AK
+Arun Kumar
+Trainer
+27
+AK
+Lab board
+Batch
+Live sessions · 24
+Assessments
+Access requests 3
+Usage
+Lab hours this month
+412 h
+Average per student
+13.7 h
+Most at once (Sat)
+26
+Failed launches
+4 0.6%
+Lab hours by day · last 7 days
+Linux
+Docker & K8s
+9 
+11 
+8 
+12 
+10 
+46 
+6
+Mon
+Tue
+Wed
+Thu
+Fri
+Sat
+Sun
+Weekly time by student
+Student
+Used
+Limit
+Sneha T
+240 min
+240 · request open
+Rahul P
+205 min
+240
+Priya R
+78 min
+240
+Yamini L
+0 min
+240
+Students with 0 min in 2 weeks also appear in At-
+Risk Students.

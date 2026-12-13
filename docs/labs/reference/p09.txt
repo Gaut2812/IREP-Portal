@@ -1,0 +1,48 @@
+iP
+IREP Portal
+Dashboard
+My Courses
+Coding Lab
+Practice Tests
+Virtual Labs
+Sprint Board
+Mock Interviews
+AI Study Buddy
+My data & consent
+Certificates
+Portfolio
+Live Sessions
+Discussions
+PR
+Priya R
+Student · AI & DS · Sem 5
+39
+PR
+Virtual Labs
+35
+of 50
+Graded
+Deploy and expose a web app
+Submitted by you at 3:12 PM · 46 of 60 min used · 3 of 4 tasks 
+passed
+Practise in a free lab
+Back to Virtual Labs
+Tasks
+✓
+Deployment web uses nginx:1.27
+10 / 10
+✓
+3 replicas available
+10 / 10
+✓
+NodePort Service on 30080
+15 / 15
+✕
+Readiness probe on / 
+No readinessProbe found on container nginx.
+0 / 15
+Trainer feedback
+Good, clean work on the Deployment and 
+Service. Look up readinessProbe under the 
+container spec and try it in the free lab.
+Arun Kumar · today 4:30 PM

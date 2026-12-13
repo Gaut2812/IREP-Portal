@@ -1,0 +1,1200 @@
+openapi: 3.1.0
+info:
+  title: IREP Virtual Labs (Linux, Docker & Kubernetes)
+  version: 1.0.0-draft
+  description: |
+    REST contract for the Linux Sandbox and Docker & Kubernetes labs (plan v1.5, section 4.2),
+    with the contract fixes agreed on 2026-12-12 (marked "fix" below) and the additions the UI reference
+    needs (marked "design", see docs/labs/LABS_UI_IMPLEMENTATION_PLAN.md section 3).
+
+    - Mounted under `/api/v1/labs`, not `/api/v1`: three v1.5 paths (`GET /trainer/assessments`,
+      `GET /lab-sessions/{id}`, `GET /trainer/batches`) already exist in the portal API with other meanings.
+      The web app reads the base from `NEXT_PUBLIC_LABS_API_URL` (default `<NEXT_PUBLIC_API_URL>/labs`).
+    - Every error body is `Error`. Every response is parsed with zod on the client
+      (`src/features/labs/api/schemas.ts`); `AssessmentForStudent` is parsed strictly, so a response
+      that carries check or setup scripts is rejected.
+    - Lab text is English only (client decision): errors carry no `message_ta`.
+    - The WebSocket contract (session events, terminals) is in `labs.ws.md`.
+    - Admin endpoints (hosts, releases, quotas, kill switch) are unchanged from v1.0 and not yet written here.
+      TODO(plan): add them with milestone M9.
+servers:
+  - url: /api/v1/labs
+security:
+  - bearer: []
+
+tags:
+  - name: student
+  - name: trainer
+  - name: readiness
+
+paths:
+  # ---------------------------------------------------------------- student: practice
+  /me/practice-envs:
+    get:
+      tags: [student]
+      operationId: listPracticeEnvs
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PracticeEnv" } } } } }
+  /me/lab-usage:
+    get:
+      tags: [student]
+      operationId: getLabUsage
+      description: |
+        fix: the weekly practice limit (default 240 min) is the only limit. `month` is a display total
+        of practice and assessment minutes, not a second limit. Assessments never count against `weekly`.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabUsage" } } } }
+  /status:
+    get:
+      tags: [student, trainer]
+      operationId: getLabsStatus
+      description: design. Maintenance notice for the labs. Lab pages poll it every 60 s.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabsStatus" } } } }
+  /me/lab-requests:
+    get:
+      tags: [student]
+      operationId: listMyLabRequests
+      description: design. The student's own requests (Cyber Range card, "Ask trainer for more time").
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LabRequest" } } } } }
+    post:
+      tags: [student]
+      operationId: createLabRequest
+      description: design. Notifies the batch trainer (outbox). 409 CONFLICT while a request of the same type is pending.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewLabRequest" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/LabRequest" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions:
+    post:
+      tags: [student]
+      operationId: startPracticeSession
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/StartPracticeRequest" } } }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /lab-sessions/active:
+    get:
+      tags: [student]
+      operationId: listActiveSessions
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LabSession" } } } } }
+  /lab-sessions/{sessionId}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: getSession
+      description: Also the 5 s polling fallback when the events socket is down.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [student]
+      operationId: stopSession
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/notify-when-ready:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: notifyWhenReady
+      description: design. Sends a portal notification when the lab reaches running (outbox, idempotent).
+      responses:
+        "204": { description: Recorded }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/keepalive:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: keepAlive
+      description: design. "I'm here" on the idle warning. Resets the idle timer.
+      responses:
+        "204": { description: Recorded }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/extend:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: extendSession
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [minutes], properties: { minutes: { type: integer, const: 30 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/reset:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: resetSession
+      description: Practice only. Wipes the machine, keeps the home folder.
+      responses:
+        "202": { description: Accepted }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/terminals:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: openTerminal
+      description: >
+        Opens a new terminal, or with `terminalId` gives a fresh grant for one the session already has (page reload,
+        reconnect). The shell and its history live on the lab machine, not in the socket.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { name: { type: string, maxLength: 40 }, terminalId: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TerminalGrant" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/terminals/{terminalId}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { name: terminalId, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [student]
+      operationId: closeTerminal
+      responses:
+        "204": { description: Closed }
+  /lab-sessions/{sessionId}/tree:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    get:
+      tags: [student]
+      operationId: getTree
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Tree" } } } }
+  /lab-sessions/{sessionId}/files:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    get:
+      tags: [student]
+      operationId: readFile
+      description: At most 1 MB.
+      responses:
+        "200": { description: OK, content: { text/plain: { schema: { type: string } } } }
+        "413": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [student]
+      operationId: writeFile
+      requestBody:
+        required: true
+        content: { text/plain: { schema: { type: string } } }
+      responses:
+        "204": { description: Saved }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/upload:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    post:
+      tags: [student]
+      operationId: uploadFile
+      description: One file, at most 10 MB. Refused in assessment sessions.
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, properties: { file: { type: string, format: binary } } } } }
+      responses:
+        "204": { description: Saved }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/upload-batch:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    post:
+      tags: [student]
+      operationId: uploadBatch
+      description: Folder upload. Each part's filename is its relative path. 100 MB and 2,000 files per batch.
+      requestBody:
+        required: true
+        content: { multipart/form-data: { schema: { type: object, properties: { files: { type: array, items: { type: string, format: binary } }, onClash: { type: string, enum: [replace, keep_both, skip] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UploadBatchResult" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/download:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: downloadHome
+      responses:
+        "200": { description: Zip of the home folder, content: { application/zip: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/download-file:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    get:
+      tags: [student]
+      operationId: downloadFile
+      responses:
+        "200": { description: One file (at most 100 MB), content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/download-folder:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    get:
+      tags: [student]
+      operationId: downloadFolder
+      responses:
+        "200": { description: Zip of one folder, content: { application/zip: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/download-links:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: createDownloadLink
+      description: |
+        fix: a browser link cannot carry the bearer token, and files can be 100 MB. This returns a signed
+        URL valid for 60 s that the browser opens directly. Small files may still be fetched as a blob.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DownloadLinkRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DownloadLink" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/changes:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { name: since, in: query, schema: { type: string, format: date-time } }]
+    get:
+      tags: [student]
+      operationId: listChanges
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Changes" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /me/home-folder/download:
+    get:
+      tags: [student]
+      operationId: downloadSavedHome
+      parameters: [{ $ref: "#/components/parameters/KindQuery" }]
+      responses:
+        "200": { description: Zip of the saved home folder, content: { application/zip: { schema: { type: string, format: binary } } } }
+  /me/home-folder/download-links:
+    post:
+      tags: [student]
+      operationId: createSavedHomeDownloadLink
+      description: fix. Signed-link form of `/me/home-folder/download` (see `createDownloadLink`).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [kind], properties: { kind: { $ref: "#/components/schemas/LabKind" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DownloadLink" } } } }
+  /lab-sessions/{sessionId}/cluster:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { name: namespace, in: query, schema: { type: string } }]
+    get:
+      tags: [student]
+      operationId: getCluster
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Cluster" } } } }
+  /lab-sessions/{sessionId}/yaml/validate:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: validateYaml
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [yaml], properties: { yaml: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/YamlValidation" } } } }
+  /lab-sessions/{sessionId}/logs:
+    parameters:
+      - { $ref: "#/components/parameters/SessionId" }
+      - { name: pod, in: query, required: true, schema: { type: string } }
+      - { name: container, in: query, schema: { type: string } }
+      - { name: tail, in: query, schema: { type: integer, default: 200 } }
+    get:
+      tags: [student]
+      operationId: getLogs
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } } }
+
+  # ---------------------------------------------------------------- student: assessments
+  /me/assessments:
+    get:
+      tags: [student]
+      operationId: listMyAssessments
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AssessmentForStudent" } } } } }
+  /assessments/{assessmentId}:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    get:
+      tags: [student]
+      operationId: getAssessment
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentForStudent" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /assessments/{assessmentId}/start:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+    post:
+      tags: [student]
+      operationId: startAssessment
+      description: |
+        Always starts a fresh lab. Never blocked by the weekly practice limit (6.11 rule 4).
+        fix: if a practice lab is running the server answers 409 PRACTICE_RUNNING unless `stopActive` is true.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { stopActive: { type: boolean, default: false } } } } }
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /assessments/{assessmentId}/self-check:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [student]
+      operationId: selfCheck
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SelfCheckResult" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /assessments/{assessmentId}/submit:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [student]
+      operationId: submitAssessment
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SubmissionResult" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /assessments/{assessmentId}/my-result:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    get:
+      tags: [student]
+      operationId: getMyResult
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SubmissionResult" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /view-requests/{requestId}/respond:
+    parameters: [{ $ref: "#/components/parameters/RequestId" }]
+    post:
+      tags: [student]
+      operationId: respondToViewRequest
+      description: fix. The student allows or declines a trainer's request to view (6.11 rule 6). No answer in 60 s means no.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean } } } } }
+      responses:
+        "204": { description: Recorded }
+        "409": { $ref: "#/components/responses/Error" }
+
+  # ---------------------------------------------------------------- readiness (L34)
+  /students/{studentId}/lab-readiness-input:
+    parameters: [{ name: studentId, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [readiness]
+      operationId: getLabReadinessInput
+      description: |
+        Decision 2026-12-12: graded lab assessments feed the readiness score (L34), weighted like practice
+        tests. Practice labs never do. The student (own), their trainers and the college (aggregate screens) read this.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabReadinessInput" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  # ---------------------------------------------------------------- trainer: Lab board (screen 50)
+  /trainer/batches:
+    get:
+      tags: [trainer]
+      operationId: listTrainerBatches
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Batch" } } } } }
+  /trainer/lab-board/live:
+    get:
+      tags: [trainer]
+      operationId: listLiveSessions
+      parameters: [{ $ref: "#/components/parameters/BatchIdQuery" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LiveRow" } } } } }
+  /lab-sessions/{sessionId}/spectate-links:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [trainer]
+      operationId: createSpectateLink
+      description: |
+        Allowed without asking during an assessment and during the batch's class time; otherwise 409
+        VIEW_REQUEST_NEEDED. Writes an audit entry and sends `spectate_started` to the student.
+        fix: returns `linkId`. 503 SPECTATE_READONLY_UNAVAILABLE when the server cannot guarantee a read-only view;
+        the client then shows "Live view unavailable" and never a writable terminal.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [mode], properties: { mode: { type: string, const: read_only } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpectateLink" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/spectate-links/{linkId}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { name: linkId, in: path, required: true, schema: { type: string } }]
+    delete:
+      tags: [trainer]
+      operationId: endSpectate
+      responses:
+        "204": { description: Ended }
+  /lab-sessions/{sessionId}/view-requests:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [trainer]
+      operationId: createViewRequest
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 200 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ViewRequest" } } } }
+  /lab-sessions/{sessionId}/view-requests/{requestId}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/RequestId" }]
+    get:
+      tags: [trainer]
+      operationId: getViewRequest
+      description: fix. The trainer polls this to learn the student's answer.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ViewRequest" } } } }
+  /lab-sessions/{sessionId}/message:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [trainer]
+      operationId: messageStudent
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 500 } } } } }
+      responses:
+        "204": { description: Sent }
+  /lab-sessions/{sessionId}/extend-by-trainer:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [trainer]
+      operationId: extendByTrainer
+      description: Practice moves `expiresAt`; assessment moves the attempt's `deadlineAt` (may pass `closesAt`). Audited and notified.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [minutes], properties: { minutes: { type: integer, minimum: 1, maximum: 120 }, reason: { type: string, maxLength: 200 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+  /lab-sessions/{sessionId}/stop-by-trainer:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [trainer]
+      operationId: stopByTrainer
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 300 } } } } }
+      responses:
+        "202": { description: Accepted }
+  /trainer/attempts/{attemptId}/resolve:
+    parameters: [{ name: attemptId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [trainer]
+      operationId: resolveAttempt
+      description: fix. Only for `interrupted` attempts (6.11 rule 3). For missed or graded attempts use `grantRetry`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ResolveAttemptRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Attempt" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /trainer/batches/{batchId}/broadcast:
+    parameters: [{ name: batchId, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [trainer]
+      operationId: broadcast
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { text: { type: string, maxLength: 500 }, addMinutes: { type: integer, minimum: 1, maximum: 120 } } } } }
+      responses:
+        "204": { description: Sent }
+  /trainer/assessments:
+    get:
+      tags: [trainer]
+      operationId: listTrainerAssessments
+      parameters: [{ $ref: "#/components/parameters/BatchIdQuery" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AssessmentSummary" } } } } }
+    post:
+      tags: [trainer]
+      operationId: createAssessment
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } } }
+  /trainer/assessments/{assessmentId}:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    get:
+      tags: [trainer]
+      operationId: getAssessmentDef
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } } }
+    put:
+      tags: [trainer]
+      operationId: updateAssessment
+      description: 409 CONFLICT once the assessment is open (duplicate it to change it).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /trainer/assessments/{assessmentId}/test-run:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [trainer]
+      operationId: startTestRun
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/LabSession" } } } }
+  /trainer/assessments/{assessmentId}/test-run/checks:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [trainer]
+      operationId: runTestChecks
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [tasks], properties: { tasks: { type: array, items: { $ref: "#/components/schemas/TaskResult" } } } } } } }
+  /trainer/assessments/{assessmentId}/publish:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [trainer]
+      operationId: publishAssessment
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentDef" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /trainer/assessments/{assessmentId}/results:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    get:
+      tags: [trainer]
+      operationId: getAssessmentResults
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssessmentResults" } } } }
+  /trainer/assessments/{assessmentId}/remind:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [trainer]
+      operationId: remindStudents
+      description: design. Reminds students who have not started (portal notification, outbox).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [studentIds], properties: { studentIds: { type: array, minItems: 1, items: { type: string } } } } } }
+      responses:
+        "204": { description: Sent }
+  /trainer/assessments/{assessmentId}/retry:
+    parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
+    post:
+      tags: [trainer]
+      operationId: grantRetry
+      description: fix. For missed or graded attempts. Interrupted attempts use `resolveAttempt`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [studentId], properties: { studentId: { type: string } } } } }
+      responses:
+        "204": { description: Granted }
+  /trainer/submissions/{submissionId}:
+    parameters: [{ name: submissionId, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [trainer]
+      operationId: updateSubmission
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { score: { type: number, minimum: 0 }, feedback: { type: string, maxLength: 2000 }, reason: { type: string, maxLength: 200 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SubmissionResult" } } } }
+  /trainer/submissions/{submissionId}/files:
+    parameters: [{ name: submissionId, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [trainer]
+      operationId: downloadSubmissionFiles
+      description: fix. Zip of the files kept with a submission, for the trainers of that batch.
+      responses:
+        "200": { description: Zip, content: { application/zip: { schema: { type: string, format: binary } } } }
+  /assessment-check-templates:
+    get:
+      tags: [trainer]
+      operationId: listCheckTemplates
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CheckTemplate" } } } } }
+  /trainer/lab-requests:
+    get:
+      tags: [trainer]
+      operationId: listLabRequests
+      parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, denied] } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LabRequest" } } } } }
+  /trainer/lab-requests/{requestId}:
+    parameters: [{ $ref: "#/components/parameters/RequestId" }]
+    patch:
+      tags: [trainer]
+      operationId: decideLabRequest
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [decision], properties: { decision: { type: string, enum: [approve, deny] }, expiresAt: { type: string, format: date-time }, extraMin: { type: integer, minimum: 15, maximum: 600, description: "design. extra_time only: minutes added to this week's limit." }, note: { type: string, maxLength: 300 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LabRequest" } } } }
+  /trainer/lab-board/usage:
+    get:
+      tags: [trainer]
+      operationId: getBatchUsage
+      parameters: [{ $ref: "#/components/parameters/BatchIdQuery" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BatchUsage" } } } }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
+    AssessmentId: { name: assessmentId, in: path, required: true, schema: { type: string } }
+    RequestId: { name: requestId, in: path, required: true, schema: { type: string } }
+    Path: { name: path, in: query, schema: { type: string, default: "" }, description: Relative to the home folder. }
+    KindQuery: { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/LabKind" } }
+    BatchIdQuery: { name: batchId, in: query, schema: { type: string } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 8, maxLength: 64 } }
+
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  schemas:
+    LabKind: { type: string, enum: [linux, docker_k8s] }
+    SessionMode: { type: string, enum: [practice, assessment, preview] }
+    SessionState: { type: string, enum: [requested, entitled, queued, spawning, running, idle, stopping, stopped, failed] }
+    FailReason: { type: string, enum: [not_entitled, quota, queue_timeout, spawn_error, host_lost, admin_kill, labs_unavailable] }
+    EndReason:
+      type: string
+      enum: [user_stop, idle, max_age, time_up, submitted, trainer_stop, not_entitled, quota, queue_timeout, spawn_error, host_lost, admin_kill, labs_unavailable]
+    ErrorCode:
+      type: string
+      description: fix. Adds NOT_FOUND (any unknown resource other than a lab session), PRACTICE_RUNNING, VIEW_REQUEST_NEEDED, ATTEMPT_INTERRUPTED and SPECTATE_READONLY_UNAVAILABLE.
+      enum:
+        - NOT_ENTITLED
+        - QUOTA_EXHAUSTED
+        - LABS_UNAVAILABLE
+        - RATE_LIMITED
+        - SESSION_NOT_FOUND
+        - NOT_FOUND
+        - ASSESSMENT_NOT_OPEN
+        - ASSESSMENT_CLOSED
+        - ALREADY_SUBMITTED
+        - SELF_CHECKS_EXHAUSTED
+        - FILE_TOO_LARGE
+        - HOME_QUOTA_FULL
+        - TRANSFER_DISABLED_IN_ASSESSMENT
+        - CONFLICT
+        - PRACTICE_RUNNING
+        - VIEW_REQUEST_NEEDED
+        - ATTEMPT_INTERRUPTED
+        - SPECTATE_READONLY_UNAVAILABLE
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }
+            retryAfterSec: { type: integer }
+            activeSessionId: { type: string, description: "fix. Set with PRACTICE_RUNNING: the lab to go to or stop." }
+
+    PracticeEnv:
+      type: object
+      required: [kind, title, summary, tracks, spec, minSemester, locked, homeUsedMb, homeLimitMb]
+      properties:
+        kind: { $ref: "#/components/schemas/LabKind" }
+        title: { type: string }
+        summary: { type: string }
+        tracks: { type: array, items: { type: string }, description: "design. Filter chips on Virtual Labs, e.g. Software Engineering." }
+        spec:
+          description: design. The "Your Linux Sandbox" card on the launch page.
+          type: object
+          required: [os, vcpu, memMb, diskLimitMb, sessionMaxMin, idleStopAfterMin]
+          properties:
+            os: { type: string }
+            vcpu: { type: number }
+            memMb: { type: integer }
+            diskLimitMb: { type: integer }
+            sessionMaxMin: { type: integer }
+            idleStopAfterMin: { type: integer }
+        minSemester: { type: integer }
+        locked: { type: boolean }
+        lockMessage: { type: string }
+        homeUsedMb: { type: number }
+        homeLimitMb: { type: number }
+        lastUsedAt: { type: string, format: date-time }
+        activeSessionId: { type: string }
+        availableHours:
+          description: fix. Set only when the college limits lab hours; times are local (Asia/Kolkata), "HH:MM".
+          type: object
+          required: [from, to]
+          properties:
+            from: { type: string, pattern: "^\\d{2}:\\d{2}$" }
+            to: { type: string, pattern: "^\\d{2}:\\d{2}$" }
+
+    LabUsage:
+      type: object
+      required: [weekly, month]
+      properties:
+        weekly:
+          type: object
+          required: [usedMin, limitMin, resetsAt]
+          properties:
+            usedMin: { type: integer, minimum: 0 }
+            limitMin: { type: integer, minimum: 0, description: Default 240; admins change it per college. }
+            resetsAt: { type: string, format: date-time }
+        month:
+          type: object
+          required: [practiceMin, assessmentMin]
+          properties:
+            practiceMin: { type: integer, minimum: 0 }
+            assessmentMin: { type: integer, minimum: 0 }
+
+    StartPracticeRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/LabKind" }
+        stopActive: { type: boolean, default: false, description: "fix. Stop the running lab first (\"Stop it and launch this one\")." }
+
+    Resources:
+      type: object
+      required: [cpuPct, memMb, memLimitMb, diskMb, diskLimitMb]
+      properties:
+        cpuPct: { type: number }
+        memMb: { type: number }
+        memLimitMb: { type: number }
+        diskMb: { type: number }
+        diskLimitMb: { type: number }
+
+    LabSession:
+      type: object
+      required: [sessionId, kind, mode, state, idleStopAfterMin, canExtend, terminals, serverNow]
+      properties:
+        sessionId: { type: string }
+        kind: { $ref: "#/components/schemas/LabKind" }
+        mode: { $ref: "#/components/schemas/SessionMode" }
+        assessmentId: { type: string }
+        attemptId: { type: string }
+        state: { $ref: "#/components/schemas/SessionState" }
+        failReason: { $ref: "#/components/schemas/FailReason" }
+        endReason: { $ref: "#/components/schemas/EndReason" }
+        queuePosition: { type: integer }
+        queueEtaSec: { type: integer }
+        startedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        deadlineAt: { type: string, format: date-time, description: Assessment only. Server-owned. }
+        idleStopAfterMin: { type: ["integer", "null"], description: "fix. null in assessments: no idle stop (6.11 rule 1)." }
+        canExtend: { type: boolean, description: Always false in assessments. }
+        resources: { $ref: "#/components/schemas/Resources" }
+        terminals:
+          type: array
+          items: { type: object, required: [terminalId, name], properties: { terminalId: { type: string }, name: { type: string } } }
+        server: { type: string, description: 'design. Lab server shown while starting ("Chennai-1").' }
+        queueWaitedSec: { type: integer, description: design. Time spent in the queue so far, or in total once out of it. }
+        homeRestoreMb: { type: number, description: design. Size of the saved home folder being loaded. }
+        endedAt: { type: string, format: date-time, description: design. Set once stopped. }
+        endNote: { type: string, description: design. The trainer's note with endReason trainer_stop. }
+        endedBy: { type: string, description: design. Who stopped the lab (display name) with endReason trainer_stop or admin_kill. }
+        trainerMessage:
+          type: object
+          required: [from, text, at]
+          properties: { from: { type: string }, text: { type: string }, at: { type: string, format: date-time } }
+        serverNow: { type: string, format: date-time, description: "fix. Server clock; countdowns use the offset from it." }
+        eventsTicket: { type: string, description: "Short-lived ticket for the session events socket (labs.ws.md §1), sent in the hello frame, never in the URL." }
+
+    TerminalGrant:
+      type: object
+      description: fix. One response for both adapters (v1.5 4.2 and 4.5 disagreed).
+      required: [terminalId, adapter, wsUrl, expiresIn]
+      properties:
+        terminalId: { type: string }
+        adapter: { type: string, enum: [jupyterhub, agent] }
+        wsUrl: { type: string, description: Always use this; never build a host on the client. }
+        terminalName: { type: string, description: jupyterhub only (terminado terminal name). }
+        ticket: { type: string, description: agent only. Sent in the first text frame, never in the URL. }
+        token: { type: string, description: "jupyterhub only, cross-domain case: <= 5 min, one server. Passed as ?token=; never logged." }
+        expiresIn: { type: integer }
+
+    TreeEntry:
+      type: object
+      required: [name, type, sizeBytes]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [file, dir] }
+        sizeBytes: { type: integer }
+        mtime: { type: string, format: date-time }
+    Tree:
+      type: object
+      required: [entries]
+      properties: { entries: { type: array, items: { $ref: "#/components/schemas/TreeEntry" } } }
+
+    UploadBatchResult:
+      type: object
+      required: [saved, skipped]
+      properties:
+        saved: { type: integer }
+        skipped:
+          type: array
+          items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string, enum: [clash, too_large, blocked_type, outside_home, quota] } } }
+
+    DownloadLinkRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [file, folder, home] }
+        path: { type: string }
+    DownloadLink:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string }
+        expiresAt: { type: string, format: date-time }
+
+    Changes:
+      type: object
+      required: [files]
+      properties:
+        files:
+          type: array
+          items: { type: object, required: [path, sizeBytes, mtime, sha256], properties: { path: { type: string }, sizeBytes: { type: integer }, mtime: { type: string, format: date-time }, sha256: { type: string } } }
+
+    ClusterObject:
+      type: object
+      required: [kind, name, namespace]
+      properties:
+        kind: { type: string }
+        name: { type: string }
+        namespace: { type: string }
+        status: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        selector: { type: object, additionalProperties: { type: string } }
+        owner: { type: string, description: "kind/name of the owning object" }
+        replicas: { type: integer }
+        readyReplicas: { type: integer }
+        image: { type: string }
+        ports: { type: array, items: { type: object, required: [port], properties: { port: { type: integer }, nodePort: { type: integer }, protocol: { type: string } } } }
+        backends: { type: array, items: { type: string }, description: "Ingress only: \"Service/<name>\" for each backend (Cluster tab edges)." }
+        probes: { type: array, items: { type: string, enum: [readiness, liveness, startup] }, description: Deployment and Pod only. }
+    ClusterEvent:
+      type: object
+      required: [type, reason, message, object, at]
+      properties:
+        type: { type: string, enum: [Normal, Warning] }
+        reason: { type: string }
+        message: { type: string }
+        object: { type: string }
+        at: { type: string, format: date-time }
+    Cluster:
+      type: object
+      required: [nodes, pods, deployments, replicaSets, services, ingresses, events]
+      properties:
+        nodes: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        pods: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        deployments: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        replicaSets: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        services: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        ingresses: { type: array, items: { $ref: "#/components/schemas/ClusterObject" } }
+        events: { type: array, items: { $ref: "#/components/schemas/ClusterEvent" } }
+
+    YamlValidation:
+      type: object
+      required: [ok, errors]
+      properties:
+        ok: { type: boolean }
+        errors: { type: array, items: { type: object, required: [line, message], properties: { line: { type: integer }, message: { type: string } } } }
+
+    StudentAssessmentState: { type: string, enum: [upcoming, open, in_progress, interrupted, submitted, graded, missed] }
+    StudentTask:
+      type: object
+      additionalProperties: false
+      required: [taskId, ordinal, textMd, points]
+      properties:
+        taskId: { type: string }
+        ordinal: { type: integer }
+        textMd: { type: string }
+        points: { type: number }
+    AssessmentForStudent:
+      type: object
+      additionalProperties: false
+      description: NEVER contains check or setup scripts. The client parses this strictly and rejects extra fields.
+      required: [assessmentId, title, kind, setBy, briefMd, opensAt, closesAt, timeLimitMin, totalPoints, selfChecksAllowed, selfChecksUsed, tasks, state, serverNow]
+      properties:
+        assessmentId: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/LabKind" }
+        setBy: { type: string }
+        briefMd: { type: string }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+        timeLimitMin: { type: integer }
+        totalPoints: { type: number }
+        selfChecksAllowed: { type: integer }
+        selfChecksUsed: { type: integer }
+        tasks: { type: array, items: { $ref: "#/components/schemas/StudentTask" } }
+        state: { $ref: "#/components/schemas/StudentAssessmentState" }
+        sessionId: { type: string }
+        deadlineAt: { type: string, format: date-time }
+        score: { type: number, description: Set when graded. }
+        batchName: { type: string, description: design. }
+        attemptsAllowed: { type: integer, minimum: 1, description: design. 1 unless the trainer gave a retry. }
+        lastCheck: { type: array, items: { $ref: "#/components/schemas/TaskResult" }, description: design. The last self-check, so statuses survive a reload. }
+        submittedAt: { type: string, format: date-time, description: design. }
+        tasksPassed: { type: integer, description: design. Set once submitted. }
+        hasFeedback: { type: boolean, description: design. }
+        serverNow: { type: string, format: date-time }
+
+    TaskResult:
+      type: object
+      required: [taskId, status, points]
+      properties:
+        taskId: { type: string }
+        status: { type: string, enum: [pass, fail, error, not_checked] }
+        message: { type: string }
+        points: { type: number }
+    SelfCheckResult:
+      type: object
+      required: [tasks, selfChecksUsed]
+      properties:
+        tasks: { type: array, items: { $ref: "#/components/schemas/TaskResult" } }
+        selfChecksUsed: { type: integer }
+    SubmissionResult:
+      type: object
+      required: [submissionId, submittedAt, auto, score, totalPoints, tasks]
+      properties:
+        submissionId: { type: string }
+        submittedAt: { type: string, format: date-time }
+        auto: { type: boolean }
+        score: { type: number }
+        totalPoints: { type: number }
+        tasks: { type: array, items: { $ref: "#/components/schemas/TaskResult" } }
+        trainerFeedback: { type: string }
+        feedbackBy: { type: string, description: design. }
+        feedbackAt: { type: string, format: date-time, description: design. }
+        minutesUsed: { type: integer, description: 'design. "46 of 60 min used".' }
+        timeLimitMin: { type: integer, description: design. }
+        overriddenBy: { type: string }
+
+    LabReadinessInput:
+      type: object
+      required: [studentId, gradedCount, includedInReadiness]
+      properties:
+        studentId: { type: string }
+        gradedCount: { type: integer }
+        avgPct: { type: ["number", "null"], description: Average of graded lab assessments, 0-100; null when none are graded. }
+        includedInReadiness: { type: boolean, const: true }
+
+    Batch:
+      type: object
+      required: [batchId, name]
+      properties: { batchId: { type: string }, name: { type: string } }
+
+    AttemptState: { type: string, enum: [in_progress, interrupted, submitted, graded] }
+    LiveRow:
+      type: object
+      required: [studentId, name, sessionId, kind, mode, state, idleMin, leftMin]
+      properties:
+        studentId: { type: string }
+        name: { type: string }
+        sessionId: { type: string }
+        kind: { $ref: "#/components/schemas/LabKind" }
+        mode: { $ref: "#/components/schemas/SessionMode" }
+        assessmentTitle: { type: string }
+        attemptId: { type: string, description: "fix. Needed for resolveAttempt." }
+        attemptState: { $ref: "#/components/schemas/AttemptState" }
+        tasksPassed: { type: integer }
+        tasksTotal: { type: integer }
+        score: { type: number }
+        totalPoints: { type: number }
+        state: { $ref: "#/components/schemas/SessionState" }
+        failReason: { $ref: "#/components/schemas/FailReason" }
+        idleMin: { type: integer }
+        leftMin: { type: integer }
+        beingViewed: { type: boolean }
+
+    SpectateLink:
+      type: object
+      required: [linkId, adapter, wsUrl, expiresAt, readOnly]
+      properties:
+        linkId: { type: string }
+        adapter: { type: string, enum: [jupyterhub, agent] }
+        wsUrl: { type: string }
+        terminalName: { type: string }
+        ticket: { type: string }
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+        readOnly: { type: boolean, const: true }
+    ViewRequest:
+      type: object
+      required: [requestId, status]
+      properties:
+        requestId: { type: string }
+        status: { type: string, enum: [pending, accepted, declined, expired] }
+        linkId: { type: string, description: Set when accepted. }
+        link: { $ref: "#/components/schemas/SpectateLink", description: "Set when accepted: the read-only link to open (design pass 2026-12-13)." }
+
+    ResolveAttemptRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [retry, grade_last_check] }
+        note: { type: string, maxLength: 300 }
+    Attempt:
+      type: object
+      required: [attemptId, state]
+      properties:
+        attemptId: { type: string }
+        state: { $ref: "#/components/schemas/AttemptState" }
+        resolution: { type: string, enum: [retry, grade_last_check] }
+        deadlineAt: { type: string, format: date-time }
+
+    AssessmentStatus: { type: string, enum: [draft, scheduled, open, closed] }
+    AssessmentSummary:
+      type: object
+      required: [assessmentId, title, kind, opensAt, closesAt, status, submitted, total, tasks, points, timeLimitMin]
+      properties:
+        assessmentId: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/LabKind" }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/AssessmentStatus" }
+        submitted: { type: integer }
+        total: { type: integer }
+        avgScore: { type: ["number", "null"] }
+        tasks: { type: integer }
+        points: { type: number }
+        timeLimitMin: { type: integer }
+
+    CheckType:
+      type: string
+      enum: [script, user_exists, user_in_group, file_exists, file_contains, file_permissions, service_running, service_enabled, port_listening, http_ok, docker_image_exists, docker_container_running, k8s_deployment_replicas, k8s_deployment_image, k8s_service_port, k8s_probe_present]
+    AssessmentTaskDef:
+      type: object
+      required: [ordinal, textMd, points, check, failMessage]
+      properties:
+        taskId: { type: string }
+        ordinal: { type: integer }
+        textMd: { type: string }
+        points: { type: number, minimum: 0 }
+        check:
+          type: object
+          required: [type, params]
+          properties:
+            type: { $ref: "#/components/schemas/CheckType" }
+            params: { type: object, additionalProperties: { type: string } }
+            script: { type: string }
+            timeoutSec: { type: integer, minimum: 1, maximum: 120 }
+        failMessage: { type: string }
+    AssessmentDef:
+      type: object
+      required: [title, kind, batchIds, briefMd, opensAt, closesAt, timeLimitMin, selfChecksAllowed, tasks, status]
+      properties:
+        assessmentId: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/LabKind" }
+        batchIds: { type: array, items: { type: string } }
+        briefMd: { type: string }
+        setupScript: { type: string }
+        opensAt: { type: string, format: date-time }
+        closesAt: { type: string, format: date-time }
+        timeLimitMin: { type: integer, minimum: 1 }
+        selfChecksAllowed: { type: integer, minimum: 0, maximum: 5 }
+        tasks: { type: array, items: { $ref: "#/components/schemas/AssessmentTaskDef" } }
+        status: { $ref: "#/components/schemas/AssessmentStatus" }
+        lastTestRunOk: { type: boolean, description: Publishing warns when this is not true. }
+
+    StudentResultRow:
+      type: object
+      required: [studentId, name, state, tasks]
+      properties:
+        studentId: { type: string }
+        name: { type: string }
+        state: { $ref: "#/components/schemas/StudentAssessmentState" }
+        submissionId: { type: string }
+        submittedAt: { type: string, format: date-time }
+        auto: { type: boolean }
+        score: { type: number }
+        tasks: { type: array, items: { $ref: "#/components/schemas/TaskResult" } }
+        feedback: { type: string }
+    AssessmentResults:
+      type: object
+      required: [byStudent, byTask]
+      properties:
+        byStudent: { type: array, items: { $ref: "#/components/schemas/StudentResultRow" } }
+        byTask:
+          type: array
+          items: { type: object, required: [taskId, passRate], properties: { taskId: { type: string }, passRate: { type: number, minimum: 0, maximum: 1 } } }
+
+    CheckTemplate:
+      type: object
+      required: [type, label, params]
+      properties:
+        type: { $ref: "#/components/schemas/CheckType" }
+        label: { type: string }
+        params:
+          type: array
+          items: { type: object, required: [name, label, example], properties: { name: { type: string }, label: { type: string }, example: { type: string } } }
+
+    LabRequest:
+      type: object
+      required: [requestId, studentId, name, type, status, createdAt]
+      properties:
+        requestId: { type: string }
+        studentId: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [extra_time, multi_node, cyber_range] }
+        detail: { type: string }
+        status: { type: string, enum: [pending, approved, denied] }
+        createdAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time, description: design. }
+        expiresAt: { type: string, format: date-time }
+        extraMin: { type: integer, description: design. extra_time asked for, or granted once approved. }
+        note: { type: string }
+        meta:
+          description: design. Facts shown on the trainer's card.
+          type: object
+          properties:
+            vcpu: { type: number }
+            memGb: { type: number }
+            durationMin: { type: integer }
+            weeklyUsedMin: { type: integer }
+            weeklyLimitMin: { type: integer }
+            rulesSigned: { type: boolean }
+            minor: { type: boolean }
+            parentCoSigned: { type: boolean }
+    NewLabRequest:
+      type: object
+      required: [type, reason]
+      properties:
+        type: { type: string, enum: [extra_time, multi_node, cyber_range] }
+        reason: { type: string, minLength: 1, maxLength: 300 }
+        extraMin: { type: integer, minimum: 15, maximum: 600 }
+    LabsStatus:
+      type: object
+      properties:
+        maintenance:
+          type: object
+          required: [until, message]
+          properties: { until: { type: string, format: date-time }, message: { type: string } }
+
+    BatchUsage:
+      type: object
+      required: [byStudent, perDay, failedLaunches, launches, monthHours, peak]
+      properties:
+        byStudent:
+          type: array
+          items:
+            type: object
+            required: [studentId, name, practiceMin, assessmentMin, weeklyUsedMin, weeklyLimitMin, requestOpen]
+            properties:
+              studentId: { type: string }
+              name: { type: string }
+              practiceMin: { type: integer, description: This month. }
+              assessmentMin: { type: integer, description: This month. }
+              weeklyUsedMin: { type: integer, description: design. Practice minutes this week. }
+              weeklyLimitMin: { type: integer, description: design. Including approved extra time. }
+              requestOpen: { type: boolean, description: design. An extra_time request is pending. }
+        perDay:
+          description: design. Last 7 days, hours by lab kind.
+          type: array
+          items: { type: object, required: [date, linuxHours, dockerHours], properties: { date: { type: string, format: date }, linuxHours: { type: number }, dockerHours: { type: number } } }
+        failedLaunches: { type: integer, description: This month. }
+        launches: { type: integer, description: design. This month, for the failure rate. }
+        monthHours: { type: number, description: design. }
+        peak:
+          description: design. Most labs running at once this month.
+          type: object
+          required: [count, date]
+          properties: { count: { type: integer }, date: { type: string, format: date } }

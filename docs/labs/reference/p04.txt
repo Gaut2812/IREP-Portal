@@ -1,0 +1,41 @@
+iP
+Virtual Labs
+Linux Sandbox
+Running
+Practice · anytime, no tasks
+Stops at 3:39 PM · 1 h 52 min left · idle stop after 20 min
+CPU 9%
+RAM
+210 / 512 MB
+Disk
+0.4 / 2 GB
+Extend +30 min
+Reset machine
+Stop
+Home · ~/
+▾ projects/
+backup.sh
+users.csv
+practice.sh
+notes.md
+.bashrc
+Saved on the lab server and backed 
+up nightly
+Download all (.zip)
+>_ Terminal 1
+>_ Terminal 2
+practice.sh
++
+priya@irep-linux:~$ cat /etc/os-release | head -2 
+PRETTY_NAME="Ubuntu 24.04.1 LTS" 
+NAME="Ubuntu" 
+priya@irep-linux:~$ chmod +x practice.sh && ./practice.sh 
+Backing up projects/ to /tmp/backup-2026-12-06.tar.gz 
+Done: 3 files, 12 KB 
+priya@irep-linux:~$ sudo systemctl status cron --no-pager 
+● cron.service - Regular background program processing daemon 
+Loaded: loaded (/usr/lib/systemd/system/cron.service; enabled) 
+Active: active (running) since Sat 2026-12-06 13:41:02 IST 
+priya@irep-linux:~$ 
+Connected · 42 ms · Ubuntu 24.04 · 1 vCPU · 512 MB
+Ctrl+Shift+C copy · Ctrl+Shift+V paste · Ctrl+Shift+Esc leave terminal

@@ -6,6 +6,8 @@ const apiPython =
 
 export default defineConfig({
   testDir: "./e2e",
+  // needs a mocks-on build: run it with playwright.labs.config.ts
+  testIgnore: ["**/labs-visual.spec.ts"],
   globalSetup: "./playwright.global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

@@ -1,0 +1,79 @@
+iP
+IREP Portal
+Dashboard
+Batches
+Schedule
+Attendance
+Approvals
+Assessments
+Mock Interviews
+Code Reviews
+At-Risk Students
+Lab board
+Reports
+Messages
+Live Classroom
+AK
+Arun Kumar
+Trainer
+27
+AK
+Lab board
+Batch
+Live sessions · 24
+Assessments
+Access requests 3
+Usage
+← All assessments
+Deploy and expose a web app · Results
+Export CSV
+Submitted
+24 of 30
+Average score
+38 of 50
+Auto-submitted (time up)
+3
+Not started
+6
+Pass rate by task
+1. Deployment web
+96%
+2. 3 replicas
+88%
+3. NodePort 30080
+54%
+4. Readiness probe
+38%
+Task 4 was hard for most of the batch. Worth covering 
+in the next class.
+By student
+Student
+Score
+Tasks
+Submitted
+Action
+Divya M
+50 / 50
+✓✓✓✓
+2:41 PM
+Feedback
+Priya R
+35 / 50
+✓✓✓✕
+3:12 PM
+Feedback
+Karthik V
+20 / 50
+✓✓✕✕
+3:55 PM · auto
+Give retry
+Yamini L
+—
+Not started
+—
+Remind
+Feedback for Priya R
+Message
+Change score 
+/ 50 (reason needed)
+Save feedback

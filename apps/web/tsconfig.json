@@ -20,7 +20,8 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@irep/api-client": ["../../packages/api-client/src/index.ts"]
+      "@irep/api-client": ["../../packages/api-client/src/index.ts"],
+      "@irep/labs-mock-layer": ["./src/features/labs/mocks/entry.ts"]
     }
   },
   "include": [

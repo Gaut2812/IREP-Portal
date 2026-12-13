@@ -82,6 +82,8 @@ L38 is `active` for the audit writer that already records sensitive actions. Scr
 
 The Master Plan reserved L40–L43 for the labs track. `docs/labs/LABS_FRONTEND_PLAN.md` §13 defines them; each turns `active` in the milestone that adds its tagged test (L40 and L41 in M6, L42 in M7, L43 in M9). Screen 50 is the trainer Lab board (`/trainer/labs`).
 
+Labs frontend v1.5 (2026-12-12): the REST and WebSocket contract is `apps/web/contracts/labs.openapi.yaml` and `labs.ws.md`, mounted at `/api/v1/labs`. **L34 extension, decided 2026-12-12:** graded lab assessment scores (29, set on 50) feed the readiness score, weighted like practice tests; practice labs never do. The L34 row changes when the readiness job reads them (labs backend); until then the contract's `GET /students/{id}/lab-readiness-input` is mocked.
+
 | ID | From | To | Direction | What moves | Trigger | Basis | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | L40 | 50 Lab board | 29 Virtual labs | One way | A published lab assessment appears under "Assigned by your trainer" (title, tasks, window, time limit) | Trainer publishes; opens on schedule | Labs plan | planned |

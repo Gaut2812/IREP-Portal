@@ -1,0 +1,51 @@
+iP
+IREP Portal
+Dashboard
+My Courses
+Coding Lab
+Practice Tests
+Virtual Labs
+Sprint Board
+Mock Interviews
+AI Study Buddy
+My data & consent
+Certificates
+Portfolio
+Live Sessions
+Discussions
+PR
+Priya R
+Student · AI & DS · Sem 5
+39
+PR
+Virtual Labs
+Assessment
+Docker & Kubernetes
+Open until 5:00 PM today
+Deploy and expose a web app
+Set by Arun Kumar · AI & DS · Sem 5 Batch
+Your team's web app must run on Kubernetes. Use the cluster in this lab. Any method is 
+fine: kubectl commands or YAML files.
+Tasks · 50 points
+1. Create a Deployment named web using nginx:1.27
+10 pts
+2. Run 3 replicas, all available
+10 pts
+3. Expose it with a NodePort Service on port 30080
+15 pts
+4. Add a readiness probe on path /
+15 pts
+Before you start
+You have 60 minutes from when you press 
+Start.
+You get a fresh lab. Your practice files are 
+not in it.
+You can check your work 3 times before you 
+submit.
+When time runs out, your work is submitted 
+automatically.
+You have one attempt. Your trainer can give 
+a retry.
+Closes at 5:00 PM. Start before 4:00 PM to 
+get the full hour.
+Start assessment · 60 min

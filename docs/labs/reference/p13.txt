@@ -1,0 +1,50 @@
+iP
+IREP Portal
+Dashboard
+Batches
+Schedule
+Attendance
+Approvals
+Assessments
+Mock Interviews
+Code Reviews
+At-Risk Students
+Lab board
+Reports
+Messages
+Live Classroom
+AK
+Arun Kumar
+Trainer
+27
+AK
+Lab board
+Batch
+Live sessions · 24
+Assessments
+Access requests 3
+Usage
+Students ask for labs or limits beyond their semester. Every decision is logged and the student is notified.
+Approve selected (1)
+Rahul P
+Multi-node cluster
+"I want to practise draining a node for the CKA exam."
+Uses 2 vCPU · 5 GB for up to 90 min · asked 10 min ago
+Valid until
+Deny
+Approve
+Sneha T
+Extra lab time
+"Weekly time used up. Need 2 more hours for my project."
+Used 240 of 240 min this week · asked 1 h ago
+Add
+Deny
+Approve
+Karthik V
+Cyber Range
+"Saturday web security session."
+Rules signed ✓ · Parent co-signed ✓ (under 18) · asked yesterday
+Valid until
+Deny
+Approve
+Decided this week: 7 approved · 1 denied · View history

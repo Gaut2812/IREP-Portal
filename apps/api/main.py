@@ -92,6 +92,11 @@ app.include_router(monthly_cards.router, prefix=settings.API_V1_PREFIX)
 app.include_router(support.router, prefix=settings.API_V1_PREFIX)
 app.include_router(assessments.router, prefix=settings.API_V1_PREFIX)
 app.include_router(labs.router, prefix=settings.API_V1_PREFIX)
+# Labs v1.5 contract (Linux, Docker & K8s) at /api/v1/labs, with the contract's error shape
+from routers import labs_v15  # noqa: E402
+from services.labs_portal import LabsError  # noqa: E402
+app.include_router(labs_v15.router, prefix=settings.API_V1_PREFIX)
+app.add_exception_handler(LabsError, labs_v15.labs_error_handler)
 app.include_router(study_buddy.router, prefix=settings.API_V1_PREFIX)
 app.include_router(certificates.router, prefix=settings.API_V1_PREFIX)
 app.include_router(usage.router, prefix=settings.API_V1_PREFIX)

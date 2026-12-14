@@ -6,7 +6,7 @@ import { API_BASE } from "@/lib/api";
 import { clearKeycloakSession, keycloakLogoutUrl } from "@/lib/oidc";
 
 /** "admin" is IREP staff (API role irep_admin; screens 45-49). */
-export type Role = "student" | "trainer" | "college" | "parent" | "admin";
+export type Role = "student" | "trainer" | "college" | "parent" | "admin" | "employer";
 
 export interface UserProfile {
   id: string;
@@ -35,11 +35,12 @@ interface AuthContextType {
 export function toWebRole(apiRole: string): Role {
   if (apiRole === "college_admin" || apiRole === "placement_officer" || apiRole === "college") return "college";
   if (apiRole === "irep_admin" || apiRole === "super_admin" || apiRole === "admin") return "admin";
-  if (apiRole === "trainer" || apiRole === "parent" || apiRole === "student") return apiRole;
+  if (apiRole === "trainer" || apiRole === "parent" || apiRole === "student" || apiRole === "employer") return apiRole;
   return "student";
 }
 
 const demoProfiles: Record<Role, UserProfile> = {
+  employer: {id:"usr_demo_employer",email:"recruiter@demo.edu",role:"employer",name:"Demo Recruiter",avatar:"DR",college_id:"irep_platform"},
   student: { id: "usr_priya_01", email: "priya.r@demo.edu", role: "student", name: "Priya R", avatar: "PR", college_id: "col_demo_001" },
   trainer: { id: "usr_arun_01", email: "arun.k@demo.edu", role: "trainer", name: "Arun Kumar", avatar: "AK", college_id: "col_demo_001" },
   college: { id: "usr_kavitha_01", email: "admin@demo.edu", role: "college", name: "Dr. Kavitha", avatar: "DC", college_id: "col_demo_001" },
@@ -49,6 +50,7 @@ const demoProfiles: Record<Role, UserProfile> = {
 
 /** Seeded demo credentials used by the "View as" switcher and the Playwright helper. */
 export const DEMO_CREDENTIALS: Record<Role, { identifier: string; password: string; phone?: string }> = {
+  employer: {identifier:"recruiter@demo.edu",password:"password123"},
   student: { identifier: "priya.r@demo.edu", password: "password123" },
   trainer: { identifier: "arun.k@demo.edu", password: "password123" },
   college: { identifier: "admin@demo.edu", password: "password123" },
@@ -151,6 +153,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else if (normalised.role === "college") router.push("/college");
     else if (normalised.role === "parent") router.push("/parent");
     else if (normalised.role === "admin") router.push("/admin/colleges");
+    else if (normalised.role === "employer") router.push("/employer");
   };
 
   const updateLanguagePreference = (language: "en" | "ta") => {
@@ -184,7 +187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login(t, u);
     } catch {
       // API unreachable: fall back to the stored demo profile so the UI still navigates.
-      login("mock_jwt_token_demo", demoProfiles[role]);
+      if (role !== "employer") login("mock_jwt_token_demo", demoProfiles[role]);
     } finally {
       setSwitching(false);
     }

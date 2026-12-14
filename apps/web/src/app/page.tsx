@@ -14,6 +14,8 @@ export default function RootPage() {
     else if (user.role === "trainer") router.replace("/trainer");
     else if (user?.role === "college") router.replace("/college");
     else if (user?.role === "parent") router.replace("/parent");
+    else if (user.role === "admin") router.replace("/admin/colleges");
+    else if (user.role === "employer") router.replace("/employer");
     else router.replace("/student");
   }, [user, isLoaded, router]);
 

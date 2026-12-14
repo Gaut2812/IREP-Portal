@@ -1982,3 +1982,50 @@ class StudentApplication(TenantModel):
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
     review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     student_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("students.id"), unique=True, nullable=True)
+
+
+class EmployerProfile(TenantModel):
+    __tablename__ = "employer_profiles"
+    __table_args__ = (CheckConstraint("status IN ('pending','verified','rejected','suspended')", name="ck_employer_profile_status"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), unique=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    company: Mapped[str] = mapped_column(String(160), nullable=False)
+    representative: Mapped[str] = mapped_column(String(160), nullable=False)
+    evidence_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+class RecruitmentProfile(TenantModel):
+    """A student's current opt-in. Rotate the pseudonym when consent is renewed."""
+    __tablename__ = "recruitment_profiles"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), unique=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), unique=True)
+    skills: Mapped[str] = mapped_column(Text, nullable=False)
+    share_readiness: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    shared_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    revoked_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+class RecruitmentRequest(TenantModel):
+    __tablename__ = "recruitment_requests"
+    __table_args__ = (
+        UniqueConstraint("employer_id","candidate_id",name="uq_recruitment_employer_candidate"),
+        CheckConstraint("status IN ('requested','forwarded','accepted','declined','rejected','withdrawn')",name="ck_recruitment_request_status"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    employer_id: Mapped[str] = mapped_column(String(64), ForeignKey("employer_profiles.id"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    job_title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="requested", index=True)
+    forwarded_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    responded_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+class RecruitmentShortlist(TenantModel):
+    __tablename__ = "recruitment_shortlists"
+    __table_args__ = (UniqueConstraint("employer_id","candidate_id",name="uq_recruitment_shortlist"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    employer_id: Mapped[str] = mapped_column(String(64), ForeignKey("employer_profiles.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)

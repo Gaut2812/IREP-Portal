@@ -1280,6 +1280,10 @@ def init_db_and_seed():
 
         fix_pr_authors(db, "col_demo_001")
 
+        from seed.seed_recruitment import seed_recruitment
+        seed_recruitment(db, example_consent=True)
+        db.flush()
+
         # same as the re-seed path: open at-risk flags for the seeded history
         from services.at_risk import run_rules
         run_rules(db, "col_demo_001")

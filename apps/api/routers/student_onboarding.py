@@ -12,7 +12,7 @@ from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from core.database import get_db
-from core.security import TokenPayload, require_role, is_staff, PLATFORM_TENANT
+from core.security import TokenPayload, require_role, is_staff, PLATFORM_TENANT, oauth2_scheme
 from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, Trainer, User, Student, AuditLog
 from services.audit import record_audit
 from services.invitations import create_invitation
@@ -22,10 +22,10 @@ router=APIRouter(tags=["Student onboarding"])
 STAFF=require_role(["irep_admin"])
 
 def staff_only(user:TokenPayload=Depends(STAFF),db:Session=Depends(get_db),
-               authorization:str|None=Header(default=None)):
+               token:str|None=Depends(oauth2_scheme)):
     # No anonymous development-role fallback for application PII or approvals.
     actual=db.get(User,user.sub)
-    if not authorization or not authorization.lower().startswith("bearer ") or not actual or not actual.is_active or not is_staff(actual.role) or actual.college_id!=PLATFORM_TENANT:
+    if not token or not actual or not actual.is_active or not is_staff(actual.role) or actual.college_id!=PLATFORM_TENANT:
         raise HTTPException(403,"Authenticated IREP staff account required")
     return user
 
@@ -96,8 +96,8 @@ def apply(req:ApplicationIn,request:Request,db:Session=Depends(get_db)):
     name,email,reg=req.name.strip(),req.email.strip().lower(),req.register_no.strip().upper()
     today=datetime.date.today()
     age=today.year-req.date_of_birth.year-((today.month,today.day)<(req.date_of_birth.month,req.date_of_birth.day))
-    if len(name)<2 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or not re.fullmatch(r"[A-Z0-9_-]{2,64}",reg) or not 15<=age<=100:
-        raise HTTPException(422,"Check name, email, register number and date of birth")
+    if len(name)<2 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or not re.fullmatch(r"[A-Z0-9_-]{2,64}",reg) or not 18<=age<=100:
+        raise HTTPException(422,"Check your details. Applicants under 18 must contact IREP for authorized onboarding.")
     active_college(db,req.college_id);department(db,req.college_id,req.branch_id)
     # Same generic result for an existing application/account: no public account probing.
     if conflict(db,email,reg) or db.scalar(select(StudentApplication.id).where(

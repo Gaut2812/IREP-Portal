@@ -1,7 +1,7 @@
 import datetime
 import bcrypt
 from typing import Optional, List
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel
@@ -107,6 +107,7 @@ def demo_auth_allowed() -> bool:
 async def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     x_demo_role: Optional[str] = Header(default=None, alias="X-Demo-Role"),
+    request: Request = None,
 ) -> TokenPayload:
     """Resolve the caller from the bearer JWT.
 
@@ -118,6 +119,11 @@ async def get_current_user(
     """
     payload = _payload_from_token(token) if token else None
     if payload:
+        if payload.role == "employer":
+            path = request.url.path if request is not None else ""
+            prefix = settings.API_V1_PREFIX
+            if path != prefix + "/auth/me" and not path.startswith(prefix + "/recruitment/employer/"):
+                raise HTTPException(403, "Employer access is limited to recruitment")
         # A deactivated (or deleted) account is refused at once, not when its token expires.
         from starlette.concurrency import run_in_threadpool
         from core.active_users import is_active
@@ -139,6 +145,8 @@ async def get_current_user(
         )
 
     role = normalize_role((x_demo_role or "student").strip().lower()) or "student"
+    if role == "employer":
+        raise HTTPException(401, "Employer sign-in required")
     profile = DEMO_PROFILES.get(role, DEMO_PROFILES["student"])
     return TokenPayload(college_id=settings.DEFAULT_COLLEGE_ID, **profile)
 
@@ -179,7 +187,7 @@ def websocket_user(token: Optional[str]) -> Optional[TokenPayload]:
         payload = _payload_from_token(token)
     except HTTPException:
         return None
-    if payload is None:
+    if payload is None or payload.role == "employer":
         return None
     from core.active_users import is_active
     return payload if is_active(payload.sub) else None

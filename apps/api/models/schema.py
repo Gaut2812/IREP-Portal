@@ -1,6 +1,6 @@
 import datetime
 from typing import Optional, List
-from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, false
+from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from core.database import TenantModel
 
@@ -1960,3 +1960,25 @@ class LiveReaction(TenantModel):
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("sessions.id", name="fk_live_reaction_session"), index=True)
     user_id: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(8), nullable=False)
+
+
+class StudentApplication(TenantModel):
+    """Self-registration intake. Only staff verification and allocation create a native account."""
+    __tablename__ = "student_applications"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_student_application_email"),
+        UniqueConstraint("register_no", name="uq_student_application_register"),
+        CheckConstraint("status IN ('pending','verified','rejected','allocated')", name="ck_student_application_status"),
+        CheckConstraint("semester BETWEEN 2 AND 7", name="ck_student_application_semester"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    register_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    branch_id: Mapped[str] = mapped_column(String(64), ForeignKey("branches.id"), nullable=False)
+    semester: Mapped[int] = mapped_column(Integer, nullable=False)
+    date_of_birth: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    student_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("students.id"), unique=True, nullable=True)

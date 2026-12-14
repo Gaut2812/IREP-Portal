@@ -1,0 +1,19 @@
+# Native integration status (master-based)
+Base: 961f738dbf33c5452e70d3fbb2f708ba0510bf87. Existing UI components, original database and normal routes are authoritative. No V2 preview imports or environment flags.
+## Included in this change
+- Student application submission, duplicate handling, staff verification, matching same-college batch allocation, native Student/User records and existing invitation flow.
+- Staff application screen, original login registration link, one additive migration.
+- Non-destructive check/repair for the four canonical seeded trainer profiles. Existing passwords and assignments are retained.
+- Isolated regression test; run on a disposable test database. No tests executed by this commit author.
+## Local startup
+Use the original apps/api/venv and .env. Confirm local database first; do not use a production URL. Back up the database. Do not delete, stamp, or reset it.
+The original `python -m seed.repair_demo_profiles` command is read-only by default. Add `--repair` only after reviewing its output; it creates missing known demo trainer profiles and never resets passwords. If the original database is empty, use the original seed/run_seed.py only on the empty local demo database. The full legacy seed refresh deliberately resets some demo activity, OTP history and billing state and must not run on a populated database you need to preserve.
+Use `python -m alembic upgrade head`, `python -m uvicorn main:app --reload --port 8000`, and `pnpm dev --port 3000`. If the database uses the older, incompatible migration chain or lacks a trustworthy Alembic revision, stop; a reviewed copy-based migration is required.
+## Outstanding integration gates (not completed)
+- Native cross-college program cohorts and membership-scoped authorization across every learning route, then IREP-only trainer and batch management and removal of college training mutations. Existing tenant boundaries are intentionally preserved.
+- Native employer verification, consent, discovery and college-mediated recruitment; no V2 employer profiles copied.
+- Student correction/status and privacy retention, verified real email delivery, and approved policy for readiness when evidence is missing. Existing dashboard schema uses integer readiness fields; new application records start with zero/no evaluation.
+- Native trainer-owned course/assessment publishing, projects, messaging and other workflows must be checked against the target 63-screen inventory. Existing functionality is retained, not automatically verified.
+- Extend original seed fixture coverage with employer and recruitment records after implementing those features. No fabricated readiness or grades.
+- Real provider integration, migration rehearsal, frontend typecheck/build, API contract regeneration, full original tests and browser tests for all roles/screens. Do not report completion until passed.
+- Local uncommitted Codex changes are unavailable to the GitHub connector; this branch is built directly from master and must not overwrite them.

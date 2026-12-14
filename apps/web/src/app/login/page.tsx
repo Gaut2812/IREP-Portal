@@ -322,6 +322,7 @@ export default function LoginPage() {
             </button>
           </form>
 
+          <div className="pt-2 text-center"><a href="/register" className="text-xs font-semibold text-brand hover:underline">New student? Apply for training</a></div>
           {/* Footer remark */}
           <div className="pt-2 text-center text-caption text-muted">
             {t("login.parent_help")}

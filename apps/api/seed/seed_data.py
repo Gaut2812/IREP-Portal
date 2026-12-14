@@ -545,6 +545,10 @@ def init_db_and_seed():
         # Check if already seeded
         result = db.execute(select(College).filter_by(id="col_demo_001")).scalar_one_or_none()
         if result:
+            # Restore only missing canonical demo trainer profiles, never reset credentials.
+            from seed.repair_demo_profiles import repair_demo_trainers
+            repair_demo_trainers(db)
+            db.flush()
             # Check if all 18 TestCases are present for the problem
             tc_existing = db.execute(select(TestCase).filter_by(problem_id="prob_connected_components")).scalars().all()
             if len(tc_existing) < 18:

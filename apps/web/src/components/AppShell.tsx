@@ -143,6 +143,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   // IREP staff (screens 45-49)
   const adminNav = [
     { label: t("nav.colleges"), href: "/admin/colleges", icon: Building2 },
+    { label: "Student applications", href: "/admin/student-applications", icon: UserCog },
     { label: t("nav.content_library"), href: "/admin/content", icon: BookOpen },
     { label: t("nav.usage_billing"), href: "/admin/usage", icon: Cpu },
     { label: t("nav.audit_consent"), href: "/admin/audit", icon: ShieldCheck },

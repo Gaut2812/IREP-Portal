@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 
 /** "super" is the super admin (API role super_admin, web role admin); "admin" is plain IREP staff. */
-export type DemoRole = "student" | "trainer" | "college" | "parent" | "admin" | "super";
+export type DemoRole = "student" | "trainer" | "college" | "parent" | "admin" | "super" | "employer";
 
 const API_BASE = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 
@@ -15,6 +15,7 @@ const CREDENTIALS: Record<DemoRole, { identifier: string; password: string; phon
   parent: { identifier: "ramesh.k@example.com", password: "password123", phone: "9876543210" },
   admin: { identifier: "staff@irep.demo", password: "password123" },
   super: { identifier: "super@irep.demo", password: "password123" },
+  employer: { identifier: "recruiter@demo.edu", password: "password123" },
 };
 
 // OTP requests are rate limited per phone. Reuse real sessions across worker

@@ -23,3 +23,8 @@ Use `python -m alembic upgrade head`, `python -m uvicorn main:app --reload --por
 
 ## Trainer-owned course increment
 - Existing Course, Lesson, LessonProgress and SkillScore tables are reused. Trainer drafts are linked to an assigned active native batch and owning trainer. Students use the unchanged original My Courses and course reader, and published trainer lessons are immutable. A missing skill row can now be created when completing a lesson. Original library courses remain visible, with their original design and media. Trainer video upload, cross-college course sharing and complete UI/browser validation are still pending.
+
+## Employer usability increment
+- Segment-aware sidebar selection (request and requests are distinct). Candidate detail highlights Talent discovery.
+- Employer dashboard counts from the eligible database scope; API search and pagination, duplicate guard, status tracking, representative editing without changing verified company identity/email.
+- Optional synthetic recruitment seed for exact original demo identities; run only on fictional data. Existing consent is never overwritten. No schema changes. Added API regression assertions; execution remains required.

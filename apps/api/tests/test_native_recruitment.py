@@ -29,7 +29,12 @@ def test_recruitment_routing_and_consent():
         r.share(db,student,"Python, SQL",True)
         p=db.scalar(select(RecruitmentProfile));candidate_id=p.candidate_id
         assert r.profile_out(db,r.verified_employer(db,employer),p,db.get(Student,"s1"))["readiness"] is None
+        assert r.employer_summary(db,employer)["available_candidates"]==1
         rid=r.create_request(db,employer,candidate_id,"Intern","Demo role")
+        assert r.employer_summary(db,employer)["awaiting_college"]==1
+        assert r.employer_request_page(db,employer,status="requested")["items"][0]["id"]==rid
+        assert r.employer_request_page(db,employer,status="forwarded")["items"]==[]
+        assert r.profile_out(db,r.verified_employer(db,employer),p,db.get(Student,"s1"))["request_id"]==rid
         assert r.rows_for(db,student,"student")==[]
         with pytest.raises(HTTPException):r.decide(db,wrong,rid,"forwarded","college")
         db.rollback()
@@ -37,8 +42,12 @@ def test_recruitment_routing_and_consent():
         assert r.rows_for(db,student,"student")[0]["status"]=="forwarded"
         r.decide(db,student,rid,"accepted","student")
         assert r.rows_for(db,employer,"employer")[0]["status"]=="accepted"
+        assert r.employer_summary(db,employer)["interested"]==1
         r.revoke(db,student)
         assert r.rows_for(db,employer,"employer")[0]["status"]=="withdrawn"
+        assert r.employer_summary(db,employer)["available_candidates"]==0
+        assert r.employer_summary(db,employer)["interested"]==0
+        assert r.employer_request_page(db,employer,status="withdrawn")["items"][0]["id"]==rid
         with pytest.raises(HTTPException):r.candidate(db,candidate_id)
         r.share(db,student,"Python",False)
         assert db.scalar(select(RecruitmentProfile)).candidate_id!=candidate_id

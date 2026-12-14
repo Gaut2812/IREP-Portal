@@ -3,7 +3,7 @@ import datetime
 import re
 import uuid
 from fastapi import HTTPException
-from sqlalchemy import select, update, delete, func
+from sqlalchemy import select, update, delete, func, case, and_
 from sqlalchemy.orm import Session
 from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, SessionAttendance
 from core.security import TokenPayload, PLATFORM_TENANT
@@ -48,6 +48,58 @@ def verified_employer(db,actor):
         fail("Verified employer required",403)
     return e
 
+def eligible_candidates():
+    """Single source of truth for discovery, shortlist and dashboard counts."""
+    today=datetime.date.today()
+    try:
+        cutoff=today.replace(year=today.year-18)
+    except ValueError:
+        cutoff=today.replace(year=today.year-18,day=28)
+    return select(RecruitmentProfile.candidate_id).join(
+        Student,Student.id==RecruitmentProfile.student_id).join(
+        User,User.id==Student.user_id).join(College,College.id==Student.college_id).where(
+        RecruitmentProfile.revoked_at.is_(None),RecruitmentProfile.college_id==Student.college_id,
+        User.is_active.is_(True),User.role=="student",User.college_id==Student.college_id,
+        College.status=="active",College.id!=PLATFORM_TENANT,Student.date_of_birth<=cutoff)
+
+def employer_request_query(employer_id):
+    eligible=eligible_candidates().add_columns(Student.id.label("student_id"),
+        Student.college_id.label("college_id")).subquery()
+    status=case((eligible.c.candidate_id.is_(None),"withdrawn"),else_=RecruitmentRequest.status)
+    return select(RecruitmentRequest,status.label("effective_status")).outerjoin(eligible,and_(
+        eligible.c.candidate_id==RecruitmentRequest.candidate_id,
+        eligible.c.student_id==RecruitmentRequest.student_id,
+        eligible.c.college_id==RecruitmentRequest.college_id)).where(
+        RecruitmentRequest.employer_id==employer_id)
+
+def employer_summary(db,actor):
+    e=verified_employer(db,actor)
+    eligible=eligible_candidates().subquery()
+    available=db.scalar(select(func.count()).select_from(eligible))
+    saved=db.scalar(select(func.count()).select_from(RecruitmentShortlist).join(
+        eligible,eligible.c.candidate_id==RecruitmentShortlist.candidate_id).where(
+        RecruitmentShortlist.employer_id==e.id))
+    q=employer_request_query(e.id).subquery()
+    counts=dict(db.execute(select(q.c.effective_status,func.count()).group_by(q.c.effective_status)).all())
+    return {"available_candidates":available,"shortlisted":saved,
+        "total_requests":sum(counts.values()),"awaiting_college":counts.get("requested",0),
+        "awaiting_student":counts.get("forwarded",0),"interested":counts.get("accepted",0)}
+
+def employer_request_page(db,actor,offset=0,status=None,limit=25):
+    e=verified_employer(db,actor)
+    q=employer_request_query(e.id)
+    if status:
+        q=q.where(q.selected_columns.effective_status==status)
+    rows=db.execute(q.order_by(RecruitmentRequest.created_at.desc(),RecruitmentRequest.id).offset(offset).limit(limit+1)).all()
+    items=[]
+    for row,state in rows[:limit]:
+        unavailable=state=="withdrawn"
+        items.append({"id":row.id,"status":state,"job_title":"Withdrawn or unavailable opportunity" if unavailable else row.job_title,
+            "candidate_id":row.candidate_id,"message":None if unavailable else row.message,
+            "created_at":row.created_at.isoformat(),"forwarded_at":row.forwarded_at.isoformat() if row.forwarded_at else None,
+            "responded_at":row.responded_at.isoformat() if row.responded_at else None})
+    return {"items":items,"has_more":len(rows)>limit}
+
 def current_profile(db,student):
     return db.scalar(select(RecruitmentProfile).where(RecruitmentProfile.student_id==student.id))
 
@@ -75,8 +127,10 @@ def profile_out(db,e,p,st):
             SessionAttendance.status.in_(["Present","Absent","Partial"])))
         if snap and snap.config_version==config.version and all(k in skills for k in weights if k!="attendance") and ("attendance" not in weights or has_attendance):
             score={"score":snap.score,"recorded_on":snap.snapshot_date.isoformat()}
+    existing=db.scalar(select(RecruitmentRequest.id).where(
+        RecruitmentRequest.employer_id==e.id,RecruitmentRequest.candidate_id==p.candidate_id))
     return {"candidate_id":p.candidate_id,"college":c.name,"program":st.track,"skills":p.skills,
-            "readiness":score,"saved":saved}
+            "readiness":score,"saved":saved,"request_id":existing}
 
 def share(db,actor,skills,share_readiness):
     st=student_identity(db,actor)

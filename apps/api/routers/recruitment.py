@@ -3,7 +3,7 @@ import datetime
 import re
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select, update, delete, func
+from sqlalchemy import select, update, delete, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from core.database import get_db
@@ -45,6 +45,8 @@ class DecisionIn(Input):
     decision:str=Field(pattern="^(forwarded|rejected|accepted|declined)$")
 class SaveIn(Input):
     saved:bool=Field(strict=True)
+class RepresentativeIn(Input):
+    representative:str=Field(min_length=2,max_length=160)
 
 @router.post("/registration/employers",status_code=202)
 def register(req:CompanyIn,request:Request,db:Session=Depends(get_db)):
@@ -107,22 +109,40 @@ def company(user=Depends(EMPLOYER),db:Session=Depends(get_db)):
     e=r.verified_employer(db,user)
     return {"company":e.company,"representative":e.representative,"email":e.email,"status":e.status}
 
+@router.put("/recruitment/employer/profile")
+def update_company(req:RepresentativeIn,user=Depends(EMPLOYER),db:Session=Depends(get_db)):
+    e=r.verified_employer(db,user);r.lock(db,EmployerProfile,e.id);e=r.verified_employer(db,user)
+    name=r.clean(req.representative,160)
+    if len(name)<2:r.fail("Enter the representative name",422)
+    account=db.get(User,user.sub)
+    e.representative=name;account.name=name
+    record_audit(db,user,"employer.representative_updated","employer",e.id,{},college_id=PLATFORM_TENANT)
+    db.commit()
+    return {"company":e.company,"representative":e.representative,"email":e.email,"status":e.status}
+
+@router.get("/recruitment/employer/dashboard")
+def dashboard(user=Depends(EMPLOYER),db:Session=Depends(get_db)):
+    return r.employer_summary(db,user)
+
 @router.get("/recruitment/employer/candidates")
-def candidates(user=Depends(EMPLOYER),db:Session=Depends(get_db),offset:int=Query(0,ge=0),saved:bool=False):
+def candidates(user=Depends(EMPLOYER),db:Session=Depends(get_db),offset:int=Query(0,ge=0),saved:bool=False,
+               q:str=Query("",max_length=100),college:str=Query("",max_length=160),program:str=Query("",max_length=100)):
     e=r.verified_employer(db,user)
-    q=select(RecruitmentProfile.candidate_id).join(Student,Student.id==RecruitmentProfile.student_id).join(
-        User,User.id==Student.user_id).join(College,College.id==Student.college_id).where(
-        RecruitmentProfile.revoked_at.is_(None),RecruitmentProfile.college_id==Student.college_id,
-        User.is_active.is_(True),User.role=="student",User.college_id==Student.college_id,College.status=="active",
-        Student.date_of_birth.is_not(None))
-    if saved:q=q.where(select(RecruitmentShortlist.id).where(
+    query=r.eligible_candidates()
+    if saved:query=query.where(select(RecruitmentShortlist.id).where(
         RecruitmentShortlist.employer_id==e.id,RecruitmentShortlist.candidate_id==RecruitmentProfile.candidate_id).exists())
-    ids=db.scalars(q.order_by(RecruitmentProfile.candidate_id).offset(offset).limit(50)).all()
+    if q.strip():
+        term=q.strip().lower()
+        query=query.where(or_(func.lower(RecruitmentProfile.skills).contains(term,autoescape=True),
+            func.lower(College.name).contains(term,autoescape=True),func.lower(Student.track).contains(term,autoescape=True)))
+    if college.strip():query=query.where(func.lower(College.name).contains(college.strip().lower(),autoescape=True))
+    if program.strip():query=query.where(func.lower(Student.track).contains(program.strip().lower(),autoescape=True))
+    ids=db.scalars(query.order_by(RecruitmentProfile.candidate_id).offset(offset).limit(51)).all()
     items=[]
-    for cid in ids:
+    for cid in ids[:50]:
         try:p,st=r.candidate(db,cid);items.append(r.profile_out(db,e,p,st))
         except HTTPException:continue
-    return {"items":items,"has_more":len(ids)==50}
+    return {"items":items,"has_more":len(ids)>50}
 
 @router.get("/recruitment/employer/candidates/{cid}")
 def candidate(cid:str,user=Depends(EMPLOYER),db:Session=Depends(get_db)):
@@ -139,8 +159,9 @@ def save(cid:str,req:SaveIn,user=Depends(EMPLOYER),db:Session=Depends(get_db)):
     db.commit();return {"saved":req.saved}
 
 @router.get("/recruitment/employer/requests")
-def employer_requests(user=Depends(EMPLOYER),db:Session=Depends(get_db)):
-    return {"items":r.rows_for(db,user,"employer")}
+def employer_requests(user=Depends(EMPLOYER),db:Session=Depends(get_db),offset:int=Query(0,ge=0),
+                      status:str|None=Query(None,pattern="^(requested|forwarded|accepted|declined|rejected|withdrawn)$")):
+    return r.employer_request_page(db,user,offset,status)
 @router.post("/recruitment/employer/requests",status_code=201)
 def create(req:RequestIn,user=Depends(EMPLOYER),db:Session=Depends(get_db)):
     try:return {"id":r.create_request(db,user,req.candidate_id,req.job_title,req.message)}

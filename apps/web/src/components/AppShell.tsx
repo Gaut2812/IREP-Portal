@@ -194,7 +194,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       <nav className={cn("flex-1 min-h-0 py-2 space-y-0.5 overflow-y-auto scrollbar-none", compact ? "px-2" : "px-3")} aria-label={t("shell.main_menu")}>
         {currentNav.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href || (!homes.includes(item.href) && pathname.startsWith(item.href));
+          const isActive = pathname === item.href || (!homes.includes(item.href) && pathname.startsWith(item.href + "/")) || (item.href === "/employer/candidates" && pathname.startsWith("/employer/candidate/"));
           return (
             <Link key={item.href} href={item.href} aria-current={isActive ? "page" : undefined}
               title={compact ? item.label : undefined} aria-label={compact ? item.label : undefined}

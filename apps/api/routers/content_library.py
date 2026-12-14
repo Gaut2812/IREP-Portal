@@ -347,7 +347,7 @@ def my_courses(lang: str = "en", current_user: TokenPayload = Depends(STUDENT), 
     done = dict(db.execute(select(Lesson.course_id, func.count(LessonProgress.id)).join(Lesson, Lesson.id == LessonProgress.lesson_id)
                            .where(LessonProgress.student_id == st.id).group_by(Lesson.course_id)).all())
     nxt = _next_lessons(db, st, [c.id for c in courses])
-    last = _last_course(db, st)
+    last = _last_course(db, st, [c.id for c in courses])
     return {"semester": st.semester, "track": st.track, "continue_course_id": last, "courses": [{
         "id": c.id, "title": _pick(c.title_en, c.title_ta, lang), "track": c.track, "skill_key": c.skill_key,
         "description": _pick(c.description_en, c.description_ta, lang), "thumbnail_url": _signed(c.thumbnail_key),
@@ -367,10 +367,10 @@ def _next_lessons(db: Session, st: Student, course_ids: list) -> dict:
     return out
 
 
-def _last_course(db: Session, st: Student) -> Optional[str]:
+def _last_course(db: Session, st: Student, course_ids: list) -> Optional[str]:
     """The course of the student's most recently finished lesson (the one to continue)."""
     row = db.execute(select(Lesson.course_id).join(LessonProgress, LessonProgress.lesson_id == Lesson.id)
-                     .where(LessonProgress.student_id == st.id).order_by(LessonProgress.completed_at.desc())).first()
+                     .where(LessonProgress.student_id == st.id, Lesson.course_id.in_(course_ids or ["_"])).order_by(LessonProgress.completed_at.desc())).first()
     return row[0] if row else None
 
 
@@ -404,6 +404,11 @@ def complete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STUDENT
     l = db.execute(select(Lesson).where(Lesson.id == lesson_id)).scalar_one_or_none()
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+    # Serialize completion for a student, then recheck scope before writing.
+    from sqlalchemy import update
+    from models.schema import Student
+    db.execute(update(Student).where(Student.id==st.id).values(id=Student.id))
+    db.expire(st)
     c = _visible_course(db, st, l.course_id)
     existing = db.execute(select(LessonProgress).where(LessonProgress.student_id == st.id, LessonProgress.lesson_id == l.id)).scalar_one_or_none()
     if existing is None:

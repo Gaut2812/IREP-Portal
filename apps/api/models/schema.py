@@ -767,6 +767,7 @@ class AuditLog(TenantModel):
 class Course(TenantModel):
     """Screen 46: library course (platform tenant). Students read published ones (screen 11)."""
     __tablename__ = "courses"
+    __table_args__ = (CheckConstraint("(batch_id IS NULL AND author_trainer_id IS NULL) OR (batch_id IS NOT NULL AND author_trainer_id IS NOT NULL)", name="ck_course_training_scope"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title_en: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -780,6 +781,8 @@ class Course(TenantModel):
     description_ta: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     thumbnail_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)     # services/storage keys, served signed
     intro_video_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("batches.id", name="fk_course_batch"), nullable=True,index=True)
+    author_trainer_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_course_trainer"), nullable=True,index=True)
 
 
 class Lesson(TenantModel):

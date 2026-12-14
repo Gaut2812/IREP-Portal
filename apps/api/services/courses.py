@@ -1,18 +1,23 @@
 """My courses (screen 11) and its effect on the dashboard skill bars (link L33)."""
 from typing import List
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, and_, or_
+import uuid
 from sqlalchemy.orm import Session
 
 from core.security import PLATFORM_TENANT
-from models.schema import Course, Lesson, LessonProgress, SkillScore, Student
+from models.schema import Course, Lesson, LessonProgress, SkillScore, Student, Batch
 
 
 def visible_courses(db: Session, student: Student) -> List[Course]:
-    """Published library courses for the student's semester and track (platform tenant, read-only)."""
+    """Keep existing library content, plus published courses assigned to the native active batch."""
+    library=and_(Course.college_id==PLATFORM_TENANT,Course.batch_id.is_(None),Course.author_trainer_id.is_(None))
+    assigned=and_(Course.college_id==student.college_id,Course.batch_id==student.batch_id,
+        Course.author_trainer_id.is_not(None),select(Batch.id).where(
+            Batch.id==Course.batch_id,Batch.college_id==student.college_id,Batch.is_active.is_(True)).exists())
     return db.execute(select(Course).where(
-        Course.college_id == PLATFORM_TENANT, Course.status == "published", Course.semester == student.semester,
-        Course.track.in_([student.track, "All"])).order_by(Course.title_en)).scalars().all()
+        or_(library,assigned),Course.status=="published",Course.semester==student.semester,
+        Course.track.in_([student.track,"All"])).order_by(Course.title_en)).scalars().all()
 
 
 def skill_progress(db: Session, student: Student, skill_key: str) -> int:
@@ -30,6 +35,15 @@ def feed_skill_bar(db: Session, student: Student, skill_key: str) -> int:
     """L33: the skill bar never drops below course completion for that skill."""
     pct = skill_progress(db, student, skill_key)
     row = db.execute(select(SkillScore).where(SkillScore.student_id == student.id, SkillScore.skill_key == skill_key)).scalar_one_or_none()
-    if row is not None and pct > row.percentage:
-        row.percentage = pct
-    return row.percentage if row is not None else pct
+    if row is None:
+        from services.readiness import SKILL_LABELS
+        labels=SKILL_LABELS.get(skill_key)
+        if not labels:
+            return pct
+        row=SkillScore(id="skill_"+uuid.uuid4().hex,college_id=student.college_id,student_id=student.id,
+            skill_key=skill_key,label_en=labels["en"],label_ta=labels["ta"],color=labels["color"],
+            percentage=pct,sort_order=list(SKILL_LABELS).index(skill_key))
+        db.add(row)
+    elif pct>row.percentage:
+        row.percentage=pct
+    return row.percentage

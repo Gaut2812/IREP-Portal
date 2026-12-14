@@ -43,6 +43,15 @@ export const NotificationBell: React.FC = () => {
     refreshCount();
   }, [refreshCount, pathname, user?.id, token]);
 
+  // Employer recruitment updates arrive without navigation or a WebSocket.
+  useEffect(() => {
+    if (user?.role !== "employer" || !token) return;
+    const poll = () => { if (!document.hidden) void refreshCount(); };
+    const timer = window.setInterval(poll, 30000);
+    window.addEventListener("focus", poll);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", poll); };
+  }, [user?.role, user?.id, token, refreshCount]);
+
   // a different signed-in user never sees the previous user's list
   useEffect(() => {
     setItems([]);

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, SessionAttendance
 from core.security import TokenPayload, PLATFORM_TENANT
 from services.audit import record_audit
+from services.notifications import notify_user, notify_users
 from services import readiness, consent
 
 OPEN=("requested","forwarded","accepted")
@@ -158,6 +159,12 @@ def revoke(db,actor):
     p=current_profile(db,st)
     if p and not p.revoked_at:
         p.revoked_at=now()
+        employer_ids=db.scalars(select(RecruitmentRequest.employer_id).where(
+            RecruitmentRequest.student_id==st.id,RecruitmentRequest.status.in_(OPEN)).distinct()).all()
+        for eid in employer_ids:
+            notify_employer(db,db.get(EmployerProfile,eid),"Recruitment request no longer available","A candidate withdrew recruitment sharing. Check Request tracking.")
+        if employer_ids:
+            notify_college(db,st.college_id,"Recruitment sharing withdrawn","A student withdrew recruitment sharing; related open requests are closed.")
         db.execute(update(RecruitmentRequest).where(RecruitmentRequest.student_id==st.id,
             RecruitmentRequest.status.in_(OPEN)).values(status="withdrawn"))
         db.execute(delete(RecruitmentShortlist).where(RecruitmentShortlist.candidate_id==p.candidate_id))
@@ -170,6 +177,23 @@ def lock_candidate(db,actor,cid):
     p,st=candidate(db,cid)
     return e,p,st
 
+def notify_employer(db, employer, title, body, link="/employer/requests"):
+    """In-app only; no candidate name, contact details or private data in notifications."""
+    user=db.get(User,employer.user_id) if employer and employer.user_id else None
+    if user and user.is_active and user.role=="employer" and user.college_id==PLATFORM_TENANT:
+        notify_user(db,user.id,title,body,kind="recruitment",link=link)
+
+def notify_college(db,college_id,title,body):
+    recipients=db.scalars(select(User.id).where(User.college_id==college_id,
+        User.role=="college_admin",User.is_active.is_(True))).all()
+    notify_users(db,recipients,title,body,kind="recruitment",link="/college/recruitment")
+
+def notify_student(db,student_id,title,body):
+    student=db.get(Student,student_id)
+    user=db.get(User,student.user_id) if student else None
+    if user and user.is_active and user.role=="student" and user.college_id==student.college_id:
+        notify_user(db,user.id,title,body,kind="recruitment",link="/student/recruitment")
+
 def create_request(db,actor,cid,title,message):
     e,p,st=lock_candidate(db,actor,cid)
     if db.scalar(select(RecruitmentRequest.id).where(RecruitmentRequest.employer_id==e.id,RecruitmentRequest.candidate_id==cid)):
@@ -178,6 +202,8 @@ def create_request(db,actor,cid,title,message):
         candidate_id=cid,job_title=clean(title,160),message=clean(message,1000),status="requested")
     db.add(r);db.flush()
     record_audit(db,actor,"recruitment.requested","recruitment_request",r.id,{},college_id=st.college_id)
+    notify_employer(db,e,"Recruitment request submitted","Your request is awaiting college review.")
+    notify_college(db,st.college_id,"New recruitment request","A verified employer has submitted an opportunity for review.")
     db.commit();return r.id
 
 def request_row(db,rid):
@@ -206,13 +232,24 @@ def decide(db,actor,rid,decision,role):
         if student_identity(db,actor).id!=r.student_id:fail("Request unavailable",404)
         allowed=("accepted","declined");old="forwarded"
     if decision not in allowed:fail("Invalid decision",422)
-    r=lock_request(db,r);valid_request(db,r)
+    r=lock_request(db,r);employer=valid_request(db,r)
     if r.status==decision:return
     if r.status!=old:fail("Request is not awaiting this decision")
     r.status=decision
     if decision=="forwarded":r.forwarded_at=now()
     if role=="student":r.responded_at=now()
     record_audit(db,actor,"recruitment."+decision,"recruitment_request",r.id,{},college_id=r.college_id)
+    updates={
+        "forwarded":("College forwarded your request","Your request is awaiting a student response."),
+        "rejected":("College rejected your request","Review the outcome in Request tracking."),
+        "accepted":("Student expressed interest","The student is interested in your opportunity. This is not a hiring decision."),
+        "declined":("Student declined your request","Review the outcome in Request tracking."),
+    }
+    notify_employer(db,employer,*updates[decision])
+    if decision=="forwarded":
+        notify_student(db,r.student_id,"New recruitment opportunity","Your college forwarded an opportunity. Review it in Recruitment profile.")
+    elif role=="student":
+        notify_college(db,r.college_id,"Student responded to recruitment request","A student has responded. Review Recruitment requests for the latest status.")
     db.commit()
 
 def withdraw(db,actor,rid):
@@ -223,6 +260,10 @@ def withdraw(db,actor,rid):
     if r.status not in OPEN:fail("Request is already closed")
     r.status="withdrawn"
     record_audit(db,actor,"recruitment.withdrawn","recruitment_request",r.id,{},college_id=r.college_id)
+    notify_employer(db,e,"Recruitment request withdrawn","You withdrew a recruitment request.")
+    notify_college(db,r.college_id,"Recruitment request withdrawn","An employer withdrew a recruitment request.")
+    if r.forwarded_at:
+        notify_student(db,r.student_id,"Recruitment opportunity withdrawn","An opportunity previously forwarded to you has been withdrawn.")
     db.commit()
 
 def rows_for(db,actor,role):

@@ -5,7 +5,7 @@ from sqlalchemy import select
 from core.database import SessionLocal
 from core.config import settings
 from core.security import get_password_hash, PLATFORM_TENANT
-from models.schema import User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, College
+from models.schema import User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, College, Notification
 from seed.repair_demo_profiles import local_demo_database
 from services.consent import is_minor
 from services.recruitment import now
@@ -28,6 +28,14 @@ def seed_recruitment(db,example_consent=False):
         db.add(EmployerProfile(id=eid,college_id=PLATFORM_TENANT,user_id=uid,email="recruiter@demo.edu",
             company="Fictional Demo Technologies",representative="Demo Recruiter",evidence_ref="FICTIONAL-SEED",
             status="verified",review_reason="Synthetic demo only"))
+        db.flush()
+    profile=db.get(EmployerProfile,eid)
+    account=db.get(User,uid)
+    if profile.status=="verified" and account.is_active and not db.get(Notification,"ntf_demo_employer_welcome"):
+        db.add(Notification(id="ntf_demo_employer_welcome",college_id=PLATFORM_TENANT,user_id=uid,
+            kind="recruitment",title_en="Welcome to IREP recruitment",
+            body_en="Your fictional demo employer is verified. Discover talent or review recruitment requests.",
+            link="/employer/candidates",channel="in_app",delivery_status="delivered"))
         db.flush()
     if example_consent:
         # Only the exact identities from the original synthetic demo cohort.

@@ -6,7 +6,7 @@ from sqlalchemy import create_engine,select
 from sqlalchemy.orm import Session
 from core.database import Base
 from core.security import TokenPayload
-from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile
+from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, Notification
 from services import recruitment as r
 
 @pytest.fixture(scope="session",autouse=True)
@@ -32,6 +32,7 @@ def test_recruitment_routing_and_consent():
         assert r.employer_summary(db,employer)["available_candidates"]==1
         rid=r.create_request(db,employer,candidate_id,"Intern","Demo role")
         assert r.employer_summary(db,employer)["awaiting_college"]==1
+        assert db.scalar(select(Notification).where(Notification.user_id=="emp")).title_en=="Recruitment request submitted"
         assert r.employer_request_page(db,employer,status="requested")["items"][0]["id"]==rid
         assert r.employer_request_page(db,employer,status="forwarded")["items"]==[]
         assert r.profile_out(db,r.verified_employer(db,employer),p,db.get(Student,"s1"))["request_id"]==rid
@@ -39,13 +40,18 @@ def test_recruitment_routing_and_consent():
         with pytest.raises(HTTPException):r.decide(db,wrong,rid,"forwarded","college")
         db.rollback()
         r.decide(db,college,rid,"forwarded","college")
+        r.decide(db,college,rid,"forwarded","college")
+        assert len(db.scalars(select(Notification).where(Notification.user_id=="emp",Notification.title_en=="College forwarded your request")).all())==1
         assert r.rows_for(db,student,"student")[0]["status"]=="forwarded"
         r.decide(db,student,rid,"accepted","student")
         assert r.rows_for(db,employer,"employer")[0]["status"]=="accepted"
         assert r.employer_summary(db,employer)["interested"]==1
+        assert db.scalar(select(Notification).where(Notification.user_id=="emp",Notification.title_en=="Student expressed interest")).college_id=="irep_platform"
         r.revoke(db,student)
         assert r.rows_for(db,employer,"employer")[0]["status"]=="withdrawn"
         assert r.employer_summary(db,employer)["available_candidates"]==0
+        assert db.scalar(select(Notification).where(Notification.user_id=="emp",Notification.title_en=="Recruitment request no longer available")) is not None
+        assert db.scalars(select(Notification).where(Notification.user_id=="wrong")).all()==[]
         assert r.employer_summary(db,employer)["interested"]==0
         assert r.employer_request_page(db,employer,status="withdrawn")["items"][0]["id"]==rid
         with pytest.raises(HTTPException):r.candidate(db,candidate_id)

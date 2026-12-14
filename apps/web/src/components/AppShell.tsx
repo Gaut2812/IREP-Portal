@@ -244,7 +244,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
               <span>{language === "en" ? "தமிழ்" : "English"}</span>
             </button>}
 
-            {role!=="employer"&&<NotificationBell />}
+            <NotificationBell />
 
             {/* Profile menu (sign out lives here) */}
             <div className="relative" ref={profileRef}>

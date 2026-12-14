@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
+import { useAuth } from "@/lib/AuthContext";
 import { ApiError, fetchApi } from "@/lib/api";
 import { BellRing, CheckCheck, Inbox, Moon } from "lucide-react";
 
@@ -17,6 +18,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 export default function NotificationCentrePage() {
   const { t, language, setLanguage } = useLanguage();
+  const { user } = useAuth();
   const [items, setItems] = useState<Item[]>([]);
   const [kinds, setKinds] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
@@ -27,6 +29,7 @@ export default function NotificationCentrePage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const kindLabel = (k: string) => {
+    if (k === "recruitment") return "Recruitment";
     const label = t(`notifications.kinds.${k}`);
     return label.startsWith("notifications.kinds.") ? k : label;
   };
@@ -111,7 +114,7 @@ export default function NotificationCentrePage() {
   );
 
   return (
-    <RoleGuard allowedRoles={["student", "trainer", "college", "parent", "admin"]}>
+    <RoleGuard allowedRoles={["student", "trainer", "college", "parent", "admin", "employer"]}>
       <AppShell pageTitle={t("notifications.title")}>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 max-w-6xl">
           <section className="lg:col-span-2 space-y-3">
@@ -166,13 +169,13 @@ export default function NotificationCentrePage() {
                   </div>
                   <p className="text-caption text-muted mt-1">{t("notifications.quiet_help")}</p>
                 </div>
-                <label className="text-caption font-semibold block">{t("notifications.language")}
+                {user?.role !== "employer" && <label className="text-caption font-semibold block">{t("notifications.language")}
                   <select value={prefs.language} data-testid="pref-language" onChange={(e) => setPrefs({ ...prefs, language: e.target.value as "en" | "ta" })}
                     className="mt-1 w-full px-2 py-1.5 border border-line rounded-tile text-xs font-normal bg-white">
                     <option value="en">English</option>
                     <option value="ta">தமிழ்</option>
                   </select>
-                </label>
+                </label>}
                 <div className="flex items-center gap-2">
                   <button type="submit" data-testid="prefs-save" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile">{t("notifications.save")}</button>
                   {saved && <span className="text-xs text-success font-semibold" data-testid="prefs-saved">{t("notifications.saved")}</span>}

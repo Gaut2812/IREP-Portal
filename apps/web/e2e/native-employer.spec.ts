@@ -15,3 +15,14 @@ test("employer dashboard reads counts and sidebar selects exactly one route",asy
    await expect(sidebar.getByRole("link",{name:label,exact:true})).toHaveAttribute("aria-current","page");
  }
 });
+
+ test("employer can open the shared notification centre",async({page})=>{
+  await loginAs(page,"employer");
+  await page.goto("/employer");
+  await page.getByTestId("notification-bell").click();
+  await expect(page.getByTestId("notification-panel")).toBeVisible();
+  await page.getByTestId("notifications-see-all").click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(page.getByTestId("notification-list")).toBeVisible();
+  await expect(page.getByTestId("pref-language")).toHaveCount(0);
+ });

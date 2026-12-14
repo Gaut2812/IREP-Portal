@@ -131,6 +131,20 @@ def enforce_college_scope(role: str, request: Request | None):
         if request is None or not college_route_allowed(request.method, request.url.path):
             raise HTTPException(403, "College accounts can monitor readiness and coordinate recruitment only")
 
+def employer_notification_route_allowed(method: str, path: str) -> bool:
+    prefix = settings.API_V1_PREFIX
+    if not path.startswith(prefix + "/"):
+        return False
+    route = path[len(prefix):].rstrip("/")
+    method = method.upper()
+    if method in {"GET", "HEAD"}:
+        return route in {"/notifications", "/notifications/unread-count", "/notifications/preferences"}
+    if method == "PUT":
+        return route == "/notifications/preferences"
+    if method == "POST":
+        return route == "/notifications/read-all" or bool(re.fullmatch(r"/notifications/[^/]+/read", route))
+    return False
+
 async def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     x_demo_role: Optional[str] = Header(default=None, alias="X-Demo-Role"),
@@ -150,8 +164,8 @@ async def get_current_user(
         if payload.role == "employer":
             path = request.url.path if request is not None else ""
             prefix = settings.API_V1_PREFIX
-            if path != prefix + "/auth/me" and not path.startswith(prefix + "/recruitment/employer/"):
-                raise HTTPException(403, "Employer access is limited to recruitment")
+            if path != prefix + "/auth/me" and not path.startswith(prefix + "/recruitment/employer/") and not employer_notification_route_allowed(request.method if request else "", path):
+                raise HTTPException(403, "Employer access is limited to recruitment and personal notifications")
         # A deactivated (or deleted) account is refused at once, not when its token expires.
         from starlette.concurrency import run_in_threadpool
         from core.active_users import is_active

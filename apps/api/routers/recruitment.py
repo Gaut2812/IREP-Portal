@@ -98,6 +98,8 @@ def review(eid:str,req:ReviewIn,user=Depends(staff_only),db:Session=Depends(get_
         if u:u.is_active=False
         db.execute(update(RecruitmentRequest).where(RecruitmentRequest.employer_id==e.id,RecruitmentRequest.status.in_(r.OPEN)).values(status="withdrawn"))
     e.status=req.decision;e.review_reason=reason
+    if req.decision=="verified":
+        r.notify_employer(db,e,"Employer verification complete","Your company is verified. You can discover candidates and submit recruitment requests.",link="/employer/candidates")
     record_audit(db,user,"employer."+req.decision,"employer",eid,{"reason":reason},college_id=PLATFORM_TENANT)
     try:db.commit()
     except IntegrityError as exc:

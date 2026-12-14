@@ -115,21 +115,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     { label: t("nav.live_classroom"), href: "/trainer/live", icon: Radio },
   ];
 
+  // College monitors readiness and coordinates recruitment; IREP owns training operations.
   const collegeNav = [
     { label: t("nav.overview"), href: "/college", icon: LayoutDashboard },
-    { label: t("nav.branches_batches"), href: "/college/structure", icon: Users },
     { label: t("nav.placement_readiness"), href: "/college/readiness", icon: Award },
     { label: "Recruitment requests", href: "/college/recruitment", icon: Briefcase },
-    { label: t("nav.certifications"), href: "/college/certifications", icon: Award },
-    { label: t("nav.events"), href: "/college/events", icon: Calendar },
-    { label: t("nav.mock_drives"), href: "/college/drives", icon: Video },
-    { label: t("nav.timetable"), href: "/college/timetable", icon: Calendar },
-    { label: t("nav.moderation"), href: "/college/moderation", icon: ShieldCheck },
-    { label: t("nav.college_messages"), href: "/college/messages", icon: MessageSquare },
-    { label: t("nav.surveys"), href: "/college/surveys", icon: BookOpen },
-    { label: t("nav.mou_reports"), href: "/college/reports", icon: BookOpen },
-    { label: t("nav.billing"), href: "/college/billing", icon: BookOpen },
-    { label: t("nav.settings"), href: "/college/settings", icon: LayoutDashboard },
   ];
 
   const parentNav = [

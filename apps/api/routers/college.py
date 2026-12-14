@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import get_current_user, require_role, TokenPayload
+from core.security import get_current_user, require_role, TokenPayload, normalize_role
 from models.schema import ReportRun
 from services.college_overview import build_college_overview
 from services.reports import ensure_report_file
@@ -21,6 +21,17 @@ router = APIRouter(prefix="/college", tags=["College Screens"])
 
 COLLEGE_ROLES = ["college_admin", "placement_officer", "irep_admin"]
 
+
+def _monitoring_view(result: dict, user: TokenPayload) -> dict:
+    if normalize_role(user.role) not in {"college_admin", "placement_officer"}:
+        return result
+    return {
+        "college": result["college"], "filters": result["filters"],
+        "kpis": {"students_enrolled": result["kpis"]["students_enrolled"]},
+        "readiness_distribution": result["readiness_distribution"],
+        "readiness_total": result["readiness_total"], "branch_readiness": result["branch_readiness"],
+        "thresholds": result["thresholds"],
+    }
 
 class GenerateReportRequest(BaseModel):
     report_type: str = "progress"   # progress | performance | readiness
@@ -37,7 +48,8 @@ def get_college_overview(
 ):
     if semester is not None and not (2 <= semester <= 8):
         raise HTTPException(status_code=422, detail="semester must be between 2 and 8")
-    return build_college_overview(db, current_user.college_id, semester, lang)
+    result = build_college_overview(db, current_user.college_id, semester, lang)
+    return _monitoring_view(result, current_user)
 
 
 @router.get("/dashboard", include_in_schema=False)
@@ -46,7 +58,7 @@ def get_college_dashboard_legacy(
     db: Session = Depends(get_db),
 ):
     """Backward-compatible alias for the first-generation endpoint."""
-    return build_college_overview(db, current_user.college_id, None, "en")
+    return _monitoring_view(build_college_overview(db, current_user.college_id, None, "en"), current_user)
 
 
 @router.get("/reports")

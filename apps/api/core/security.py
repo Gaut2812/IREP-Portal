@@ -1,4 +1,5 @@
 import datetime
+import re
 import bcrypt
 from typing import Optional, List
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -104,6 +105,32 @@ def demo_auth_allowed() -> bool:
         and (settings.AUTH_PROVIDER or "local").strip().lower() == "local"
 
 
+def college_route_allowed(method: str, path: str) -> bool:
+    """College accounts monitor readiness and coordinate recruitment, not training.
+    Keep the shared personal notification/support functions and own account read.
+    Match exact API routes, not unrestricted prefixes.
+    """
+    prefix = settings.API_V1_PREFIX
+    if not path.startswith(prefix + "/"):
+        return False
+    route = path[len(prefix):].rstrip("/")
+    method = method.upper()
+    if method in {"GET", "HEAD"}:
+        return route in {"/auth/me", "/college/overview", "/college/dashboard", "/college/readiness",
+                         "/recruitment/college/requests", "/notifications", "/notifications/unread-count",
+                         "/notifications/preferences", "/support/tickets"} or bool(re.fullmatch(r"/support/tickets/[^/]+", route))
+    if method == "PUT":
+        return route == "/notifications/preferences"
+    if method == "POST":
+        return route in {"/notifications/read-all", "/support/tickets"} or bool(
+            re.fullmatch(r"/(?:recruitment/college/requests/[^/]+/decision|notifications/[^/]+/read|support/tickets/[^/]+/(?:messages|close))", route))
+    return False
+
+def enforce_college_scope(role: str, request: Request | None):
+    if normalize_role(role) in {"college_admin", "placement_officer"}:
+        if request is None or not college_route_allowed(request.method, request.url.path):
+            raise HTTPException(403, "College accounts can monitor readiness and coordinate recruitment only")
+
 async def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     x_demo_role: Optional[str] = Header(default=None, alias="X-Demo-Role"),
@@ -119,6 +146,7 @@ async def get_current_user(
     """
     payload = _payload_from_token(token) if token else None
     if payload:
+        enforce_college_scope(payload.role, request)
         if payload.role == "employer":
             path = request.url.path if request is not None else ""
             prefix = settings.API_V1_PREFIX
@@ -147,6 +175,7 @@ async def get_current_user(
     role = normalize_role((x_demo_role or "student").strip().lower()) or "student"
     if role == "employer":
         raise HTTPException(401, "Employer sign-in required")
+    enforce_college_scope(role, request)
     profile = DEMO_PROFILES.get(role, DEMO_PROFILES["student"])
     return TokenPayload(college_id=settings.DEFAULT_COLLEGE_ID, **profile)
 
@@ -187,7 +216,7 @@ def websocket_user(token: Optional[str]) -> Optional[TokenPayload]:
         payload = _payload_from_token(token)
     except HTTPException:
         return None
-    if payload is None or payload.role == "employer":
+    if payload is None or normalize_role(payload.role) in {"employer", "college_admin", "placement_officer"}:
         return None
     from core.active_users import is_active
     return payload if is_active(payload.sub) else None

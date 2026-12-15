@@ -6,7 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from core.security import TokenPayload
-from models.schema import Batch, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer
+from models.schema import Batch, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer, ProgramBatch, TrainingProgram
 from services.at_risk import ACTION_LABEL, get_rules
 from services.training_scope import assigned_batches, batch_students, trainer_flag_scope
 
@@ -54,6 +54,7 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
     college_id = trainer.college_id
     batches = trainer_batches(db, trainer)
     batch_ids = [b.id for b in batches] or ["__none__"]
+    programs = dict(db.execute(select(ProgramBatch.batch_id, TrainingProgram.name).join(TrainingProgram,TrainingProgram.id==ProgramBatch.program_id).where(ProgramBatch.batch_id.in_(batch_ids))).all())
 
     roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
     student_count, college_count = db.execute(
@@ -87,7 +88,7 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
     ).all()
     batch_stats = {bid: (round(score), count) for bid, score, count in readiness_rows}
     batch_readiness = [
-        {"batch_id": b.id, "batch": b.short_name, "score": batch_stats.get(b.id, (0, 0))[0],
+        {"batch_id": b.id, "batch": b.short_name, "program": programs.get(b.id), "legacy": b.id not in programs, "score": batch_stats.get(b.id, (0, 0))[0],
          "students": batch_stats.get(b.id, (0, 0))[1],
          "color": "teal" if batch_stats.get(b.id, (0, 0))[0] >= 75 else "blue"}
         for b in batches
@@ -138,6 +139,7 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
             support_rows.append({
                 "flag_id": f.id, "student_id": sid, "name": name_of.get(sid, "Student"),
                 "batch": next((b.short_name for b in batches if b.id == st.batch_id), ""),
+                "program": programs.get(st.batch_id),
                 "score": st.readiness_score, "issue": f.reason_text, "reason_key": f.reason_key, "severity": f.severity,
                 "action": f.suggested_action, "action_label": ACTION_LABEL[f.suggested_action][lang if lang in ("en", "ta") else "en"],
                 "parent_notified": f.parent_notified, "status": f.status,

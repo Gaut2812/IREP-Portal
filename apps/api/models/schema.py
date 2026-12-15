@@ -2039,6 +2039,7 @@ class StudentApplication(TenantModel):
     branch_id: Mapped[str] = mapped_column(String(64), ForeignKey("branches.id"), nullable=False)
     semester: Mapped[int] = mapped_column(Integer, nullable=False)
     date_of_birth: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    program_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("training_programs.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
     review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

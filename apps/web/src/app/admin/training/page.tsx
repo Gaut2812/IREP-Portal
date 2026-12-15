@@ -19,6 +19,7 @@ const errorMessage = (error: unknown) => error instanceof ApiError ? error.detai
 
 function Training() {
   const [programs, setPrograms] = useState<Program[]>([]);
+  const [legacy, setLegacy] = useState<{legacy_batches:number;legacy_students:number}|null>(null);
   const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [programId, setProgramId] = useState("");
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -33,11 +34,12 @@ function Training() {
   useEffect(() => {
     let current = true;
     Promise.all([fetchApi<{ programs: Program[] }>(`${base}/programs`),
-      fetchApi<{ trainers: Trainer[] }>(`${base}/trainers`)])
-      .then(([programData, trainerData]) => {
+      fetchApi<{ trainers: Trainer[] }>(`${base}/trainers`), fetchApi<{legacy_batches:number;legacy_students:number}>(`${base}/overview`)])
+      .then(([programData, trainerData, overview]) => {
         if (!current) return;
         setPrograms(programData.programs);
         setTrainers(trainerData.trainers);
+        setLegacy(overview);
       })
       .catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
@@ -98,6 +100,8 @@ function Training() {
     {notice && <p role="status" className="text-body text-success">{notice}</p>}
     <Card>
       <h2 className="mb-3 font-semibold">Training programs</h2>
+      <p className="mb-3 text-body text-muted">Training is organized by the learner’s chosen program, not academic department. Create a program and named batches, assign trainers, then allocate learners from any eligible college.</p>
+      {legacy&&legacy.legacy_students>0&&<p className="mb-3 text-body text-warning">{legacy.legacy_students} active learners in older department-based batches need confirmed program allocation. Their existing learning records remain intact.</p>}
       <form onSubmit={createProgram}>
         <fieldset disabled={busy || loading} className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
           <Field label="Program name"><Input name="name" required minLength={2} maxLength={128} /></Field>
@@ -199,6 +203,7 @@ function Training() {
             void run(async () => {
               await fetchApi(`${base}/batches/${batchId}/students/${student.id}`, { method: "PUT" });
               await refreshBatches(programId);
+              setLegacy(await fetchApi<{legacy_batches:number;legacy_students:number}>(`${base}/overview`));
               setStudents((rows) => rows?.map((row) => row.id === student.id
                 ? { ...row, batch_id: batchId, batch: selectedBatch.name } : row));
               setNotice("Student allocated.");

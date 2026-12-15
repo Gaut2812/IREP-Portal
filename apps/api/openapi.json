@@ -31733,6 +31733,19 @@
             "type": "string",
             "format": "date",
             "title": "Date Of Birth"
+          },
+          "program_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Program Id"
           }
         },
         "additionalProperties": false,

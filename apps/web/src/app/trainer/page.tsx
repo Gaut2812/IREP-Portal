@@ -14,7 +14,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 interface SupportRow {
-  flag_id: string; student_id: string; name: string; batch: string; score: number; issue: string; reason_key: string;
+  flag_id: string; student_id: string; name: string; batch: string; program?: string|null; score: number; issue: string; reason_key: string;
   severity: string; action: string; action_label: string; parent_notified: boolean; status: string;
 }
 interface DashboardData {
@@ -25,7 +25,7 @@ interface DashboardData {
     pending_code_reviews: { value: number; older_than_2_days: number };
     at_risk_students: { value: number; parents_notified: number; open_flags: number };
   };
-  batch_readiness: { batch_id: string; batch: string; score: number; color: string }[];
+  batch_readiness: { batch_id: string; batch: string; program?: string|null; legacy?: boolean; score: number; color: string }[];
   today_schedule: { date: string; label: string; is_today: boolean; items: { id: string; time: string; batch: string; topic: string; status: string; status_label: string; can_enter: boolean; room: string }[] };
   students_needing_support: SupportRow[];
   thresholds: { score_below: number; attendance_below: number };
@@ -180,6 +180,7 @@ export default function TrainerDashboardPage() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <Card>
                   <CardHeader title={t("trainer_dashboard.batch_readiness")} subtitle={t("trainer_dashboard.average_semester")} />
+                  {data.batch_readiness.some(b=>b.legacy)&&<p className="text-caption text-muted pb-2">Older batches remain visible until IREP confirms learners’ program allocations.</p>}
                   <div className="h-56 w-full" data-testid="batch-readiness-chart">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={data.batch_readiness} margin={{ top: 20, right: 4, bottom: 0, left: -16 }}>
@@ -246,7 +247,7 @@ export default function TrainerDashboardPage() {
                         {data.students_needing_support.map((st) => (
                           <Tr key={st.flag_id} className="hover:bg-surface-2">
                             <Td className="font-medium">{st.name}{st.parent_notified && <span className="ml-1.5 text-success" title={t("trainer_dashboard.notified")}>✓</span>}</Td>
-                            <Td className="text-muted">{st.batch}</Td>
+                            <Td className="text-muted">{st.batch}{st.program&&<div className="text-caption">{st.program}</div>}</Td>
                             <Td align="right"><Badge tone="danger">{st.score}</Badge></Td>
                             <Td className="text-muted">{st.issue}</Td>
                             <Td align="right" className="whitespace-nowrap">

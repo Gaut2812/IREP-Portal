@@ -60,7 +60,12 @@ def commit(db):
 
 @router.get("/overview")
 def overview(db: Session = Depends(get_db)):
+    legacy = select(Batch.id).outerjoin(ProgramBatch,ProgramBatch.batch_id==Batch.id).where(
+        Batch.is_active.is_(True),ProgramBatch.batch_id.is_(None))
     return {
+        "legacy_batches": db.scalar(select(func.count()).select_from(legacy.subquery())),
+        "legacy_students": db.scalar(select(func.count()).select_from(Student).join(User,User.id==Student.user_id).where(
+            Student.batch_id.in_(legacy),User.role=="student",User.is_active.is_(True),User.college_id==Student.college_id)),
         "colleges": db.scalar(select(func.count()).select_from(College).where(College.id != PLATFORM_TENANT)),
         "students": db.scalar(select(func.count()).select_from(Student)),
         "trainers": db.scalar(select(func.count()).select_from(Trainer)),
@@ -210,9 +215,10 @@ def allocate_student(batch_id: str, student_id: str, user=Depends(staff_only), d
         return {"allocated": True}
     student.batch_id = batch.id
     student.batch_name = batch.name
+    student.track = batch.track
     add_allocated_student(db, student)
     record_audit(db, user, "training.student_allocated", "student", student.id,
-                 {"from_batch_id": old, "batch_id": batch_id}, college_id=student.college_id)
+                 {"from_batch_id": old, "batch_id": batch_id, "program_id": db.get(ProgramBatch,batch.id).program_id}, college_id=student.college_id)
     notify_user(db, account.id, "Training batch assigned", batch.name, kind="training", link="/student")
     commit(db)
     return {"allocated": True}

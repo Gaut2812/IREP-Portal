@@ -71,10 +71,12 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
     stats = {r[0]: r[1:] for r in db.execute(
         select(roster.c.batch_id, func.count(roster.c.id), func.avg(roster.c.readiness_score),
                func.avg(roster.c.attendance_pct)).group_by(roster.c.batch_id)).all()}
-    from models.schema import Branch, College
+    from models.schema import Branch, College, ProgramBatch, TrainingProgram
     college = db.get(College, current_user.college_id)
     branches = {br.id: br for br in db.execute(select(Branch).where(Branch.id.in_([b.branch_id for b in batches] or ["_"]))).scalars()}
+    programs = dict(db.execute(select(ProgramBatch.batch_id, TrainingProgram.name).join(TrainingProgram,TrainingProgram.id==ProgramBatch.program_id).where(ProgramBatch.batch_id.in_(batch_ids))).all())
     return {"college": {"id": college.id, "name": college.name, "code": college.code} if college else None, "batches": [{
+        "program": programs.get(b.id), "legacy": b.id not in programs,
         "branch": branches[b.branch_id].name if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
         "branch_code": branches[b.branch_id].code if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
         "college": college.name if college and b.college_id == college.id else None,

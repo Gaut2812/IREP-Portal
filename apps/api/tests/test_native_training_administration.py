@@ -28,7 +28,7 @@ def test_cross_college_onboarding_courses_and_discussions():
     with Session(engine) as db:
         for college_id in ("college_a", "college_b"):
             db.add(College(id=college_id, college_id=college_id, name=college_id, code=college_id, status="active"))
-            db.add(Branch(id=f"{college_id}_branch", college_id=college_id, name="Engineering", code="ENG"))
+            db.add(Branch(id=f"{college_id}_branch", college_id=college_id, name="Mechanical Engineering" if college_id=="college_a" else "Civil Engineering", code="ENG"))
         db.add_all([
             User(id="staff", college_id=PLATFORM_TENANT, name="Staff", email="staff@fixture.invalid",
                  role="irep_admin", hashed_password="fixture"),
@@ -55,6 +55,9 @@ def test_cross_college_onboarding_courses_and_discussions():
         )["id"]
         for _ in range(2):
             training_administration.assign_trainer(batch_id, "trainer_a", staff, db)
+        other_program = training_administration.create_program(training_administration.ProgramIn(name="Another program",track="Other"),staff,db)["id"]
+        other_batch = training_administration.create_batch(other_program,training_administration.BatchIn(name="Other batch",short_name="OTHER",semester=5,academic_year="2026-27",capacity=5),staff,db)["id"]
+        training_administration.assign_trainer(other_batch,"trainer_a",staff,db)
         request = Request({"type": "http", "method": "POST", "path": "/registration/applications",
                            "headers": [], "client": ("127.0.0.1", 1234)})
         students = []
@@ -63,12 +66,18 @@ def test_cross_college_onboarding_courses_and_discussions():
             student_onboarding.apply(student_onboarding.ApplicationIn(
                 name=f"Fictional learner {index}", email=email, college_id=college_id,
                 branch_id=f"{college_id}_branch", semester=5, register_no=f"TEST{index}",
-                date_of_birth=datetime.date(2001, 1, 1),
+                date_of_birth=datetime.date(2001, 1, 1), program_id=program,
             ), request, db)
             application = db.scalar(select(StudentApplication).where(StudentApplication.email == email))
             student_onboarding.review(application.id, student_onboarding.ReviewIn(
                 decision="verified", reason="Verified fictional affiliation"
             ), staff, db)
+            if index < 2:
+                assert [b["id"] for b in student_onboarding.batches(application.id,staff,db)["items"]] == [batch_id]
+                with pytest.raises(HTTPException) as wrong_program:
+                    student_onboarding.allocate(application.id,student_onboarding.AllocateIn(batch_id=other_batch),staff,db)
+                assert wrong_program.value.status_code==409
+                db.rollback()
             if index == 2:
                 assert student_onboarding.batches(application.id, staff, db)["items"] == []
                 with pytest.raises(HTTPException) as error:
@@ -81,6 +90,8 @@ def test_cross_college_onboarding_courses_and_discussions():
             )
             student = db.get(Student, result["student_id"])
             assert student.college_id == college_id and student.branch_id == f"{college_id}_branch"
+            assert student.track == "Engineering"
+            assert application.program_id == program
             students.append(student)
 
         assert {row["id"] for row in trainer_batches.roster(batch_id, trainer, db)["students"]} == {s.id for s in students}

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import TokenPayload, PLATFORM_TENANT
 from core.staff_scope import staff_only
-from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, ProgramBatch, Trainer, User, Student, AuditLog
+from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, ProgramBatch, Trainer, TrainingProgram, User, Student, AuditLog
 from services.audit import record_audit
 from services.discussion_access import add_allocated_student
 from services.invitations import create_invitation
@@ -29,6 +29,7 @@ class ApplicationIn(Input):
     branch_id:str=Field(min_length=1,max_length=64)
     semester:int=Field(ge=2,le=7,strict=True)
     date_of_birth:datetime.date
+    program_id:str|None=Field(default=None,min_length=1,max_length=64)
 
 class ReviewIn(Input):
     decision:str=Field(pattern="^(verified|rejected)$")
@@ -81,7 +82,8 @@ def directory(db:Session=Depends(get_db)):
     colleges=db.scalars(select(College).where(registration_enabled(), College.id != PLATFORM_TENANT).order_by(College.name)).all()
     branches=db.scalars(select(Branch).where(Branch.college_id.in_([c.id for c in colleges])).order_by(Branch.name)).all()
     return {"colleges":[{"id":c.id,"name":c.name} for c in colleges],
-        "departments":[{"id":b.id,"college_id":b.college_id,"name":b.name} for b in branches]}
+        "departments":[{"id":b.id,"college_id":b.college_id,"name":b.name} for b in branches],
+        "programs":[{"id":p.id,"name":p.name,"track":p.track} for p in db.scalars(select(TrainingProgram).order_by(TrainingProgram.name))]}
 
 @router.post("/registration/applications",status_code=202)
 def apply(req:ApplicationIn,request:Request,db:Session=Depends(get_db)):
@@ -96,12 +98,15 @@ def apply(req:ApplicationIn,request:Request,db:Session=Depends(get_db)):
     if len(name)<2 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or not re.fullmatch(r"[A-Z0-9_-]{2,64}",reg) or not 18<=age<=100:
         raise HTTPException(422,"Check your details. Applicants under 18 must contact IREP for authorized onboarding.")
     active_college(db,req.college_id);department(db,req.college_id,req.branch_id)
+    if req.program_id is not None and db.get(TrainingProgram,req.program_id) is None:
+        raise HTTPException(422,"Choose an available IREP training program")
     # Same generic result for an existing application/account: no public account probing.
     if conflict(db,email,reg) or db.scalar(select(StudentApplication.id).where(
         (StudentApplication.email==email)|(StudentApplication.register_no==reg)).limit(1)):
         return {"status":"submitted","message":"If eligible, IREP will review your application and send an invitation."}
     row=StudentApplication(id=uid("app_"),college_id=req.college_id,branch_id=req.branch_id,
-        name=name,email=email,register_no=reg,semester=req.semester,date_of_birth=req.date_of_birth,status="pending")
+        name=name,email=email,register_no=reg,semester=req.semester,date_of_birth=req.date_of_birth,
+        program_id=req.program_id,status="pending")
     try:
         db.add(row);db.flush()
         record_audit(db,None,"onboarding.application_submitted","student_application",row.id,
@@ -122,9 +127,11 @@ def applications(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),
         College,College.id==StudentApplication.college_id).join(Branch,Branch.id==StudentApplication.branch_id)
         .order_by(StudentApplication.created_at.desc(),StudentApplication.id).offset(offset).limit(limit)).all()
     total=db.scalar(select(func.count()).select_from(StudentApplication))
+    program_names=dict(db.execute(select(TrainingProgram.id,TrainingProgram.name)).all())
     return {"total":total,"items":[{"id":r.id,"name":r.name,"email":r.email,"register_no":r.register_no,
         "college":cn,"department":dn,"semester":r.semester,"status":r.status,
-        "review_reason":r.review_reason,"student_id":r.student_id} for r,cn,dn in rows]}
+        "review_reason":r.review_reason,"student_id":r.student_id,"program_id":r.program_id,
+        "program":program_names.get(r.program_id)} for r,cn,dn in rows]}
 
 @router.post("/admin/student-applications/{aid}/review")
 def review(aid:str,req:ReviewIn,user=Depends(staff_only),db:Session=Depends(get_db)):
@@ -149,9 +156,12 @@ def eligible_batches(db,row):
                         .correlate(Batch).scalar_subquery())
     program_batch = and_(Batch.college_id == PLATFORM_TENANT, ProgramBatch.batch_id.is_not(None),
                          enrollment_count < ProgramBatch.capacity)
-    return select(Batch).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
-        or_(and_(Batch.college_id == row.college_id, Batch.branch_id == row.branch_id), program_batch),
-        Batch.semester==row.semester,Batch.is_active.is_(True)).where(
+    query = select(Batch).join(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
+        program_batch, Batch.semester==row.semester,Batch.is_active.is_(True))
+    if row.program_id is not None:
+        query = query.where(ProgramBatch.program_id == row.program_id)
+    # Older applications lack a preference: staff must confirm the program before allocating.
+    return query.where(
         select(BatchTrainer.id).join(Trainer,Trainer.id==BatchTrainer.trainer_id)
         .join(User,User.id==Trainer.user_id).where(BatchTrainer.batch_id==Batch.id,
             BatchTrainer.college_id==Batch.college_id,
@@ -164,7 +174,9 @@ def batches(aid:str,user=Depends(staff_only),db:Session=Depends(get_db)):
     if row.status!="verified":
         raise HTTPException(409,"Verify application first")
     active_college(db,row.college_id)
-    return {"items":[{"id":b.id,"name":b.name,"track":b.track} for b in db.scalars(eligible_batches(db,row).order_by(Batch.name))]}
+    return {"items":[{"id":b.id,"name":b.name,"track":b.track,"program":p.name}
+        for b,p in db.execute(eligible_batches(db,row).add_columns(TrainingProgram)
+            .join(TrainingProgram,TrainingProgram.id==ProgramBatch.program_id).order_by(TrainingProgram.name,Batch.name))]}
 
 @router.post("/admin/student-applications/{aid}/allocate")
 def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(get_db)):
@@ -178,8 +190,10 @@ def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(
     batch=db.scalar(eligible_batches(db,row).where(Batch.id==req.batch_id))
     if not batch:
         raise HTTPException(409,"Choose an active matching batch with an active trainer")
-    if batch.college_id == PLATFORM_TENANT:
-        batch = reserve_program_seat(db, batch.id)
+    batch = reserve_program_seat(db, batch.id)
+    program_batch = db.get(ProgramBatch, batch.id)
+    if row.program_id is not None and row.program_id != program_batch.program_id:
+        raise HTTPException(409,"The batch must belong to the chosen training program")
     if conflict(db,row.email,row.register_no):
         raise HTTPException(409,"Existing account or register number requires review")
     mou=active_mou(db,row.college_id)
@@ -196,13 +210,14 @@ def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(
         student=Student(id=uid("std_"),college_id=row.college_id,user_id=account.id,
             register_no=row.register_no,branch=branch.name,branch_id=branch.id,semester=batch.semester,
             batch_name=batch.name,batch_id=batch.id,
-            track=branch.track if batch.college_id == PLATFORM_TENANT else batch.track,
+            track=batch.track,
             academic_year=batch.academic_year,
             date_of_birth=row.date_of_birth,readiness_score=0,readiness_band="Not evaluated",
             readiness_delta=0,problems_solved=0,attendance_pct=0,streak_days=0)
         db.add(student);db.flush()
         add_allocated_student(db, student)
         row.student_id=student.id
+        row.program_id=program_batch.program_id
         invite=create_invitation(db,account,user)
         record_audit(db,user,"onboarding.allocated","student_application",aid,
             {"student_id":student.id,"batch_id":batch.id},college_id=row.college_id)

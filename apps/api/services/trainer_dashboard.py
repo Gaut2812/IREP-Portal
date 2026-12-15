@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from core.security import TokenPayload
 from models.schema import Batch, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer
 from services.at_risk import ACTION_LABEL, get_rules
-from services.training_scope import assigned_batches, batch_students
+from services.training_scope import assigned_batches, batch_students, trainer_flag_scope
 
 STATUS_TA = {"Done": "முடிந்தது", "Next": "அடுத்து", "Later": "பின்னர்", "Live": "நேரலை"}
 
@@ -75,7 +75,7 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
 
     # At-risk flags in the trainer's batches
     flags = db.execute(
-        select(AtRiskFlag).where(AtRiskFlag.college_id == college_id, AtRiskFlag.batch_id.in_(batch_ids), AtRiskFlag.status != "resolved")
+        select(AtRiskFlag).where(trainer_flag_scope(trainer), AtRiskFlag.status != "resolved")
     ).scalars().all()
     flagged_students = {f.student_id for f in flags}
     parents_notified = len({f.student_id for f in flags if f.parent_notified})

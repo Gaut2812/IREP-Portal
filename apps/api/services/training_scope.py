@@ -100,3 +100,25 @@ def reserve_program_seat(db: Session, batch_id: str, current_batch_id: str | Non
         if enrolled >= program_batch.capacity:
             raise HTTPException(409, "Program batch is full")
     return batch
+
+
+def trainer_flag_scope(trainer: Trainer, *, include_mentor: bool = False):
+    """Match an at-risk record to the learner's current, active training membership.
+
+    Flag ownership follows the student's academic affiliation, not the trainer's
+    home college. Historical flags from a previous batch are not actionable by
+    that batch's trainer. Preserve explicitly assigned same-college mentors.
+    """
+    from models.schema import AtRiskFlag
+
+    roster = batch_students().with_only_columns(Student.id, Student.college_id, Student.batch_id).subquery()
+    current = select(roster.c.id).where(
+        roster.c.id == AtRiskFlag.student_id,
+        roster.c.college_id == AtRiskFlag.college_id,
+        roster.c.batch_id == AtRiskFlag.batch_id,
+    ).exists()
+    assigned = AtRiskFlag.batch_id.in_(assigned_batches(trainer).with_only_columns(Batch.id))
+    if include_mentor:
+        assigned = or_(assigned, and_(AtRiskFlag.college_id == trainer.college_id,
+                                      AtRiskFlag.mentor_user_id == trainer.user_id))
+    return and_(current, assigned)

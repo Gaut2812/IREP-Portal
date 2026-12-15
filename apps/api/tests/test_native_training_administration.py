@@ -8,10 +8,10 @@ from starlette.requests import Request
 
 from core.database import Base
 from core.security import PLATFORM_TENANT, TokenPayload
-from models.schema import Batch, BatchTrainer, Branch, College, Notification, Student, StudentApplication, Trainer, User
+from models.schema import AtRiskFlag, FlagAction, Batch, BatchTrainer, Branch, College, Notification, Student, StudentApplication, Trainer, User
 from routers import admin_colleges, assessments, content_library, discussions, live, placement_readiness, projects, schedule
 from routers import student as student_routes
-from routers import student_onboarding, trainer_batches, trainer_courses, training_administration
+from routers import student_onboarding, trainer_batches, trainer_courses, training_administration, trainer as trainer_routes
 from services.courses import visible_courses
 from services.live_sessions import build_student_live
 from services.readiness import refresh_readiness
@@ -159,8 +159,24 @@ def test_cross_college_onboarding_courses_and_discussions():
         with pytest.raises(HTTPException) as error:
             discussions.get_messages(group_id, current_user=outsider, db=db)
         assert error.value.status_code == 404
+        flag = AtRiskFlag(id="cross_college_support", college_id=target.college_id, student_id=target.id,
+                          batch_id=batch_id, reason_key="low_attendance", reason_text="Attendance 60%",
+                          suggested_action="extra_saturday")
+        db.add(flag)
+        db.commit()
+        assert flag.id in {row["id"] for row in trainer_routes.list_at_risk_flags(current_user=trainer, db=db)["flags"]}
+        result = trainer_routes.add_flag_action(flag.id, trainer_routes.FlagActionRequest(action_type="note", note="Private support note"), trainer, db)
+        assert result["success"] is True
+        assert db.get(FlagAction, result["action_id"]).college_id == target.college_id
+        assert trainer_routes.get_flag(flag.id, current_user=trainer, db=db)["actions"][-1]["note"] == "Private support note"
+        with pytest.raises(HTTPException) as error:
+            trainer_routes.get_flag(flag.id, current_user=outsider, db=db)
+        assert error.value.status_code == 404
         target.batch_id = None
         db.commit()
+        with pytest.raises(HTTPException) as error:
+            trainer_routes.get_flag(flag.id, current_user=trainer, db=db)
+        assert error.value.status_code == 404
         with pytest.raises(HTTPException) as error:
             discussions.get_messages(group_id, current_user=learner, db=db)
         assert error.value.status_code == 404

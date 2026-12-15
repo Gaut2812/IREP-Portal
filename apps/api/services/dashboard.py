@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 from core.security import TokenPayload
 from models.schema import (
     Student, SkillScore, ReadinessSnapshot, SessionItem, SprintTask, StudentProject,
-    Event, Badge, StudentBadge, Certificate, SessionAttendance, PullRequest, Team, TeamMember,
+    Event, Badge, StudentBadge, Certificate, SessionAttendance, PullRequest, Team, TeamMember, Batch, ProgramBatch,
 )
 from services.readiness import latest_snapshot, get_config, COMPONENT_LABELS
 from services.dashboard_details import best_streak, solved_recently
+from services.training_scope import active_batch_trainers, student_batch_content
+from core.security import PLATFORM_TENANT
 
 DAY_TA = {"Mon": "திங்", "Tue": "செவ்", "Wed": "புத", "Thu": "வியா", "Fri": "வெள்", "Sat": "சனி", "Sun": "ஞாயி"}
 
@@ -35,9 +37,7 @@ def _week_sessions(db: Session, student: Student):
     monday = today - datetime.timedelta(days=today.weekday())
     if today.weekday() == 6:
         monday += datetime.timedelta(days=7)
-    q = select(SessionItem).where(SessionItem.college_id == student.college_id)
-    if student.batch_id:
-        q = q.where(SessionItem.batch_id == student.batch_id)
+    q = select(SessionItem).where(student_batch_content(SessionItem, student))
     rows = db.execute(q.order_by(SessionItem.scheduled_start)).scalars().all()
     if not rows:
         return [], monday
@@ -133,6 +133,13 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
             return f"{label} {d.strftime('%I:%M %p').lstrip('0')}" if d.hour not in (0, 9, 10) else label
         return d.strftime("%b %d")
 
+    batch = db.get(Batch, student.batch_id) if student.batch_id else None
+    trainers = []
+    if batch and batch.is_active and (
+        batch.college_id == student.college_id or
+        (batch.college_id == PLATFORM_TENANT and db.get(ProgramBatch, batch.id))
+    ):
+        trainers = [account.name for _, account in db.execute(active_batch_trainers(batch))]
     return {
         "student": {
             "id": student.id,
@@ -141,6 +148,7 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
             "semester": student.semester,
             "branch": student.branch,
             "batch": student.batch_name,
+            "trainers": trainers,
             "track": student.track,
             "week_label": f"Week {week_no} of 12" if week_no else "",
             "readiness_score": snap.score if snap else student.readiness_score,

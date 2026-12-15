@@ -51,8 +51,20 @@ class TemplateIn(BaseModel):
     body_ta: Optional[str] = Field(default=None, max_length=2000)
 
 
+def _library_courses():
+    return select(Course).where(Course.college_id == PLATFORM_TENANT, Course.batch_id.is_(None),
+                                Course.author_trainer_id.is_(None))
+
+
+def _library_lesson(db: Session, lesson_id: str) -> Lesson | None:
+    return db.scalar(select(Lesson).where(
+        Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT,
+        Lesson.course_id.in_(_library_courses().with_only_columns(Course.id)),
+    ))
+
+
 def _course(db: Session, course_id: str) -> Course:
-    c = db.execute(select(Course).where(Course.id == course_id, Course.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    c = db.scalar(_library_courses().where(Course.id == course_id))
     if c is None or c.status == "deleted":
         raise HTTPException(status_code=404, detail="Course not found")
     return c
@@ -95,7 +107,7 @@ def _lesson_out(l: Lesson) -> dict:
 @router.get("/admin/content/courses")
 def list_courses(current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
     counts = dict(db.execute(select(Lesson.course_id, func.count(Lesson.id)).group_by(Lesson.course_id)).all())
-    rows = db.execute(select(Course).where(Course.college_id == PLATFORM_TENANT, Course.status != "deleted")
+    rows = db.execute(_library_courses().where(Course.status != "deleted")
                       .order_by(Course.semester, Course.title_en)).scalars().all()
     return {"courses": [_course_out(c, counts.get(c.id, 0)) for c in rows], "skills": list(SKILLS)}
 
@@ -147,7 +159,7 @@ def add_lesson(course_id: str, req: LessonIn, current_user: TokenPayload = Depen
 
 @router.put("/admin/content/lessons/{lesson_id}")
 def update_lesson(lesson_id: str, req: LessonIn, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     l.title_en, l.title_ta, l.body_en, l.body_ta, l.duration_min = req.title_en.strip(), (req.title_ta or "").strip() or None, req.body_en, req.body_ta, req.duration_min
@@ -215,7 +227,7 @@ def delete_course_media(course_id: str, kind: str, current_user: TokenPayload = 
 
 @router.post("/admin/content/lessons/{lesson_id}/video")
 async def upload_lesson_video(lesson_id: str, file: UploadFile = File(...), current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     data, ext = await _read_media(file, VIDEO_TYPES, MAX_VIDEO_MB, current_user, "lesson_video")
@@ -230,7 +242,7 @@ async def upload_lesson_video(lesson_id: str, file: UploadFile = File(...), curr
 @router.delete("/admin/content/lessons/{lesson_id}/video")
 def delete_lesson_video(lesson_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
     from services.file_cleanup import delete_file_later
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None or not l.video_key:
         raise HTTPException(status_code=404, detail="No video on this lesson")
     delete_file_later(db, l.video_key, college_id=PLATFORM_TENANT, entity_type="course_media", entity_id=l.id)
@@ -265,7 +277,7 @@ def delete_course(course_id: str, current_user: TokenPayload = Depends(STAFF), d
 
 @router.delete("/admin/content/lessons/{lesson_id}")
 def delete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     if db.execute(select(LessonProgress.id).where(LessonProgress.lesson_id == l.id)).first():

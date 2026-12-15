@@ -136,7 +136,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
   // IREP staff (screens 45-49)
   const adminNav = [
+    { label: t("nav.dashboard"), href: "/admin", icon: LayoutDashboard },
     { label: t("nav.colleges"), href: "/admin/colleges", icon: Building2 },
+    { label: "Programs and batches", href: "/admin/training", icon: Users },
     { label: "Student applications", href: "/admin/student-applications", icon: UserCog },
     { label: "Employer verification", href: "/admin/employers", icon: ShieldCheck },
     { label: t("nav.content_library"), href: "/admin/content", icon: BookOpen },
@@ -156,7 +158,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     {label:"Company profile",href:"/employer/company",icon:Building2},
   ];
   const currentNav = role === "employer" ? employerNav : role === "admin" ? adminNav : role === "trainer" ? trainerNav : role === "college" ? collegeNav : role === "parent" ? parentNav : studentNav;
-  const homes = ["/student", "/trainer", "/college", "/parent", "/admin/colleges", "/employer"];
+  const homes = ["/student", "/trainer", "/college", "/parent", "/admin", "/employer"];
 
   /** compact = the desktop icon rail; drawer = the phone menu (always full, its logo does not toggle). */
   const sidebar = (compact: boolean, drawer = false) => (

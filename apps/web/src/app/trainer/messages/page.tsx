@@ -7,7 +7,9 @@ import { HowItWorks } from "@/components/ui/HowItWorks";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { useAuth } from "@/lib/AuthContext";
-import { fetchApi, WS_BASE } from "@/lib/api";
+import { ApiError, fetchApi } from "@/lib/api";
+import { watchMessages } from "@/lib/messageSocket";
+import { Button, Field, Input, Select } from "@/components/ui";
 import { ThreadMessageBody, type ThreadMsg } from "@/components/messages/ThreadMessageBody";
 import { Search, Send, Languages, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users, ExternalLink } from "lucide-react";
 
@@ -22,7 +24,7 @@ interface ModItem { id: string; group: string; reason: string; author: string; s
 interface Delivery { students: number; parents: number; parents_sms: number; total_recipients: number }
 interface BroadcastRow { id: string; title: string; audience: string; delivery: Delivery; time: string }
 
-const CATS = ["All", "Parents", "College", "Groups"] as const;
+const CATS = ["All", "Parents", "Groups"] as const;
 
 function fill(template: string, vars: Record<string, string | number>) {
   return Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), template);
@@ -45,6 +47,8 @@ export default function TrainerMessageHubPage() {
   const [queue, setQueue] = useState<ModItem[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [batches, setBatches] = useState<{ id: string; name: string }[]>([]);
+  const [groupBatches, setGroupBatches] = useState<{ id: string; name: string }[]>([]);
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [history, setHistory] = useState<BroadcastRow[]>([]);
   const [modal, setModal] = useState(false);
   const [bc, setBc] = useState({ audience: "both", batch: "", title: "", body: "" });
@@ -93,22 +97,24 @@ export default function TrainerMessageHubPage() {
 
   useEffect(() => { loadThreads(); }, [loadThreads]);
   useEffect(() => { loadQueue(); loadBroadcasts(); }, [loadQueue, loadBroadcasts]);
+  useEffect(() => {
+    let current = true;
+    fetchApi<{ batches: { id: string; name: string }[] }>("/trainer/batches")
+      .then((data) => { if (current) setGroupBatches(data.batches); })
+      .catch(() => { if (current) setToast({ text: "Unable to load batches for group creation.", ok: false }); });
+    return () => { current = false; };
+  }, []);
   useEffect(() => { if (selected) loadSelected(selected, showTamil); }, [selected?.id, showTamil, loadSelected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [detail?.messages.length, groupMsgs?.length]);
   useEffect(() => { setShowCard(false); }, [selected?.id]);
 
   useEffect(() => {
-    if (!selected || selected.kind !== "thread") return;
-    const id = setInterval(() => loadSelected(selected, showTamil), 10000);
-    let ws: WebSocket | null = null;
-    if (token && !token.startsWith("mock")) {
-      try {
-        ws = new WebSocket(`${WS_BASE}/ws/threads/${selected.id}?token=${encodeURIComponent(token)}`);
-        ws.onmessage = () => loadSelected(selected, showTamil);
-      } catch { /* polling only */ }
-    }
-    return () => { clearInterval(id); try { ws?.close(); } catch { /* ignore */ } };
-  }, [selected, showTamil, token, loadSelected]);
+    if (!selected) return;
+    const id = setInterval(() => loadSelected(selected, false), 10000);
+    const kind = selected.kind === "group" ? "groups" : "threads";
+    const stop = watchMessages(`/ws/${kind}/${selected.id}`, token, () => void loadSelected(selected, false));
+    return () => { clearInterval(id); stop(); };
+  }, [selected, token, loadSelected]);
 
   useEffect(() => {
     if (!toast) return;
@@ -122,7 +128,9 @@ export default function TrainerMessageHubPage() {
     setSending(true);
     try {
       if (selected.kind === "group") {
-        await fetchApi(`/groups/${selected.id}/messages`, { method: "POST", body: JSON.stringify({ message_text: reply.trim() }) });
+        await fetchApi(`/groups/${selected.id}/messages`, { method: "POST", body: JSON.stringify({
+          message_text: reply.trim(), client_message_id: globalThis.crypto?.randomUUID?.(),
+        }) });
       } else {
         await fetchApi(`/threads/${selected.id}/messages`, { method: "POST", body: JSON.stringify({ text: reply.trim(), auto_translate: autoTranslate }) });
       }
@@ -165,12 +173,37 @@ export default function TrainerMessageHubPage() {
 
   const visible = threads.filter((x) => !query || x.name.toLowerCase().includes(query.toLowerCase()) || x.last_message.toLowerCase().includes(query.toLowerCase()));
   const th = detail?.thread;
-  const catLabel: Record<string, string> = { All: t("hub.all"), Parents: t("hub.parents"), College: t("hub.college"), Groups: t("hub.groups") };
+  const catLabel: Record<string, string> = { All: t("hub.all"), Parents: t("hub.parents"), Groups: t("hub.groups") };
 
   return (
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("hub.title")}>
         <HowItWorks topic="moderation" steps={5} className="mb-4 max-w-6xl" />
+        {groupBatches.length > 0 && <form className="mb-4 rounded-card border border-line bg-surface p-3" onSubmit={async (event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          setCreatingGroup(true);
+          try {
+            await fetchApi("/trainer/groups", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+            form.reset();
+            setCategory("Groups");
+            await loadThreads();
+            setToast({ text: "Group created for the assigned batch.", ok: true });
+          } catch (error) {
+            setToast({ text: error instanceof ApiError ? error.detail : "Unable to create the group.", ok: false });
+          } finally {
+            setCreatingGroup(false);
+          }
+        }}>
+          <fieldset disabled={creatingGroup} className="flex flex-wrap items-end gap-3">
+            <Field label="Group name"><Input name="name" required maxLength={128} /></Field>
+            <Field label="Assigned batch"><Select name="batch_id" required defaultValue="">
+              <option value="">Select a batch</option>
+              {groupBatches.map((batch) => <option value={batch.id} key={batch.id}>{batch.name}</option>)}
+            </Select></Field>
+            <Button type="submit">Create group</Button>
+          </fieldset>
+        </form>}
         {loading && <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-7xl mx-auto animate-pulse" aria-busy="true" aria-label={t("hub.loading")}><div className="lg:col-span-3 h-96 bg-white rounded-card" /><div className="lg:col-span-6 h-96 bg-white rounded-card" /><div className="lg:col-span-3 h-96 bg-white rounded-card" /></div>}
 
         {!loading && error && (

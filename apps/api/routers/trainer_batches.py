@@ -17,6 +17,8 @@ from models.schema import (AtRiskFlag, Batch, BatchTrainer, ParentStudent, Roste
                            User)
 from services.audit import record_audit
 from services.notifications import notify_user
+from services.training_scope import assigned_batches, batch_students
+from core.security import PLATFORM_TENANT
 
 router = APIRouter(tags=["Screen 04 · Trainer batches"])
 TRAINER = require_role(["trainer"])
@@ -60,21 +62,23 @@ def _names(db: Session, user_ids) -> dict:
 # ---- trainer: batches and roster ----
 @router.get("/trainer/batches")
 def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    trainer, batch_ids = _my_batches(db, current_user)
-    if not batch_ids:
+    trainer = get_trainer_for_user(current_user, db)
+    batches = db.scalars(assigned_batches(trainer).order_by(Batch.semester, Batch.short_name)).all()
+    if not batches:
         return {"batches": []}
+    batch_ids = [batch.id for batch in batches]
     roles = dict(db.execute(select(BatchTrainer.batch_id, BatchTrainer.role).where(BatchTrainer.trainer_id == trainer.id)).all())
+    roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
     stats = {r[0]: r[1:] for r in db.execute(
-        select(Student.batch_id, func.count(Student.id), func.avg(Student.readiness_score), func.avg(Student.attendance_pct))
-        .where(Student.batch_id.in_(batch_ids), Student.college_id == current_user.college_id).group_by(Student.batch_id)).all()}
-    batches = db.execute(select(Batch).where(Batch.id.in_(batch_ids)).order_by(Batch.semester, Batch.short_name)).scalars().all()
+        select(roster.c.batch_id, func.count(roster.c.id), func.avg(roster.c.readiness_score),
+               func.avg(roster.c.attendance_pct)).group_by(roster.c.batch_id)).all()}
     from models.schema import Branch, College
     college = db.get(College, current_user.college_id)
     branches = {br.id: br for br in db.execute(select(Branch).where(Branch.id.in_([b.branch_id for b in batches] or ["_"]))).scalars()}
     return {"college": {"id": college.id, "name": college.name, "code": college.code} if college else None, "batches": [{
-        "branch": branches[b.branch_id].name if b.branch_id in branches else None,
-        "branch_code": branches[b.branch_id].code if b.branch_id in branches else None,
-        "college": college.name if college else None,
+        "branch": branches[b.branch_id].name if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
+        "branch_code": branches[b.branch_id].code if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
+        "college": college.name if college and b.college_id == college.id else None,
         "id": b.id, "short_name": b.short_name, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
         "track": b.track, "role": roles.get(b.id, "primary"), "students": stats.get(b.id, (0, None, None))[0],
         "avg_readiness": round(stats[b.id][1]) if b.id in stats and stats[b.id][1] is not None else None,
@@ -84,12 +88,12 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
 
 @router.get("/trainer/batches/{batch_id}/roster")
 def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    _, batch_ids = _my_batches(db, current_user)
-    if batch_id not in batch_ids:
+    trainer = get_trainer_for_user(current_user, db)
+    b = db.scalar(assigned_batches(trainer).where(Batch.id == batch_id))
+    if b is None:
         raise HTTPException(status_code=404, detail="Batch not found in your batches")
-    b = db.get(Batch, batch_id)
-    rows = db.execute(select(Student, User.name).join(User, User.id == Student.user_id)
-                      .where(Student.batch_id == batch_id, Student.college_id == current_user.college_id).order_by(User.name)).all()
+    rows = db.execute(batch_students().add_columns(User.name).where(Student.batch_id == batch_id)
+                      .order_by(User.name, Student.id)).all()
     open_flags = dict(db.execute(select(AtRiskFlag.student_id, func.count(AtRiskFlag.id))
                                  .where(AtRiskFlag.student_id.in_([s.id for s, _ in rows] or ["_"]), AtRiskFlag.status != "resolved")
                                  .group_by(AtRiskFlag.student_id)).all())
@@ -101,7 +105,8 @@ def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Ses
                       "branch": br.name if br else None, "college": college.name if college else None},
             "students": [{"id": s.id, "name": name, "register_no": s.register_no, "readiness_score": s.readiness_score,
                           "readiness_band": s.readiness_band, "attendance_pct": s.attendance_pct, "open_flags": open_flags.get(s.id, 0),
-                          "pending_roster_request": s.id in pending} for s, name in rows]}
+                          "pending_roster_request": s.id in pending,
+                          "can_open_profile": b.college_id == current_user.college_id} for s, name in rows]}
 
 
 @router.get("/trainer/students/{student_id}")

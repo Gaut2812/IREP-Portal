@@ -19,6 +19,7 @@ from models.schema import (
     DiscussionGroup, GroupMessage, GroupMember, MessageReport, ModerationAction, Broadcast,
 )
 from services.audit import record_audit
+from services.discussion_access import eligible_recipients, group_memberships
 from services.chat_policy import can_message, MATRIX
 from services.notifications import notify_user
 from services.readiness import latest_snapshot
@@ -27,7 +28,7 @@ from services.translation import translate, detect_lang
 
 router = APIRouter(tags=["Trainer Message Hub"])
 THREAD_ROLES = ["trainer", "parent", "college_admin"]
-CATEGORIES = ("All", "Parents", "College", "Groups")
+CATEGORIES = ("All", "Parents", "Groups")
 
 
 class SendIn(BaseModel):
@@ -135,17 +136,22 @@ def trainer_threads(category: str = "All", current_user: TokenPayload = Depends(
         raise HTTPException(status_code=422, detail="Unknown category")
     threads = db.execute(select(TrainerDirectThread).filter_by(trainer_user_id=current_user.sub, college_id=current_user.college_id)).scalars().all()
     unread = _unread(db, [t.id for t in threads], current_user.sub)
-    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads if category in ("All", t.contact_category)]
+    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads
+            if t.contact_category != "College" and category in ("All", t.contact_category)]
     rows.sort(key=lambda r: r["sort"], reverse=True)
 
     groups = []
     if category in ("All", "Groups"):
-        gids = db.execute(select(GroupMember.group_id).filter_by(user_id=current_user.sub, role="moderator")).scalars().all()
-        for g in db.execute(select(DiscussionGroup).where(DiscussionGroup.id.in_(gids or ["_"]), DiscussionGroup.college_id == current_user.college_id)).scalars().all():
+        for g, member in db.execute(group_memberships(db, current_user).where(GroupMember.role == "moderator")):
             last = db.execute(select(GroupMessage).filter_by(group_id=g.id).order_by(GroupMessage.created_at.desc())).scalars().first()
-            members = db.execute(select(func.count(GroupMember.id)).filter_by(group_id=g.id, role="member")).scalar_one()
+            members = sum(role == "student" for _, role in eligible_recipients(db, g))
+            unseen = select(func.count(GroupMessage.id)).where(
+                GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub,
+            )
+            if member.last_read_at:
+                unseen = unseen.where(GroupMessage.created_at > member.last_read_at)
             groups.append({"id": g.id, "kind": "group", "name": g.name, "category": "Groups", "role_chip": f"Group · {members}", "avatar": g.name[:2].upper(),
-                           "unread": 0, "last_message": (last.message_text if last and not last.is_removed else "") or "", "time": _when(last.created_at if last else None),
+                           "unread": db.scalar(unseen), "last_message": (last.message_text if last and not last.is_removed and not last.deleted_at else "") or "", "time": _when(last.created_at if last else None),
                            "sort": (last.created_at if last else g.created_at).isoformat()})
         groups.sort(key=lambda r: r["sort"], reverse=True)
     return {"threads": rows + groups, "permission_matrix": MATRIX, "moderation_open": len(_open_reports(db, current_user))}

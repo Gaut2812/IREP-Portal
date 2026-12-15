@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db, SessionLocal
@@ -20,6 +20,8 @@ from services.moderation import REASONS as MOD_REASONS, check_text
 from services.notifications import notify_user
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
+from services.discussion_access import eligible_recipients, group_memberships
+from services.training_scope import assigned_batches, batch_students
 
 router = APIRouter(tags=["Discussion Groups"])
 GROUP_ROLES = ["student", "trainer"]
@@ -32,6 +34,7 @@ REACTIONS = ("👍", "❤️", "😂", "😮", "🙏", "👏")     # one reactio
 class MessageIn(BaseModel):
     message_text: str = Field(min_length=1, max_length=4000)
     code_snippet: Optional[str] = Field(default=None, max_length=8000)
+    client_message_id: Optional[uuid.UUID] = None
 
 
 class EditIn(BaseModel):
@@ -51,11 +54,10 @@ class ThreadIn(BaseModel):
 
 
 def _membership(db: Session, group_id: str, user: TokenPayload) -> tuple:
-    g = db.execute(select(DiscussionGroup).filter_by(id=group_id, college_id=user.college_id)).scalar_one_or_none()
-    m = db.execute(select(GroupMember).filter_by(group_id=group_id, user_id=user.sub)).scalar_one_or_none() if g else None
-    if not g or not m:
+    membership = db.execute(group_memberships(db, user).where(DiscussionGroup.id == group_id)).first()
+    if membership is None:
         raise HTTPException(status_code=404, detail="Group not found")
-    return g, m
+    return membership
 
 
 def _local(dt: datetime.datetime) -> datetime.datetime:
@@ -112,7 +114,7 @@ def _serialize(db: Session, msgs, user: TokenPayload) -> list:
             "is_marked_as_answer": m.is_marked_as_answer, "reactions": counts.get(m.id, 0) + (m.reactions_count or 0),
             "my_reaction": m.id in mine, "reported_by_me": m.id in reported,
             "time": _local(m.created_at).strftime("%I:%M %p").lstrip("0"), "date": _local(m.created_at).strftime("%b %d"),
-            "created_at": m.created_at.isoformat(),
+            "created_at": m.created_at.replace(tzinfo=datetime.timezone.utc).isoformat(),
         })
     return out
 
@@ -126,17 +128,16 @@ class GroupIn(BaseModel):
 def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role(["trainer"])),
                  db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
-    cid = trainer.college_id
-    batch = db.get(Batch, req.batch_id)
-    if not batch or batch.college_id != cid or batch.id not in get_trainer_batch_ids(trainer, db):
+    db.execute(update(Batch).where(Batch.id == req.batch_id).values(id=Batch.id))
+    batch = db.scalar(assigned_batches(trainer).where(Batch.id == req.batch_id))
+    if not batch:
         raise HTTPException(status_code=404, detail="Assigned batch not found")
+    cid = batch.college_id
     name = req.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Enter a group name")
-    students = db.scalars(select(Student.user_id).join(User, User.id == Student.user_id)
-                          .where(Student.batch_id == batch.id, Student.college_id == cid,
-                                 User.college_id == cid, User.role == "student", User.is_active.is_(True))
-                          .distinct()).all()
+    students = db.scalars(batch_students().with_only_columns(Student.user_id)
+                          .where(Student.batch_id == batch.id)).all()
     if not students:
         raise HTTPException(status_code=422, detail="This batch has no active students")
     group = DiscussionGroup(id=f"grp_{uuid.uuid4().hex}", college_id=cid, name=name, batch_id=batch.id,
@@ -157,10 +158,7 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
 
 @router.get("/student/discussions/groups")
 def list_groups(current_user: TokenPayload = Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
-    rows = db.execute(
-        select(DiscussionGroup, GroupMember).join(GroupMember, GroupMember.group_id == DiscussionGroup.id)
-        .where(GroupMember.user_id == current_user.sub, DiscussionGroup.college_id == current_user.college_id)
-    ).all()
+    rows = db.execute(group_memberships(db, current_user)).all()
     order = ["batch", "track_doubts", "daily_dsa", "team", "announcements", "gd"]
     out = []
     for g, m in sorted(rows, key=lambda r: (order.index(r[0].kind) if r[0].kind in order else 99, r[0].name)):
@@ -183,12 +181,22 @@ def get_messages(group_id: str, after: Optional[str] = None, current_user: Token
     g, m = _membership(db, group_id, current_user)
     q = select(GroupMessage).where(GroupMessage.group_id == g.id)
     if after:
-        q = q.where(GroupMessage.created_at > datetime.datetime.fromisoformat(after))
+        try:
+            since = datetime.datetime.fromisoformat(after)
+        except ValueError as exc:
+            raise HTTPException(422, "Enter an ISO 8601 timestamp") from exc
+        if since.tzinfo:
+            since = since.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        q = q.where(GroupMessage.created_at > since)
     msgs = db.execute(q.order_by(GroupMessage.created_at.desc()).limit(60)).scalars().all()[::-1]
     now = datetime.datetime.utcnow()
     newest_other = max((x.created_at for x in msgs if x.sender_user_id != current_user.sub), default=None)
     read_something_new = newest_other is not None and (m.last_read_at is None or newest_other > m.last_read_at)
-    m.last_read_at = now
+    if read_something_new:
+        db.execute(update(GroupMember).where(
+            GroupMember.id == m.id,
+            (GroupMember.last_read_at.is_(None) | (GroupMember.last_read_at < newest_other)),
+        ).values(last_read_at=newest_other))
     m.last_seen_at = now
     db.commit()
     if read_something_new:
@@ -239,7 +247,17 @@ def group_info(group_id: str, current_user: TokenPayload = Depends(require_role(
 
 @router.post("/groups/{group_id}/messages")
 def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
+    db.execute(update(DiscussionGroup).where(DiscussionGroup.id == group_id).values(id=DiscussionGroup.id))
     g, m = _membership(db, group_id, current_user)
+    message_text = req.message_text.strip()
+    if not message_text:
+        raise HTTPException(422, "Enter a message")
+    msg_id = f"msg_{uuid.uuid4().hex}"
+    if req.client_message_id:
+        key = f"{group_id}:{current_user.sub}:{req.client_message_id}"
+        msg_id = f"msg_{uuid.uuid5(uuid.NAMESPACE_URL, key).hex}"
+        if db.get(GroupMessage, msg_id):
+            return {"success": True, "message_id": msg_id}
     now = datetime.datetime.utcnow()
     if g.is_locked_announcement and m.role != "moderator":
         raise HTTPException(status_code=403, detail="This is an announcement-only group. Students can read and react.")
@@ -256,12 +274,16 @@ def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Dep
         raise HTTPException(status_code=429, detail="You already posted that. Wait for replies before posting it again.")
     user = db.execute(select(User).filter_by(id=current_user.sub)).scalar_one()
     role = "Trainer" if normalize_role(current_user.role) == "trainer" else "Student"
-    msg = GroupMessage(id=f"msg_{uuid.uuid4().hex[:16]}", college_id=g.college_id, group_id=g.id, sender_user_id=user.id,
-                       sender_name=user.name, sender_role=role, sender_initials=user.avatar_initials, message_text=req.message_text.strip(),
+    msg = GroupMessage(id=msg_id, college_id=g.college_id, group_id=g.id, sender_user_id=user.id,
+                       sender_name=user.name, sender_role=role, sender_initials=user.avatar_initials, message_text=message_text,
                        code_snippet=(req.code_snippet or "").rstrip() or None, timestamp_str=datetime.datetime.now().strftime("%I:%M %p").lstrip("0"),
                        reactions_count=0)
     db.add(msg)
-    m.last_read_at = m.last_seen_at = now
+    m.last_seen_at = now
+    for uid, recipient_role in eligible_recipients(db, g):
+        if uid != user.id:
+            link = "/trainer/messages" if recipient_role == "trainer" else "/student/discussions"
+            notify_user(db, uid, "New group message", kind="message", link=link)
     if verdict and verdict[0] == "flag":          # posted, and queued for the moderators (L18)
         db.flush()
         db.add(MessageReport(id=f"rep_{uuid.uuid4().hex[:14]}", college_id=g.college_id, message_id=msg.id, group_id=g.id,
@@ -274,7 +296,7 @@ def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Dep
 
 
 def _message_for(db: Session, message_id: str, user: TokenPayload):
-    msg = db.execute(select(GroupMessage).filter_by(id=message_id, college_id=user.college_id)).scalar_one_or_none()
+    msg = db.get(GroupMessage, message_id)
     if not msg:
         raise HTTPException(status_code=404, detail="Message not found")
     g, m = _membership(db, msg.group_id, user)

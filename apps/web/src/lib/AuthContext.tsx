@@ -152,7 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else if (normalised.role === "trainer") router.push("/trainer");
     else if (normalised.role === "college") router.push("/college");
     else if (normalised.role === "parent") router.push("/parent");
-    else if (normalised.role === "admin") router.push("/admin/colleges");
+    else if (normalised.role === "admin") router.push("/admin");
     else if (normalised.role === "employer") router.push("/employer");
   };
 

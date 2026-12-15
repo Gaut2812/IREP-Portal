@@ -6,18 +6,24 @@ import uuid
 from sqlalchemy.orm import Session
 
 from core.security import PLATFORM_TENANT
-from models.schema import Course, Lesson, LessonProgress, SkillScore, Student, Batch
+from models.schema import Course, Lesson, LessonProgress, ProgramBatch, SkillScore, Student, Batch
 
 
 def visible_courses(db: Session, student: Student) -> List[Course]:
     """Keep existing library content, plus published courses assigned to the native active batch."""
-    library=and_(Course.college_id==PLATFORM_TENANT,Course.batch_id.is_(None),Course.author_trainer_id.is_(None))
-    assigned=and_(Course.college_id==student.college_id,Course.batch_id==student.batch_id,
-        Course.author_trainer_id.is_not(None),select(Batch.id).where(
-            Batch.id==Course.batch_id,Batch.college_id==student.college_id,Batch.is_active.is_(True)).exists())
+    library = and_(Course.college_id == PLATFORM_TENANT, Course.batch_id.is_(None),
+                   Course.author_trainer_id.is_(None), Course.semester == student.semester,
+                   Course.track.in_([student.track, "All"]))
+    assigned = and_(
+        Course.batch_id == student.batch_id, Course.author_trainer_id.is_not(None),
+        select(Batch.id).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
+            Batch.id == Course.batch_id, Batch.college_id == Course.college_id, Batch.is_active.is_(True),
+            or_(and_(Batch.college_id == student.college_id, Batch.college_id != PLATFORM_TENANT),
+                and_(Batch.college_id == PLATFORM_TENANT, ProgramBatch.batch_id.is_not(None))),
+        ).exists(),
+    )
     return db.execute(select(Course).where(
-        or_(library,assigned),Course.status=="published",Course.semester==student.semester,
-        Course.track.in_([student.track,"All"])).order_by(Course.title_en)).scalars().all()
+        or_(library, assigned), Course.status == "published").order_by(Course.title_en)).scalars().all()
 
 
 def skill_progress(db: Session, student: Student, skill_key: str) -> int:

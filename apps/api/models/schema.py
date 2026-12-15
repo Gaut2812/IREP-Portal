@@ -2,7 +2,7 @@ import datetime
 from typing import Optional, List
 from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from core.database import TenantModel
+from core.database import Base, TenantModel
 
 class College(TenantModel):
     __tablename__ = "colleges"
@@ -691,6 +691,23 @@ class BatchTrainer(TenantModel):
     batch_id: Mapped[str] = mapped_column(String(64), ForeignKey("batches.id"), index=True)
     trainer_id: Mapped[str] = mapped_column(String(64), ForeignKey("trainers.id"), index=True)
     role: Mapped[str] = mapped_column(String(32), default="primary")   # primary, substitute
+
+
+class TrainingProgram(Base):
+    __tablename__ = "training_programs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    track: Mapped[str] = mapped_column(String(64))
+
+
+class ProgramBatch(Base):
+    __tablename__ = "program_batches"
+    __table_args__ = (CheckConstraint("capacity > 0", name="ck_program_batch_capacity"),)
+
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id"), primary_key=True)
+    program_id: Mapped[str] = mapped_column(ForeignKey("training_programs.id"), index=True)
+    capacity: Mapped[int] = mapped_column(Integer)
 
 
 class Certificate(TenantModel):

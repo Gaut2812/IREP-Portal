@@ -15,6 +15,7 @@ from sqlalchemy import select, func, delete
 from sqlalchemy.orm import Session
 
 from core.config import settings
+from services.training_scope import student_batch_content
 from models.schema import (
     SessionItem, SessionAttendance, Recording, RecordingView, SessionReminder, Student, Batch, LiveMeeting,
 )
@@ -179,7 +180,7 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
     now = now or _now()
     college_id = student.college_id
     sessions: List[SessionItem] = db.execute(
-        select(SessionItem).where(SessionItem.college_id == college_id, SessionItem.batch_id == student.batch_id)
+        select(SessionItem).where(student_batch_content(SessionItem, student))
         .order_by(SessionItem.scheduled_start)
     ).scalars().all()
     att = {a.session_id: a for a in db.execute(
@@ -188,16 +189,18 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
     reminders = set(db.execute(
         select(SessionReminder.session_id).where(SessionReminder.user_id == student.user_id, SessionReminder.college_id == college_id)
     ).scalars().all())
-    recs = db.execute(select(Recording).where(Recording.college_id == college_id, Recording.status == "ready")).scalars().all()
+    recs = db.scalars(select(Recording).where(
+        student_batch_content(Recording, student, allow_unassigned=True), Recording.status == "ready",
+    )).all()
     rec_by_session = {r.session_id: r for r in recs if r.session_id}
     views = {v.recording_id: v for v in db.execute(select(RecordingView).filter_by(student_id=student.id)).scalars().all()}
     # the trainer has started the class (screen 07): students may join even before the clock window opens
     started = set(db.execute(select(LiveMeeting.session_id).where(
-        LiveMeeting.college_id == college_id, LiveMeeting.started_at.is_not(None), LiveMeeting.ended_at.is_(None),
+        LiveMeeting.started_at.is_not(None), LiveMeeting.ended_at.is_(None),
         LiveMeeting.session_id.in_([x.id for x in sessions] or ["_"]))).scalars().all())
 
     ended = set(db.execute(select(LiveMeeting.session_id).where(
-        LiveMeeting.college_id == college_id, LiveMeeting.ended_at.is_not(None),
+        LiveMeeting.ended_at.is_not(None),
         LiveMeeting.session_id.in_([x.id for x in sessions] or ["_"]))).scalars().all())
 
     def can_join(s: SessionItem) -> bool:

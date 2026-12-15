@@ -1,22 +1,20 @@
-"""Native onboarding. Reuses the existing tenant, Student, Batch and Invitation records.
-
-Cross-college batch assignments are deliberately rejected until the training
-scope migration is complete. A pending or verified application grants no login.
-"""
+"""Student affiliation verification and training allocation through invitations."""
 import datetime
 import re
 import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Query
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import select, func, update
+from sqlalchemy import and_, or_, select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import TokenPayload, require_role, is_staff, PLATFORM_TENANT, oauth2_scheme
-from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, Trainer, User, Student, AuditLog
+from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, ProgramBatch, Trainer, User, Student, AuditLog
 from services.audit import record_audit
+from services.discussion_access import add_allocated_student
 from services.invitations import create_invitation
 from services.quotas import active_mou
+from services.training_scope import reserve_program_seat
 
 router=APIRouter(tags=["Student onboarding"])
 STAFF=require_role(["irep_admin"])
@@ -148,12 +146,18 @@ def review(aid:str,req:ReviewIn,user=Depends(staff_only),db:Session=Depends(get_
     return {"status":req.decision}
 
 def eligible_batches(db,row):
-    return select(Batch).where(Batch.college_id==row.college_id,Batch.branch_id==row.branch_id,
+    enrollment_count = (select(func.count(Student.id)).where(Student.batch_id == Batch.id)
+                        .correlate(Batch).scalar_subquery())
+    program_batch = and_(Batch.college_id == PLATFORM_TENANT, ProgramBatch.batch_id.is_not(None),
+                         enrollment_count < ProgramBatch.capacity)
+    return select(Batch).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
+        or_(and_(Batch.college_id == row.college_id, Batch.branch_id == row.branch_id), program_batch),
         Batch.semester==row.semester,Batch.is_active.is_(True)).where(
         select(BatchTrainer.id).join(Trainer,Trainer.id==BatchTrainer.trainer_id)
         .join(User,User.id==Trainer.user_id).where(BatchTrainer.batch_id==Batch.id,
-            BatchTrainer.college_id==row.college_id,Trainer.college_id==row.college_id,
-            User.college_id==row.college_id,User.role=="trainer",User.is_active.is_(True)).exists())
+            BatchTrainer.college_id==Batch.college_id,
+            or_(Batch.college_id == PLATFORM_TENANT, Trainer.college_id == row.college_id),
+            User.college_id==Trainer.college_id,User.role=="trainer",User.is_active.is_(True)).exists())
 
 @router.get("/admin/student-applications/{aid}/batches")
 def batches(aid:str,user=Depends(staff_only),db:Session=Depends(get_db)):
@@ -175,6 +179,8 @@ def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(
     batch=db.scalar(eligible_batches(db,row).where(Batch.id==req.batch_id))
     if not batch:
         raise HTTPException(409,"Choose an active matching batch with an active trainer")
+    if batch.college_id == PLATFORM_TENANT:
+        batch = reserve_program_seat(db, batch.id)
     if conflict(db,row.email,row.register_no):
         raise HTTPException(409,"Existing account or register number requires review")
     mou=active_mou(db,row.college_id)
@@ -190,10 +196,13 @@ def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(
         db.add(account);db.flush()
         student=Student(id=uid("std_"),college_id=row.college_id,user_id=account.id,
             register_no=row.register_no,branch=branch.name,branch_id=branch.id,semester=batch.semester,
-            batch_name=batch.name,batch_id=batch.id,track=batch.track,academic_year=batch.academic_year,
+            batch_name=batch.name,batch_id=batch.id,
+            track=branch.track if batch.college_id == PLATFORM_TENANT else batch.track,
+            academic_year=batch.academic_year,
             date_of_birth=row.date_of_birth,readiness_score=0,readiness_band="Not evaluated",
             readiness_delta=0,problems_solved=0,attendance_pct=0,streak_days=0)
         db.add(student);db.flush()
+        add_allocated_student(db, student)
         row.student_id=student.id
         invite=create_invitation(db,account,user)
         record_audit(db,user,"onboarding.allocated","student_application",aid,

@@ -10,16 +10,13 @@ from models.schema import (
     Batch, BatchTrainer, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer,
 )
 from services.at_risk import ACTION_LABEL, get_rules
+from services.training_scope import assigned_batches, batch_students
 
 STATUS_TA = {"Done": "முடிந்தது", "Next": "அடுத்து", "Later": "பின்னர்", "Live": "நேரலை"}
 
 
 def trainer_batches(db: Session, trainer: Trainer) -> List[Batch]:
-    return list(db.execute(
-        select(Batch).join(BatchTrainer, BatchTrainer.batch_id == Batch.id)
-        .where(BatchTrainer.trainer_id == trainer.id, Batch.college_id == trainer.college_id, Batch.is_active.is_(True))
-        .order_by(Batch.short_name)
-    ).scalars().all())
+    return list(db.scalars(assigned_batches(trainer).order_by(Batch.short_name)))
 
 
 def _schedule_day(db: Session, batch_ids: List[str], today: datetime.date) -> datetime.date:
@@ -60,8 +57,10 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
     batches = trainer_batches(db, trainer)
     batch_ids = [b.id for b in batches] or ["__none__"]
 
-    student_count = db.execute(select(func.count(Student.id)).where(Student.batch_id.in_(batch_ids))).scalar_one()
-    college_count = db.execute(select(func.count(func.distinct(Batch.college_id))).where(Batch.id.in_(batch_ids))).scalar_one()
+    roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
+    student_count, college_count = db.execute(
+        select(func.count(roster.c.id), func.count(func.distinct(roster.c.college_id)))
+    ).one()
 
     # Attendance today vs the same weekday last week
     att_day = _schedule_day(db, batch_ids, today)
@@ -82,13 +81,14 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
 
     # Batch readiness averages
     readiness_rows = db.execute(
-        select(Batch.short_name, func.avg(Student.readiness_score)).join(Student, Student.batch_id == Batch.id)
-        .where(Batch.id.in_(batch_ids)).group_by(Batch.short_name)
+        select(roster.c.batch_id, func.avg(roster.c.readiness_score), func.count(roster.c.id))
+        .group_by(roster.c.batch_id)
     ).all()
-    by_short = {r[0]: int(round(r[1] or 0)) for r in readiness_rows}
+    batch_stats = {bid: (round(score), count) for bid, score, count in readiness_rows}
     batch_readiness = [
-        {"batch_id": b.id, "batch": b.short_name, "score": by_short.get(b.short_name, 0), "students": None,
-         "color": "teal" if by_short.get(b.short_name, 0) >= 75 else "blue"}
+        {"batch_id": b.id, "batch": b.short_name, "score": batch_stats.get(b.id, (0, 0))[0],
+         "students": batch_stats.get(b.id, (0, 0))[1],
+         "color": "teal" if batch_stats.get(b.id, (0, 0))[0] >= 75 else "blue"}
         for b in batches
     ]
 

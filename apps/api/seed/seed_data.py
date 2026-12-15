@@ -1282,6 +1282,8 @@ def init_db_and_seed():
 
         from seed.seed_recruitment import seed_recruitment
         seed_recruitment(db, example_consent=True)
+        from seed.seed_native_training import seed_native_training
+        seed_native_training(db)
         db.flush()
 
         # same as the re-seed path: open at-risk flags for the seeded history

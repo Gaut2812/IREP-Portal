@@ -533,6 +533,8 @@ def submit_code(
             "உங்கள் பயிற்சியாளரிடம் தெரிவிக்கவும்.")
 
     engine = get_execution_engine()
+    if not engine.runs_real_code:
+        raise HTTPException(503, "Graded submissions require a configured code execution service.")
     execution = _run_suite(
         engine,
         code=_program_for_tests(engine, prob, req.code, req.language),
@@ -825,6 +827,20 @@ MAX_PAUSE_SEC = 600         # a lost connection can add at most 10 minutes per a
 MAX_TAB_SWITCHES = 3        # warnings before the test is submitted for the student
 
 
+def _test_deadline(test: PracticeTest) -> Optional[datetime.datetime]:
+    if test.due_at is None:
+        return None
+    # The existing authoring form stores campus-local timestamps. Attempts use UTC.
+    return test.due_at.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def _release_answer_key(test: PracticeTest, now: datetime.datetime) -> bool:
+    if not test.batch_ids:
+        return True
+    deadline = _test_deadline(test)
+    return test.status != "published" or (deadline is not None and now >= deadline)
+
+
 def _credit_pause(db: Session, attempt: TestAttempt, now: datetime.datetime) -> int:
     """Give back the time a lost connection cost. The gap is measured by the server from the last heartbeat it
     received (never from what the browser says), only time before the old end counts, and the total is capped.
@@ -835,6 +851,9 @@ def _credit_pause(db: Session, attempt: TestAttempt, now: datetime.datetime) -> 
         return 0
     gap = int((min(now, attempt.ends_at) - seen).total_seconds()) - PAUSE_SLACK_SEC
     credit = min(max(0, gap), MAX_PAUSE_SEC - (attempt.paused_seconds or 0))
+    deadline = _test_deadline(db.get(PracticeTest, attempt.test_id))
+    if deadline is not None:
+        credit = min(credit, max(0, int((deadline - attempt.ends_at).total_seconds())))
     if credit <= 0:
         return 0
     attempt.ends_at += datetime.timedelta(seconds=credit)
@@ -863,9 +882,14 @@ def start_or_resume_attempt(
     db: Session = Depends(get_db)
 ):
     student = _get_student_for_user(current_user, db)
+    db.execute(update(Student).where(Student.id == student.id).values(id=Student.id))
+    db.expire(student)
     test = get_for_caller(db, PracticeTest, test_id, current_user)
 
     now = datetime.datetime.utcnow()
+    deadline = _test_deadline(test)
+    if deadline and now >= deadline:
+        raise HTTPException(409, "This assessment has closed")
 
     active_attempt = db.execute(
         select(TestAttempt)
@@ -875,13 +899,13 @@ def start_or_resume_attempt(
 
     if active_attempt:
         _credit_pause(db, active_attempt, now)          # time lost to a dropped connection comes back (capped)
-        db.commit()
     if active_attempt and active_attempt.ends_at > now:
         answers = db.execute(select(AttemptAnswer).filter_by(attempt_id=active_attempt.id)).scalars().all()
         answers_dict = {a.question_number: a.selected_option for a in answers if a.selected_option}
         marked_list = [a.question_number for a in answers if a.is_marked_for_review]
         time_rem = max(0, int((active_attempt.ends_at - now).total_seconds()))
 
+        db.commit()
         return {
             "attempt_id": active_attempt.id,
             "status": "in_progress",
@@ -894,8 +918,16 @@ def start_or_resume_attempt(
             **_attempt_rules(db, active_attempt),
         }
 
+    if test.batch_ids and db.scalar(select(TestAttempt.id).where(
+        TestAttempt.test_id == test.id, TestAttempt.student_id == student.id,
+    ).limit(1)):
+        raise HTTPException(409, "This assessment allows one attempt")
+    if active_attempt:
+        active_attempt.status = "expired"
     attempt_id = f"att_{uuid.uuid4().hex[:12]}"
     ends_at = now + datetime.timedelta(minutes=test.duration_min)
+    if deadline:
+        ends_at = min(ends_at, deadline)
 
     new_attempt = TestAttempt(
         id=attempt_id,
@@ -918,7 +950,7 @@ def start_or_resume_attempt(
         "resumed": False,
         "started_at": new_attempt.started_at.isoformat(),
         "ends_at": new_attempt.ends_at.isoformat(),
-        "time_remaining_sec": test.duration_min * 60,
+        "time_remaining_sec": int((ends_at - now).total_seconds()),
         "saved_answers": {},
         "marked_for_review": [],
         "heartbeat_sec": HEARTBEAT_SEC, "max_pause_sec": MAX_PAUSE_SEC, "paused_seconds": 0,
@@ -934,6 +966,10 @@ def attempt_heartbeat(
     """The test page checks in every HEARTBEAT_SEC while online, and at once when the connection comes back.
     A check-in after a gap is the resume: the lost time is added back (capped) and the new clock returned."""
     student = _get_student_for_user(current_user, db)
+    db.execute(update(TestAttempt).where(
+        TestAttempt.id == attempt_id, TestAttempt.student_id == student.id,
+        TestAttempt.college_id == current_user.college_id,
+    ).values(id=TestAttempt.id))
     attempt = db.execute(
         select(TestAttempt).filter_by(id=attempt_id, student_id=student.id, college_id=current_user.college_id)
     ).scalar_one_or_none()
@@ -956,6 +992,10 @@ def batch_save_answers(
     db: Session = Depends(get_db)
 ):
     student = _get_student_for_user(current_user, db)
+    db.execute(update(TestAttempt).where(
+        TestAttempt.id == attempt_id, TestAttempt.student_id == student.id,
+        TestAttempt.college_id == current_user.college_id,
+    ).values(id=TestAttempt.id))
     attempt = db.execute(
         select(TestAttempt).filter_by(id=attempt_id, student_id=student.id, college_id=current_user.college_id)
     ).scalar_one_or_none()
@@ -1030,6 +1070,10 @@ def log_proctor_event(
     db: Session = Depends(get_db)
 ):
     student = _get_student_for_user(current_user, db)
+    db.execute(update(TestAttempt).where(
+        TestAttempt.id == attempt_id, TestAttempt.student_id == student.id,
+        TestAttempt.college_id == current_user.college_id,
+    ).values(id=TestAttempt.id))
     attempt = db.execute(
         select(TestAttempt).filter_by(id=attempt_id, student_id=student.id, college_id=current_user.college_id)
     ).scalar_one_or_none()
@@ -1059,6 +1103,10 @@ def submit_practice_test(
     db: Session = Depends(get_db)
 ):
     student = _get_student_for_user(current_user, db)
+    db.execute(update(TestAttempt).where(
+        TestAttempt.id == attempt_id, TestAttempt.student_id == student.id,
+        TestAttempt.college_id == current_user.college_id,
+    ).values(id=TestAttempt.id))
     attempt = db.execute(
         select(TestAttempt).filter_by(id=attempt_id, student_id=student.id, college_id=current_user.college_id)
     ).scalar_one_or_none()
@@ -1076,8 +1124,13 @@ def submit_practice_test(
     ).scalars().all()
 
     now = datetime.datetime.utcnow()
+    test = db.get(PracticeTest, attempt.test_id)
+    release_key = _release_answer_key(test, now)
     # after the time limit (plus a short grace for the network) only answers saved in time count
-    late = attempt.ends_at is not None and now > attempt.ends_at + datetime.timedelta(seconds=SUBMIT_GRACE_SECONDS)
+    deadline = _test_deadline(test)
+    late = attempt.status == "expired" or (deadline is not None and now >= deadline) or (
+        attempt.ends_at is not None and now > attempt.ends_at + datetime.timedelta(seconds=SUBMIT_GRACE_SECONDS)
+    )
 
     # Save any final answers if provided
     if req and req.answers and not late:
@@ -1089,7 +1142,10 @@ def submit_practice_test(
         q_by_num = {q.question_number: q for q in questions}
 
         for q_num_raw, val in req.answers.items():
-            q_num = int(q_num_raw)
+            try:
+                q_num = int(q_num_raw)
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(422, "Answer keys must be question numbers") from exc
             q = q_by_num.get(q_num)
             if not q:
                 continue
@@ -1226,7 +1282,7 @@ def submit_practice_test(
         "accuracy": f"{accuracy_pct}%",
         "time_taken": f"{time_taken_mins} mins",
         "section_analysis": section_analysis,
-        "questions_review": questions_review
+        "questions_review": questions_review if release_key else []
     }
 
 @router.get("/tests/attempts/{attempt_id}/result")
@@ -1301,7 +1357,9 @@ def get_attempt_result(
         "accuracy": f"{attempt.accuracy_pct}%",
         "time_taken": f"{time_taken_mins} mins",
         "section_analysis": section_analysis,
-        "questions_review": questions_review
+        "questions_review": questions_review if _release_answer_key(
+            db.get(PracticeTest, attempt.test_id), datetime.datetime.utcnow()
+        ) else []
     }
 
 # --- SCREEN 29: Virtual Labs (PDF 5) ---
@@ -1515,6 +1573,7 @@ def request_lab_access(
 # --- SCREEN 08: Live Sessions & Recordings (PDF 14) ---
 from models.schema import Recording, RecordingView, SessionReminder
 from services.live_sessions import build_student_live, sign_url, session_status
+from services.training_scope import student_batch_content
 from services.notifications import notify_user
 from services.audit import record_audit
 
@@ -1530,8 +1589,9 @@ def get_student_live_sessions(
 
 
 def _session_for_student(session_id: str, student: Student, db: Session) -> SessionItem:
-    s = db.execute(select(SessionItem).filter_by(id=session_id, college_id=student.college_id)).scalar_one_or_none()
-    if not s or (s.batch_id and s.batch_id != student.batch_id):
+    s = db.scalar(select(SessionItem).where(SessionItem.id == session_id,
+                                           student_batch_content(SessionItem, student, allow_unassigned=True)))
+    if not s:
         raise HTTPException(status_code=404, detail="Session not found")
     return s
 
@@ -1569,8 +1629,9 @@ def get_recording_url(
 ):
     """Short-lived signed URL (presigned URL in production object storage)."""
     student = get_student_for_user(current_user, db)
-    rec = db.execute(select(Recording).filter_by(id=recording_id, college_id=student.college_id)).scalar_one_or_none()
-    if not rec or (rec.batch_id and rec.batch_id != student.batch_id):
+    rec = db.scalar(select(Recording).where(Recording.id == recording_id,
+                                            student_batch_content(Recording, student, allow_unassigned=True)))
+    if not rec:
         raise HTTPException(status_code=404, detail="Recording not found")
     if rec.status == "over_quota":
         raise HTTPException(status_code=409, detail="This recording was not kept: your college's recording storage is full. Ask your college.")

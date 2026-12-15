@@ -65,7 +65,8 @@ app.add_middleware(
 )
 
 # Register routers under /api/v1
-from routers import student_onboarding, recruitment, trainer_courses
+from routers import student_onboarding, recruitment, trainer_courses, training_administration
+app.include_router(training_administration.router, prefix=settings.API_V1_PREFIX)
 app.include_router(trainer_courses.router, prefix=settings.API_V1_PREFIX)
 app.include_router(recruitment.router, prefix=settings.API_V1_PREFIX)
 app.include_router(student_onboarding.router, prefix=settings.API_V1_PREFIX)

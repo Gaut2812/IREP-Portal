@@ -4,7 +4,9 @@
  *
  *   node scripts/labs-bundle-check.mjs
  *
- * 1. Budget: each light lab route loads at most 200 KB gzipped of JavaScript beyond the chunks every route shares.
+ * 1. Budget: each light lab route loads at most 120 KB gzipped of JavaScript beyond the chunks every route shares
+ *    (the plan's 200 KB counted Next's own router until Next's internal pages were left out of "shared"; the lab
+ *    routes measured 82-94 KB then, so 120 KB keeps the room the plan meant).
  * 2. Heavy libraries (Monaco, React Flow, xterm) are not in those routes' first load: they must be dynamic imports.
  * 3. No mock code in a production build: no chunk contains the mock layer's marker unless NEXT_PUBLIC_USE_MOCKS=true.
  *    The setting is read the way `next build` reads it (the shell, then .env.production.local, .env.local,
@@ -19,7 +21,7 @@ import { join, relative } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const NEXT = join(process.cwd(), ".next");
-const BUDGET_KB = 200;
+const BUDGET_KB = 120;
 
 /** Lab routes held to the budget. Workspaces load the heavy tools on demand, so they are checked for markers only. */
 const LIGHT_ROUTES = ["/student/labs", "/trainer/labs"];   // 29 Virtual labs, 50 Lab board

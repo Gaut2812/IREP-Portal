@@ -444,7 +444,7 @@ Add the new tokens to `@theme` in `globals.css`, and add their values to `HEX` (
 4. WCAG 2.2 AA: visible focus, targets ≥ 24 px, colour never the only signal, `aria-live` for timers and check results, dialogs trap focus and close with Esc, axe in e2e.
 5. Responsive: split on desktop, stacked on tablet; on phones one pane with `Brief | Terminal | Files` tabs. "Best on a laptop" note for Docker & K8s.
 6. Low bandwidth: lazy-load Monaco, React Flow and xterm. A data saver toggle turns off cluster refresh and WebGL and makes the meter refresh every 15 s.
-7. Performance: `/student/labs` JS < 200 KB gzipped beyond shared chunks; first terminal visible < 2 s on the fake agent.
+7. Performance: `/student/labs` JS < 200 KB gzipped beyond shared chunks (since 2026-12-15 measured without Next's own router, which the first count included: the check now holds lab routes to 120 KB); first terminal visible < 2 s on the fake agent.
 8. Security: tickets in memory only, never in URLs or storage; markdown sanitised; no secrets in `NEXT_PUBLIC_*`; **check params, scripts and setup scripts are never in student responses** (pytest asserts this).
 9. Privacy: no keystroke analytics, recording tools or third-party trackers on lab pages.
 

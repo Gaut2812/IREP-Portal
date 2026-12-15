@@ -342,7 +342,7 @@ not lost: other portal lab sessions sit under Live sessions and the browser-lab 
 sends only its hello and needs `ready.readOnly === true`, and the Jupyter view sends nothing and gives up if no
 output comes within 10 s (`transport/spectate.test.ts`). Practice labs are viewed only after the student accepts
 (decision 4). The builder treats a check parameter whose label says "(optional)" as optional. Publishing warns when
-no test run has passed since the last save. The board runs on the real API since API slice 7 (L40–L43 active). `/trainer/labs` is 186.6 KB of its 200 KB budget; the Usage chart (Recharts) is
+no test run has passed since the last save. The board runs on the real API since API slice 7 (L40–L43 active). `/trainer/labs` was 186.6 KB of the 200 KB budget then (82.2 KB of 120 KB since 2026-12-15, measured without Next's own router); the Usage chart (Recharts) is
 loaded only when its tab opens.
 
 API slice 1 (2026-12-13): `apps/api/routers/labs_v15.py` (views in `services/labs_portal.py`) serves the contract

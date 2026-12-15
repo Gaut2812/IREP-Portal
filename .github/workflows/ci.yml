@@ -142,7 +142,7 @@ jobs:
       - name: Build
         working-directory: apps/web
         run: pnpm build
-      - name: Labs bundle check (200 KB budget, heavy libraries lazy, no mock code in production)
+      - name: Labs bundle check (120 KB budget, heavy libraries lazy, no mock code in production)
         working-directory: apps/web
         run: node scripts/labs-bundle-check.mjs
       - name: Install Chromium
@@ -161,6 +161,10 @@ jobs:
         run: |
           (cd ../api && python seed/run_seed.py)   # the main specs change demo rows these read
           pnpm exec playwright test -c playwright.labs-api.config.ts --reporter=line,json,github
+      - name: Playwright, AI Notebook and Cloud labs on mocks
+        if: success() || failure()   # mocks-on next dev (:3101); the notebook loads Pyodide from cdn.jsdelivr.net
+        working-directory: apps/web
+        run: pnpm exec playwright test -c playwright.labs.config.ts e2e/labs-notebook.spec.ts e2e/labs-cloud.spec.ts --reporter=line,github
       - uses: actions/upload-artifact@v6
         if: always()
         with:

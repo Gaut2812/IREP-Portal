@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { loginAs } from "./helpers/auth";
 
 test.describe("Screen 35: Trainer Message Hub (/trainer/messages)", () => {
-  test("threads, per-thread messages, translate, reply, moderation and broadcast", async ({ page }) => {
+  test("threads, per-thread messages, English-only replies, moderation and broadcast", async ({ page }) => {
     await loginAs(page, "trainer");
     await page.goto("/trainer/messages");
 
@@ -17,9 +17,8 @@ test.describe("Screen 35: Trainer Message Hub (/trainer/messages)", () => {
     await expect(convo).toContainText("Parent of Priya R");
     await expect(convo).toContainText("Prefers Tamil");
     await expect(page.getByTestId("messages")).toContainText("Her coding score improved nicely");
-    await page.getByTestId("toggle-tamil").click();
-    await expect(page.getByTestId("messages")).toContainText("வணக்கம் அருண் சார்");
-    await page.getByTestId("toggle-tamil").click();
+    await expect(page.getByTestId("toggle-tamil")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
     // switching threads loads that thread's own messages and clears its badge
     await page.getByTestId("thread-th_lakshmi").click();

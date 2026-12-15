@@ -40,9 +40,9 @@ test.describe("Screens 26, 27 and 28: certificates", () => {
     await expect(page.getByTestId("cert-row").filter({ hasText: title }).getByTestId("cert-status")).toHaveText("Earned");
   });
 
-  test("the college sees counts only", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/certifications");
+  test("staff without a support session see counts only", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/certifications");
     await expect(page.getByTestId("tile-earned")).not.toHaveText("0");
     await expect(page.getByTestId("cert-batches")).toBeVisible();
     await expect(page.getByText("Priya R")).toHaveCount(0);
@@ -56,7 +56,7 @@ test.describe("Screens 26, 27 and 28: certificates", () => {
 
   test("students cannot open the college certifications", async ({ page }) => {
     await loginAs(page, "student");
-    await page.goto("/college/certifications");
+    await page.goto("/admin/colleges/col_demo_001/certifications");
     await expect(page.getByTestId("cert-tiles")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });

@@ -46,9 +46,9 @@ test.describe("Screens 21 and 16: monthly cards (/trainer/reports, /parent/repor
 });
 
 test.describe("Screen 20: MoU reports (/college/reports)", () => {
-  test("the college generates and downloads a report", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/reports");
+  test("IREP staff generates and downloads a report", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/reports");
     await expect(page.getByTestId("mou-row").first()).toBeVisible();                   // seeded runs (screen 19) are listed
     const before = await page.getByTestId("mou-row").count();
     await page.getByTestId("mou-generate").click();

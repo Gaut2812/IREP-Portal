@@ -1,12 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers/records";
 import { loginAs } from "./helpers/auth";
 
 /** Phase 4: College › Certifications names (D1), thread messages edit / delete for everyone, college explainers. */
 
 test.describe("College certifications: who holds which certificate", () => {
-  test("lists holders with names and filters by search", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/certifications");
+  test("lists holders with names and filters by search", async ({ records, page }) => {
+    await records();
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/certifications");
     const rows = page.getByTestId("holder-row");
     await expect(rows.first()).toBeVisible();
     const name = (await rows.first().locator("td").first().innerText()).trim();
@@ -17,9 +19,10 @@ test.describe("College certifications: who holds which certificate", () => {
     await expect(page.getByTestId("cert-holders")).toContainText("No earned certificates match.");
   });
 
-  test("college certifications remain English", async ({ page }) => {
-    await loginAs(page, "college", { lang: "ta" });
-    await page.goto("/college/certifications");
+  test("college certifications remain English", async ({ records, page }) => {
+    await records();
+    await loginAs(page, "admin", { lang: "ta" });
+    await page.goto("/admin/colleges/col_demo_001/certifications");
     await expect(page.getByTestId("cert-holders")).toBeVisible();
     await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -27,7 +30,7 @@ test.describe("College certifications: who holds which certificate", () => {
 
   test("parents cannot open it", async ({ page }) => {
     await loginAs(page, "parent");
-    await page.goto("/college/certifications");
+    await page.goto("/admin/colleges/col_demo_001/certifications");
     await expect(page.getByTestId("cert-holders")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });
@@ -58,17 +61,25 @@ test.describe("Thread messages: edit and delete for everyone", () => {
   });
 });
 
-test.describe("College explainers", () => {
+test.describe("Workflow explainers", () => {
   for (const [path, title] of [
-    ["/college/structure", "How branches and batches work"],
-    ["/college/readiness", "How placement readiness works"],
-    ["/college/drives", "How mock drives work"],
-    ["/college/timetable", "Who changes the timetable"],
+    ["structure", "How branches and batches work"],
+    ["readiness", "How placement readiness works"],
+    ["drives", "How mock drives work"],
   ] as const) {
-    test(`${path} explains itself`, async ({ page }) => {
-      await loginAs(page, "college");
-      await page.goto(path);
+    test(`${path} explains itself`, async ({ page, records }) => {
+      const monitor = path === "readiness";
+      if (path === "drives") await records();
+      await loginAs(page, monitor ? "college" : "admin");
+      await page.goto(monitor ? "/college/readiness" : `/admin/colleges/col_demo_001/${path}`);
       await expect(page.getByText(title)).toBeVisible();
     });
   }
+
+  test("the college timetable redirects without schedule controls", async ({ page }) => {
+    await loginAs(page, "college");
+    await page.goto("/college/timetable");
+    await expect(page).toHaveURL(/\/college$/);
+    await expect(page.getByText("Who changes the timetable")).toHaveCount(0);
+  });
 });

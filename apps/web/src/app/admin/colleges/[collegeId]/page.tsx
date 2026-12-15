@@ -152,6 +152,26 @@ export default function AdminCollegeDetailPage() {
                 </div>
               </div>
 
+              <nav aria-label="College administration" className="bg-white rounded-card border border-line p-4 space-y-3">
+                <h2 className="text-sm font-semibold text-ink">Manage this college</h2>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    ["settings", "Accounts and settings"],
+                    ["structure", "Branches and batches"],
+                    ["events", "Events"],
+                    ["drives", "Mock drives"],
+                    ["certifications", "Certifications"],
+                    ["moderation", "Moderation"],
+                    ["surveys", "Parent surveys"],
+                    ["announcements", "Announcements"],
+                    ["reports", "MoU reports"],
+                  ].map(([path, label]) => (
+                    <Link key={path} href={`/admin/colleges/${collegeId}/${path}`}
+                      className="rounded-tile border border-line px-3 py-2 text-xs font-semibold text-brand">{label}</Link>
+                  ))}
+                </div>
+                <p className="text-caption text-muted">Student records, roster reviews and mock drives require an active support session for this college.</p>
+              </nav>
               <CollegeDirectory collegeId={d.college.id} />
               <ProfileRequests collegeId={d.college.id} />
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

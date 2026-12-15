@@ -6,8 +6,8 @@ const API = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 
 test.describe("Screen 02: College settings (/college/settings)", () => {
   test("add a placement officer who then signs in to the college UI", async ({ page, browser }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/settings");
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/settings");
     const email = `placement.${Date.now().toString(36)}@demo.edu`;
     await page.getByTestId("user-name").fill("Meena Placement");
     await page.getByTestId("user-email").fill(email);
@@ -44,8 +44,8 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
   });
 
   test("an invitation can be revoked and sent again", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/settings");
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/settings");
     const email = `revoke.${Date.now().toString(36)}@demo.edu`;
     await page.getByTestId("user-name").fill("Revoke Test");
     await page.getByTestId("user-email").fill(email);
@@ -76,8 +76,8 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
   });
 
   test("college settings remain English", async ({ page }) => {
-    await loginAs(page, "college", { lang: "ta" });
-    await page.goto("/college/settings");
+    await loginAs(page, "admin", { lang: "ta" });
+    await page.goto("/admin/colleges/col_demo_001/settings");
     await expect(page.getByTestId("user-save")).toBeVisible();
     await expect(page.getByTestId("lang-toggle")).toHaveCount(0);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -85,7 +85,7 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
 
   test("blocks the trainer role", async ({ page }) => {
     await loginAs(page, "trainer");
-    await page.goto("/college/settings");
+    await page.goto("/admin/colleges/col_demo_001/settings");
     await expect(page.getByTestId("users-section")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });

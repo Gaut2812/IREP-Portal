@@ -222,7 +222,7 @@ export default function ParentViewPage() {
                     <div key={an.id} className="text-body border-t border-line-soft pt-3 first:border-0 first:pt-0" data-testid="announcement">
                       <div className="font-medium text-ink">{an.title}</div>
                       <div className="text-ink-soft">{an.body}</div>
-                      <div className="text-caption text-subtle">{an.from === "college" ? t("parent_view.from_college") : t("parent_view.from_trainer")}{an.at ? ` · ${an.at}` : ""}</div>
+                      <div className="text-caption text-subtle">{an.from === "irep_admin" ? t("parent_view.from_irep") : an.from === "college" ? t("parent_view.from_college") : t("parent_view.from_trainer")}{an.at ? ` · ${an.at}` : ""}</div>
                     </div>
                   ))}
                 </div>

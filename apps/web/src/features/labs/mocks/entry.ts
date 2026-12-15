@@ -8,3 +8,4 @@ export { default as MockDevPanel } from "../components/dev/MockDevPanel";
 export { createMockTransport } from "./transport";
 export { createMockEvents } from "./events";
 export { createMockSpectate } from "./spectate";
+export { createMockKernelWire } from "./kernel/registry";

@@ -1,0 +1,87 @@
+# T2 Linux Server Admin: Host a College Website (REAL_WORLD_LABS_SPEC.md v1.6, section 5; v1 single-machine version).
+# Checks use types the lab checker runs today. firewall_rule, cron_entry and log_contains replace the
+# `script` checks below when they land (phase P3); keep the task text unchanged when swapping.
+slug: linux-server-admin
+title: "Linux Server Admin: Host a College Website"
+role: SysAdmin / SRE
+level: intermediate
+est_hours: 8
+min_semester: 2
+audience: []
+requires: []
+brief: |
+  The college wants its event website on a Linux server you run. Set up the team's accounts,
+  serve the site with nginx, lock the server down, and automate backups and log reports,
+  as a junior system administrator would in their first month.
+milestones:
+  - title: Team accounts and a shared web folder
+    lab: linux
+    est_minutes: 45
+    setup: groupadd -f webteam
+    tasks:
+      - text: Create the user `deploy` with a home folder.
+        points: 10
+        check: {type: user_exists, params: {user: deploy, home: /home/deploy}}
+        fail: User deploy with home /home/deploy was not found.
+        hints: ["`useradd -m` creates the home folder."]
+      - text: Add `deploy` to the group `webteam`.
+        points: 10
+        check: {type: user_in_group, params: {user: deploy, group: webteam}}
+        fail: deploy is not in webteam.
+        hints: ["`usermod -aG <group> <user>` adds a group without removing others."]
+      - text: Create `/srv/www` owned by group `webteam` with mode `2775`.
+        points: 15
+        check: {type: file_permissions, params: {path: /srv/www, group: webteam, mode: "2775"}}
+        fail: /srv/www is not group webteam with mode 2775.
+        hints: ["The leading 2 is setgid: new files keep the folder's group.", "`chgrp` then `chmod 2775`."]
+  - title: Serve the site with nginx
+    lab: linux
+    est_minutes: 60
+    tasks:
+      - text: Install nginx and make it start at boot.
+        points: 10
+        check: {type: service_enabled, params: {service: nginx}}
+        fail: nginx is not enabled.
+        hints: ["`systemctl enable --now nginx`."]
+      - text: Put an `index.html` containing `Techzon 2027` in `/srv/www` and serve `/srv/www` on port 80.
+        points: 20
+        check: {type: http_ok, params: {url: "http://localhost/"}}
+        fail: http://localhost/ does not answer 200.
+        hints: ["Point the `root` of the default site at /srv/www.", "`nginx -t` before `systemctl reload nginx`."]
+      - text: The home page shows `Techzon 2027`.
+        points: 10
+        check: {type: file_contains, params: {path: /srv/www/index.html, text: Techzon 2027}}
+        fail: /srv/www/index.html does not contain the text.
+  - title: Break and fix - nginx will not start
+    lab: linux
+    est_minutes: 30
+    setup: |
+      echo 'server { listen 80 default_server; root /srv/www }' > /etc/nginx/sites-enabled/broken
+      systemctl restart nginx || true
+    tasks:
+      - text: nginx has stopped after a bad config change. Find the cause and get it running again.
+        points: 20
+        check: {type: service_running, params: {service: nginx}}
+        fail: nginx is not running.
+        hints: ["`journalctl -u nginx` shows why it failed.", "`nginx -t` names the file and line."]
+  - title: Backup script with rotation
+    lab: linux
+    est_minutes: 60
+    tasks:
+      - text: Write `~/bin/backup.sh` that stops on the first error (`set -euo pipefail`).
+        points: 10
+        check: {type: file_contains, params: {path: ~/bin/backup.sh, text: set -euo pipefail}}
+        fail: backup.sh does not start with set -euo pipefail.
+      - text: The script archives `/srv/www` to `~/backups/www-<date>.tar.gz` and keeps only the newest 7.
+        points: 20
+        check:
+          type: script
+          script: |
+            bash ~/bin/backup.sh
+            ls ~/backups/www-*.tar.gz
+        fail: backup.sh did not create an archive in ~/backups.
+        hints: ["`date +%F` gives the date.", "`ls -t | tail -n +8 | xargs -r rm` keeps the newest 7."]
+      - text: Schedule it daily at 02:00 with cron.
+        points: 10
+        check: {type: script, script: "crontab -l | grep -q 'backup.sh'"}
+        fail: No cron entry for backup.sh.

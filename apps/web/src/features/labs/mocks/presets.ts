@@ -11,12 +11,12 @@ import type { ErrorCode, FailReason } from "../api/schemas";
 export interface PresetInfo {
   id: string;
   label: string;
-  group: "launch" | "session" | "files" | "assessment" | "trainer" | "browser";
+  group: "launch" | "session" | "files" | "assessment" | "trainer" | "notebook" | "browser";
   covers?: Array<ErrorCode | FailReason>;
 }
 
 export const PRESETS = [
-  { id: "happy", label: "Everything works", group: "launch", covers: ["SESSION_NOT_FOUND", "NOT_FOUND"] },
+  { id: "happy", label: "Everything works", group: "launch", covers: ["SESSION_NOT_FOUND", "NOT_FOUND", "TRACK_LOCKED"] },
   { id: "queue", label: "Queued for a lab", group: "launch" },
   { id: "queue-timeout", label: "Queue times out", group: "launch", covers: ["queue_timeout"] },
   { id: "spawn-fail", label: "Lab fails to start", group: "launch", covers: ["spawn_error"] },
@@ -55,6 +55,12 @@ export const PRESETS = [
   { id: "trainer-viewing", label: "Trainer is viewing", group: "trainer" },
   { id: "trainer-view-request", label: "Trainer must ask to view", group: "trainer", covers: ["VIEW_REQUEST_NEEDED"] },
   { id: "spectate-readonly-failed", label: "Read-only view unavailable", group: "trainer", covers: ["SPECTATE_READONLY_UNAVAILABLE"] },
+  { id: "notebook-assessment", label: "AI Notebook: the \"Build a spam filter\" assessment is open", group: "notebook" },
+  { id: "notebook-assessment-38min", label: "AI Notebook assessment: 2 of 4 passed, 38 min left", group: "notebook" },
+  { id: "notebook-oom", label: "AI Notebook: 1.5 GB lab; the last cell runs out of memory", group: "notebook" },
+  { id: "notebook-kernel-slow", label: "AI Notebook: a training cell runs over a minute", group: "notebook" },
+  { id: "notebook-connection-drop", label: "AI Notebook: kernel connection drops while a cell runs", group: "notebook" },
+  { id: "notebook-file-changed", label: "AI Notebook: the notebook changed in JupyterLab", group: "notebook" },
   { id: "browser-no-folder-link", label: "Browser without folder linking", group: "browser" },
 ] as const satisfies readonly PresetInfo[];
 

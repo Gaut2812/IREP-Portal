@@ -18,6 +18,8 @@ const c = labsCopy.workspace;
 const LANG: Record<string, string> = {
   sh: "shell", bash: "shell", py: "python", js: "javascript", ts: "typescript", json: "json", md: "markdown",
   yaml: "yaml", yml: "yaml", csv: "plaintext", txt: "plaintext", html: "html", css: "css", sql: "sql", conf: "ini",
+  // Terraform (Cloud Lab, plan §5.5): Monaco's own HCL grammar
+  tf: "hcl", tfvars: "hcl", hcl: "hcl", tfstate: "json",
 };
 export function languageFor(path: string): string {
   const base = path.split("/").pop() ?? "";

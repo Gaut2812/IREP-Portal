@@ -10,6 +10,9 @@ import {
   Terminal, Container, Cloud, Cpu, ShieldAlert, Code, Play, StopCircle, ExternalLink, Lock, AlertCircle, RefreshCw, CheckCircle2, X, Clock, Database,
 } from "lucide-react";
 
+
+/** What `fetchApi` throws: the API's `detail`, or a network error's message. */
+type ApiError = { detail?: string; message?: string } | null | undefined;
 export interface Chip { label: string; type: string }
 export interface LabCard {
   id: string; name: string; category: string; description: string; icon: string; chips: Chip[]; footer: string;
@@ -46,19 +49,15 @@ export default function LegacyVirtualLabs() {
   const [aupLab, setAupLab] = useState<LabCard | null>(null);
   const [aupAccepted, setAupAccepted] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      setData(await fetchApi<LabsData>("/student/labs"));
-    } catch (err: any) {
-      setError(err?.detail || err?.message || "error");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // State is set only in the promise's callbacks, after the fetch: calling load() from the effect below never
+  // sets state synchronously (react-hooks/set-state-in-effect).
+  const load = useCallback(() => fetchApi<LabsData>("/student/labs").then(
+    (d) => { setData(d); setError(null); },
+    (err) => { const e = err as ApiError; setError(e?.detail || e?.message || "error"); },
+  ).finally(() => setLoading(false)), []);
 
-  useEffect(() => { load(); }, [load]);
   useEffect(() => {
+    void load();
     const id = setInterval(load, 60000);   // running minutes / culled sessions
     return () => clearInterval(id);
   }, [load]);
@@ -68,7 +67,11 @@ export default function LegacyVirtualLabs() {
     return () => clearTimeout(id);
   }, [toast]);
 
-  const errText = (err: any) => (typeof err?.detail === "string" && err.detail.startsWith("{") ? (() => { try { return JSON.parse(err.detail).message; } catch { return err.detail; } })() : err?.detail) || t("labs.action_failed");
+  const errText = (err: unknown) => {
+    const detail = (err as ApiError)?.detail;
+    const parsed = typeof detail === "string" && detail.startsWith("{") ? (() => { try { return JSON.parse(detail).message as string; } catch { return detail; } })() : detail;
+    return parsed || t("labs.action_failed");
+  };
 
   const launch = async (lab: LabCard) => {
     setBusy(lab.id);
@@ -76,7 +79,7 @@ export default function LegacyVirtualLabs() {
       await fetchApi(`/student/labs/${lab.id}/launch`, { method: "POST" });
       setToast({ text: fill(t("labs.launched"), { n: lab.name }), ok: true });
       await load();
-    } catch (err: any) {
+    } catch (err) {
       setToast({ text: errText(err), ok: false });
     } finally {
       setBusy(null);
@@ -89,7 +92,7 @@ export default function LegacyVirtualLabs() {
       const res = await fetchApi<{ minutes: number }>(`/student/lab-sessions/${s.id}/stop`, { method: "POST" });
       setToast({ text: fill(t("labs.stopped"), { m: res.minutes }), ok: true });
       await load();
-    } catch (err: any) {
+    } catch (err) {
       setToast({ text: errText(err), ok: false });
     } finally {
       setBusy(null);
@@ -105,7 +108,7 @@ export default function LegacyVirtualLabs() {
       setAupLab(null);
       setAupAccepted(false);
       await load();
-    } catch (err: any) {
+    } catch (err) {
       setToast({ text: errText(err), ok: false });
     } finally {
       setBusy(null);

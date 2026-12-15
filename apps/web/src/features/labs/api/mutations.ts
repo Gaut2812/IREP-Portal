@@ -54,6 +54,15 @@ export function useResetMachine() {
   });
 }
 
+/** Reset cloud (practice, plan §5.5): every cloud resource goes; the home folder stays. */
+export function useResetCloud() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => labsApi.resetCloud(sessionId),
+    onSuccess: (_d, sessionId) => qc.invalidateQueries({ queryKey: labsKeys.session(sessionId) }),
+  });
+}
+
 function onSessionChanged(qc: ReturnType<typeof useQueryClient>, s: LabSession) {
   qc.setQueryData(labsKeys.session(s.sessionId), s);
   qc.invalidateQueries({ queryKey: labsKeys.activeSessions() });

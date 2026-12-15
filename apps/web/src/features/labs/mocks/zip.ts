@@ -62,3 +62,23 @@ export function makeZip(entries: Array<{ path: string; content: string }>): Uint
   for (const c of all) { out.set(c, p); p += c.length; }
   return out;
 }
+
+/** Reads a stored (uncompressed) zip, as `makeZip` and the mock `zip` command write it. null: not such a zip. */
+export function readZip(bytes: Uint8Array): Record<string, string> | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dec = new TextDecoder();
+  const out: Record<string, string> = {};
+  let p = 0;
+  if (bytes.length < 4 || view.getUint32(0, true) !== 0x04034b50) return null;
+  while (p + 30 <= bytes.length && view.getUint32(p, true) === 0x04034b50) {
+    if (view.getUint16(p + 8, true) !== 0) return null;   // compressed: the mock lab only writes stored entries
+    const size = view.getUint32(p + 18, true);
+    const nameLen = view.getUint16(p + 26, true);
+    const extra = view.getUint16(p + 28, true);
+    const name = dec.decode(bytes.subarray(p + 30, p + 30 + nameLen));
+    const start = p + 30 + nameLen + extra;
+    if (!name.endsWith("/")) out[name] = dec.decode(bytes.subarray(start, start + size));
+    p = start + size;
+  }
+  return out;
+}

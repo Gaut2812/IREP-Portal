@@ -16,7 +16,7 @@ const base = process.env.PLAYWRIGHT_TEST_BASE_URL || "http://localhost:3101";
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "labs-visual.spec.ts",
+  testMatch: ["labs-visual.spec.ts", "labs-notebook.spec.ts", "labs-cloud.spec.ts"],
   globalSetup: "./playwright.global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

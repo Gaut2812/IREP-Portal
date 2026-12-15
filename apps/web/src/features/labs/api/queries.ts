@@ -4,6 +4,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { labsApi } from "./endpoints";
+import type * as S from "./schemas";
 
 export const labsKeys = {
   all: ["labs"] as const,
@@ -15,6 +16,13 @@ export const labsKeys = {
   session: (id: string) => [...labsKeys.all, "sessions", id] as const,
   tree: (id: string, path = "") => [...labsKeys.all, "sessions", id, "tree", path] as const,
   file: (id: string, path: string) => [...labsKeys.all, "sessions", id, "file", path] as const,
+  datasets: (id: string) => [...labsKeys.all, "sessions", id, "datasets"] as const,
+  /** Everything read from the lab's cloud: invalidated together when the cloud changes (plan §5.5). */
+  cloud: (id: string) => [...labsKeys.all, "sessions", id, "cloud"] as const,
+  cloudResources: (id: string) => [...labsKeys.all, "sessions", id, "cloud", "resources"] as const,
+  cloudCost: (id: string) => [...labsKeys.all, "sessions", id, "cloud", "cost"] as const,
+  cloudCredentials: (id: string) => [...labsKeys.all, "sessions", id, "cloud", "credentials"] as const,
+  variables: (id: string, kernelId: string, version: number) => [...labsKeys.all, "sessions", id, "variables", kernelId, version] as const,
   myAssessments: () => [...labsKeys.all, "my-assessments"] as const,
   assessment: (id: string) => [...labsKeys.all, "assessments", id] as const,
   myResult: (id: string) => [...labsKeys.all, "assessments", id, "result"] as const,
@@ -23,7 +31,7 @@ export const labsKeys = {
   trainerAssessments: (batchId?: string) => [...labsKeys.all, "trainer", "assessments", batchId ?? "all"] as const,
   assessmentDef: (id: string) => [...labsKeys.all, "trainer", "assessment-def", id] as const,
   results: (id: string) => [...labsKeys.all, "trainer", "results", id] as const,
-  checkTemplates: () => [...labsKeys.all, "check-templates"] as const,
+  checkTemplates: (kind?: S.LabKind) => [...labsKeys.all, "check-templates", kind ?? "all"] as const,
   labRequests: (status?: string) => [...labsKeys.all, "trainer", "lab-requests", status ?? "all"] as const,
   batchUsage: (batchId?: string) => [...labsKeys.all, "trainer", "usage", batchId ?? "all"] as const,
 };
@@ -56,7 +64,8 @@ export const useTrainerAssessments = (batchId?: string) =>
 export const useAssessmentDef = (id: string) =>
   useQuery({ queryKey: labsKeys.assessmentDef(id), queryFn: () => labsApi.assessmentDef(id), enabled: !!id && id !== "new" });
 export const useResults = (id: string) => useQuery({ queryKey: labsKeys.results(id), queryFn: () => labsApi.results(id), enabled: !!id });
-export const useCheckTemplates = () => useQuery({ queryKey: labsKeys.checkTemplates(), queryFn: labsApi.checkTemplates, staleTime: Infinity });
+export const useCheckTemplates = (kind?: S.LabKind) =>
+  useQuery({ queryKey: labsKeys.checkTemplates(kind), queryFn: () => labsApi.checkTemplates(kind), staleTime: Infinity });
 export const useLabRequests = (status?: "pending" | "approved" | "denied") =>
   useQuery({ queryKey: labsKeys.labRequests(status), queryFn: () => labsApi.labRequests(status) });
 export const useBatchUsage = (batchId?: string) => useQuery({ queryKey: labsKeys.batchUsage(batchId), queryFn: () => labsApi.batchUsage(batchId) });

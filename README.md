@@ -119,6 +119,7 @@ Sign-in rules:
 | 47 | Usage and quotas (IREP staff; use against the MoU) | `/admin/usage` |
 | 48 | Audit and consent (IREP staff) | `/admin/audit`, `/admin/audit/consent`, `/admin/audit/requests` |
 | 49 | Support desk (report a problem from any screen; IREP staff reply) | `/support`, `/admin/support` |
+| 50 | Lab board (trainer: live labs, lab assessments, results, requests, usage) | `/trainer/labs` |
 | 47+ | Billing (S16: monthly invoices from the MoU, usage, credits, GST; super admin issues, colleges download) | `/admin/billing`, `/college/billing` |
 | DPDP | Consent for minors (S16: notices in English and Tamil, a parent approves with a fresh OTP sign-in, self-service data requests) | `/parent/consent`, `/student/privacy` |
 | Profile | Student profile settings: photo upload; email, college name and department change requests that a college admin approves on Settings (L44) | `/student/profile`, `/college/settings` |

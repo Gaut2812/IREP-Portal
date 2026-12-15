@@ -1,11 +1,13 @@
 openapi: 3.1.0
 info:
-  title: IREP Virtual Labs (Linux, Docker & Kubernetes)
+  title: IREP Virtual Labs (Linux, Docker & Kubernetes, AI Notebook, Cloud)
   version: 1.0.0-draft
   description: |
     REST contract for the Linux Sandbox and Docker & Kubernetes labs (plan v1.5, section 4.2),
     with the contract fixes agreed on 2026-12-12 (marked "fix" below) and the additions the UI reference
     needs (marked "design", see docs/labs/LABS_UI_IMPLEMENTATION_PLAN.md section 3).
+    AI Notebook and Cloud (marked "nbc", see docs/labs/AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md section 4) were
+    added on 2026-12-14.
 
     - Mounted under `/api/v1/labs`, not `/api/v1`: three v1.5 paths (`GET /trainer/assessments`,
       `GET /lab-sessions/{id}`, `GET /trainer/batches`) already exist in the portal API with other meanings.
@@ -173,18 +175,23 @@ paths:
     get:
       tags: [student]
       operationId: readFile
-      description: At most 1 MB.
+      description: At most 1 MB; nbc. a `.ipynb` file at most 10 MB.
       responses:
         "200": { description: OK, content: { text/plain: { schema: { type: string } } } }
         "413": { $ref: "#/components/responses/Error" }
     put:
       tags: [student]
       operationId: writeFile
+      description: >
+        nbc. With `ifMatch` (the sha256 of the version the editor loaded) the save is refused with 409 `CONFLICT`
+        when the file changed since, for example in JupyterLab. A `.ipynb` file may be 10 MB.
+      parameters: [{ name: ifMatch, in: query, schema: { type: string } }]
       requestBody:
         required: true
         content: { text/plain: { schema: { type: string } } }
       responses:
         "204": { description: Saved }
+        "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "507": { $ref: "#/components/responses/Error" }
   /lab-sessions/{sessionId}/upload:
@@ -308,6 +315,117 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } } } } }
 
+  # ---------------------------------------------------------------- student: AI Notebook (nbc)
+  /lab-sessions/{sessionId}/kernels:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: openKernel
+      description: >
+        nbc. Starts a Python kernel, or with `kernelId` gives a fresh grant for one the session already has (page
+        reload, reconnect). Messages follow the Jupyter messaging protocol 5.3 (labs.ws.md §5). 409 on other kinds.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { kernelId: { type: string }, notebookPath: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KernelGrant" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/kernels/{kernelId}:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/KernelId" }]
+    delete:
+      tags: [student]
+      operationId: shutdownKernel
+      responses:
+        "204": { description: Shut down }
+  /lab-sessions/{sessionId}/kernels/{kernelId}/restart:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/KernelId" }]
+    post:
+      tags: [student]
+      operationId: restartKernel
+      description: nbc. Works when the kernel socket is down. Variables are lost; files are kept.
+      responses:
+        "202": { description: Accepted }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/kernels/{kernelId}/interrupt:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/KernelId" }]
+    post:
+      tags: [student]
+      operationId: interruptKernel
+      responses:
+        "202": { description: Accepted }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/variables:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { name: kernelId, in: query, required: true, schema: { type: string } }]
+    get:
+      tags: [student]
+      operationId: listVariables
+      description: nbc. The Variables panel. The lab runs a fixed inspector; nothing from the client is executed.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/NotebookVariable" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/datasets:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: listDatasets
+      description: nbc. Read-only datasets mounted at /datasets. Hidden labels for checks are never mounted.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Dataset" } } } } }
+  /lab-sessions/{sessionId}/jupyterlab-link:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: openJupyterLab
+      description: >
+        nbc (step N4). "Open in JupyterLab" (decision D2): a one-time link to the lab's own JupyterLab, opened in a new
+        tab. Practice only, and only where `LabSession.notebook.jupyterLab` is true (jupyterhub adapter). The link
+        carries a one-time token valid for `expiresIn` seconds (<= 60); it is never logged. 403
+        TRANSFER_DISABLED_IN_ASSESSMENT in an assessment (JupyterLab would bypass the transfer rules), as for
+        downloads; 404 where the lab has no JupyterLab.
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { path: { type: string, description: The notebook to open, under the home folder. } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JupyterLabLink" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  # ---------------------------------------------------------------- student: Cloud (nbc)
+  /lab-sessions/{sessionId}/cloud/resources:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: listCloudResources
+      description: nbc. The Console tab, read from the lab's cloud. 409 on other kinds.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CloudResource" } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/cloud/credentials:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: getCloudCredentials
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudCredentials" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/cloud/cost:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    get:
+      tags: [student]
+      operationId: getCloudCost
+      description: nbc. A teaching estimate from a dated price table, not a bill.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudCost" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /lab-sessions/{sessionId}/cloud/reset:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }]
+    post:
+      tags: [student]
+      operationId: resetCloud
+      description: nbc. Practice only. Deletes every cloud resource; keeps the home folder.
+      responses:
+        "202": { description: Accepted }
+        "409": { $ref: "#/components/responses/Error" }
+
   # ---------------------------------------------------------------- student: assessments
   /me/assessments:
     get:
@@ -315,6 +433,36 @@ paths:
       operationId: listMyAssessments
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AssessmentForStudent" } } } } }
+  # ---------------------------------------------------------------- student: project tracks (rw = REAL_WORLD_LABS_SPEC.md v1.6, F4)
+  /tracks:
+    get:
+      tags: [student]
+      operationId: listTracks
+      description: rw. Published project tracks of the student's college, with lock reasons (D5) and the student's enrolment.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackSummary" } } } } }
+  /tracks/{slug}:
+    parameters: [{ $ref: "#/components/parameters/TrackSlug" }]
+    get:
+      tags: [student]
+      operationId: getTrack
+      description: rw. One track with its milestones. Another college's track, a draft or an unknown slug is 404.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TrackDetail" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /tracks/{slug}/enrol:
+    parameters: [{ $ref: "#/components/parameters/TrackSlug" }]
+    post:
+      tags: [student]
+      operationId: enrolInTrack
+      description: |
+        rw. Starts the track: 201 with state `provisioning` while the starter repo is forked (outbox `forge.fork_template`),
+        200 with the existing enrolment when the student is already enrolled. 409 TRACK_LOCKED with the lock reason as message.
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TrackEnrolment" } } } }
+        "200": { description: Already enrolled, content: { application/json: { schema: { $ref: "#/components/schemas/TrackEnrolment" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /assessments/{assessmentId}:
     parameters: [{ $ref: "#/components/parameters/AssessmentId" }]
     get:
@@ -426,6 +574,19 @@ paths:
       operationId: endSpectate
       responses:
         "204": { description: Ended }
+  /trainer/lab-sessions/{sessionId}/notebook:
+    parameters: [{ $ref: "#/components/parameters/SessionId" }, { $ref: "#/components/parameters/Path" }]
+    get:
+      tags: [trainer]
+      operationId: viewNotebook
+      description: >
+        nbc. The trainer's read-only notebook view (polled every 5 s), with outputs. The same rules as spectate
+        links: assessments at once, practice only after the student accepts a view request (409 VIEW_REQUEST_NEEDED).
+        409 CONFLICT on other kinds.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Notebook" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /lab-sessions/{sessionId}/view-requests:
     parameters: [{ $ref: "#/components/parameters/SessionId" }]
     post:
@@ -600,6 +761,8 @@ paths:
     get:
       tags: [trainer]
       operationId: listCheckTemplates
+      description: nbc. With `kind`, only the checks that lab can run.
+      parameters: [{ name: kind, in: query, schema: { $ref: "#/components/schemas/LabKind" } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/CheckTemplate" } } } } }
   /trainer/lab-requests:
@@ -632,9 +795,11 @@ components:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
 
   parameters:
+    TrackSlug: { name: slug, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9-]+$" } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     AssessmentId: { name: assessmentId, in: path, required: true, schema: { type: string } }
     RequestId: { name: requestId, in: path, required: true, schema: { type: string } }
+    KernelId: { name: kernelId, in: path, required: true, schema: { type: string } }
     Path: { name: path, in: query, schema: { type: string, default: "" }, description: Relative to the home folder. }
     KindQuery: { name: kind, in: query, required: true, schema: { $ref: "#/components/schemas/LabKind" } }
     BatchIdQuery: { name: batchId, in: query, schema: { type: string } }
@@ -646,7 +811,7 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   schemas:
-    LabKind: { type: string, enum: [linux, docker_k8s] }
+    LabKind: { type: string, enum: [linux, docker_k8s, ai_notebook, cloud], description: nbc. ai_notebook and cloud added 2026-12-14. }
     SessionMode: { type: string, enum: [practice, assessment, preview] }
     SessionState: { type: string, enum: [requested, entitled, queued, spawning, running, idle, stopping, stopped, failed] }
     FailReason: { type: string, enum: [not_entitled, quota, queue_timeout, spawn_error, host_lost, admin_kill, labs_unavailable] }
@@ -675,6 +840,7 @@ components:
         - VIEW_REQUEST_NEEDED
         - ATTEMPT_INTERRUPTED
         - SPECTATE_READONLY_UNAVAILABLE
+        - TRACK_LOCKED
 
     Error:
       type: object
@@ -708,6 +874,19 @@ components:
             diskLimitMb: { type: integer }
             sessionMaxMin: { type: integer }
             idleStopAfterMin: { type: integer }
+            kernel: { type: string, description: 'nbc. ai_notebook: "Python 3.12 · scikit-learn 1.6".' }
+            datasets:
+              description: nbc. ai_notebook. Datasets mounted read-only at /datasets.
+              type: array
+              items: { type: object, required: [name, sizeMb], properties: { name: { type: string }, sizeMb: { type: number } } }
+            cloud:
+              description: nbc. cloud.
+              type: object
+              required: [provider, region, services]
+              properties:
+                provider: { type: string, enum: [emulator] }
+                region: { type: string }
+                services: { type: array, items: { type: string } }
         minSemester: { type: integer }
         locked: { type: boolean }
         lockMessage: { type: string }
@@ -757,6 +936,8 @@ components:
         memLimitMb: { type: number }
         diskMb: { type: number }
         diskLimitMb: { type: number }
+        kernelMemMb: { type: number, description: nbc. ai_notebook. Memory used by the running kernels. }
+        cloudResourceCount: { type: integer, description: nbc. cloud. Badge on the Console tab. }
 
     LabSession:
       type: object
@@ -793,6 +974,18 @@ components:
           properties: { from: { type: string }, text: { type: string }, at: { type: string, format: date-time } }
         serverNow: { type: string, format: date-time, description: "fix. Server clock; countdowns use the offset from it." }
         eventsTicket: { type: string, description: "Short-lived ticket for the session events socket (labs.ws.md §1), sent in the hello frame, never in the URL." }
+        notebook:
+          description: nbc. ai_notebook. The notebook the workspace opens first.
+          type: object
+          required: [defaultPath]
+          properties:
+            defaultPath: { type: string }
+            jupyterLab: { type: boolean, description: 'nbc (N4). The lab has its own JupyterLab ("Open in JupyterLab", practice only).' }
+        cloud:
+          description: nbc. cloud.
+          type: object
+          required: [region, accountId, consoleReady]
+          properties: { region: { type: string }, accountId: { type: string }, consoleReady: { type: boolean } }
 
     TerminalGrant:
       type: object
@@ -828,6 +1021,97 @@ components:
         skipped:
           type: array
           items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string, enum: [clash, too_large, blocked_type, outside_home, quota] } } }
+
+    KernelGrant:
+      type: object
+      description: nbc. Like TerminalGrant, for a Python kernel (labs.ws.md §5).
+      required: [kernelId, adapter, wsUrl, expiresIn]
+      properties:
+        kernelId: { type: string }
+        adapter: { type: string, enum: [jupyterhub, agent] }
+        wsUrl: { type: string, description: Always use this; never build a host on the client. }
+        ticket: { type: string, description: agent only. Sent in the first text frame, never in the URL. }
+        token: { type: string, description: "jupyterhub only, cross-domain case: <= 5 min, one server. Never logged." }
+        expiresIn: { type: integer }
+    JupyterLabLink:
+      type: object
+      description: nbc (N4).
+      required: [url, expiresIn]
+      properties:
+        url: { type: string, description: One-time link with a short-lived token. Open it at once; never store or log it. }
+        expiresIn: { type: integer }
+    NotebookVariable:
+      type: object
+      required: [name, type, preview]
+      properties:
+        name: { type: string }
+        type: { type: string, description: 'Python type name, e.g. "DataFrame".' }
+        shape: { type: string, description: 'e.g. "(4457, 2)".' }
+        preview: { type: string, maxLength: 200 }
+    Dataset:
+      type: object
+      required: [name, path, files, sizeMb, readOnly]
+      properties:
+        name: { type: string }
+        path: { type: string, description: e.g. /datasets/sms-spam }
+        files: { type: array, items: { type: object, required: [name, sizeBytes], properties: { name: { type: string }, sizeBytes: { type: integer } } } }
+        sizeMb: { type: number }
+        readOnly: { type: boolean, enum: [true] }
+    Notebook:
+      type: object
+      description: nbc. A Jupyter notebook (nbformat 4). Cells and outputs are kept as the kernel wrote them.
+      required: [nbformat, nbformat_minor, metadata, cells]
+      properties:
+        nbformat: { type: integer }
+        nbformat_minor: { type: integer }
+        metadata: { type: object, additionalProperties: true }
+        cells:
+          type: array
+          items:
+            type: object
+            required: [cell_type, source]
+            properties:
+              id: { type: string }
+              cell_type: { type: string, enum: [code, markdown, raw] }
+              source: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+              metadata: { type: object, additionalProperties: true }
+              execution_count: { type: ["integer", "null"] }
+              outputs: { type: array, items: { type: object, additionalProperties: true } }
+    CloudResourceFlag:
+      type: string
+      description: nbc. Red on the Console tab - public, admin_access; amber - the rest.
+      enum: [public, admin_access, unencrypted, no_versioning, no_lifecycle, costly]
+    CloudResource:
+      type: object
+      required: [service, type, id, name, region, status, flags, createdAt]
+      properties:
+        service: { type: string, enum: [s3, iam, lambda, dynamodb, ec2, vpc] }
+        type: { type: string, description: 'e.g. "bucket", "user", "function", "table", "nat_gateway".' }
+        id: { type: string, description: ARN or id. }
+        name: { type: string }
+        region: { type: string }
+        status: { type: string }
+        flags: { type: array, items: { $ref: "#/components/schemas/CloudResourceFlag" } }
+        createdAt: { type: string, format: date-time }
+        details: { type: object, additionalProperties: { type: string } }
+    CloudCredentials:
+      type: object
+      required: [accessKeyId, secretAccessKey, region, endpointUrl]
+      properties:
+        accessKeyId: { type: string }
+        secretAccessKey: { type: string }
+        region: { type: string }
+        endpointUrl: { type: string, description: The lab's cloud, inside the lab machine. }
+        consoleNote: { type: string }
+    CloudCost:
+      type: object
+      required: [monthlyInr, lines, priceDate]
+      properties:
+        monthlyInr: { type: number }
+        lines:
+          type: array
+          items: { type: object, required: [resource, monthlyInr], properties: { resource: { type: string }, monthlyInr: { type: number }, note: { type: string } } }
+        priceDate: { type: string, format: date }
 
     DownloadLinkRequest:
       type: object
@@ -943,6 +1227,18 @@ components:
         status: { type: string, enum: [pass, fail, error, not_checked] }
         message: { type: string }
         points: { type: number }
+        metric:
+          $ref: "#/components/schemas/TaskMetric"
+    TaskMetric:
+      type: object
+      description: >-
+        nbc. A metric check's value (nb_metric, added 2026-12-14): the student sees "F1 0.87: needs 0.90" and the row
+        "F1 0.87 · 14 / 20"; points between `zero` and `target` are linear. Never the hidden labels.
+      required: [name, value, target]
+      properties:
+        name: { type: string, description: 'Shown as is, e.g. "F1".' }
+        value: { type: number, description: Rounded to 2 decimals. }
+        target: { type: number, description: Full points at this value or more. }
     SelfCheckResult:
       type: object
       required: [tasks, selfChecksUsed]
@@ -1059,7 +1355,8 @@ components:
 
     CheckType:
       type: string
-      enum: [script, user_exists, user_in_group, file_exists, file_contains, file_permissions, service_running, service_enabled, port_listening, http_ok, docker_image_exists, docker_container_running, k8s_deployment_replicas, k8s_deployment_image, k8s_service_port, k8s_probe_present]
+      description: nbc. nb_* run on ai_notebook labs, aws_* on cloud labs (added 2026-12-14).
+      enum: [script, user_exists, user_in_group, file_exists, file_contains, file_permissions, service_running, service_enabled, port_listening, http_ok, docker_image_exists, docker_container_running, k8s_deployment_replicas, k8s_deployment_image, k8s_service_port, k8s_probe_present, nb_variable, nb_output_type, nb_metric, nb_runs_clean, aws_s3_bucket_exists, aws_s3_public_access_blocked, aws_s3_bucket_setting, aws_s3_lifecycle_rule, aws_iam_user_policy, aws_lambda_invoke, aws_dynamodb_table, aws_resource_count]
     AssessmentTaskDef:
       type: object
       required: [ordinal, textMd, points, check, failMessage]
@@ -1189,7 +1486,7 @@ components:
         perDay:
           description: design. Last 7 days, hours by lab kind.
           type: array
-          items: { type: object, required: [date, linuxHours, dockerHours], properties: { date: { type: string, format: date }, linuxHours: { type: number }, dockerHours: { type: number } } }
+          items: { type: object, required: [date, linuxHours, dockerHours], properties: { date: { type: string, format: date }, linuxHours: { type: number }, dockerHours: { type: number }, notebookHours: { type: number, description: nbc. }, cloudHours: { type: number, description: nbc. } } }
         failedLaunches: { type: integer, description: This month. }
         launches: { type: integer, description: design. This month, for the failure rate. }
         monthHours: { type: number, description: design. }
@@ -1198,3 +1495,79 @@ components:
           type: object
           required: [count, date]
           properties: { count: { type: integer }, date: { type: string, format: date } }
+
+    # ---------------------------------------------------------------- project tracks (rw: REAL_WORLD_LABS_SPEC.md v1.6, F4)
+    TrackLabKind:
+      type: string
+      description: rw. LabKind plus `fullstack` (spec 0.1, C9). `fullstack` joins LabKind when its lab card ships (phase P2).
+      enum: [linux, docker_k8s, ai_notebook, cloud, fullstack]
+    TrackLevel: { type: string, enum: [beginner, intermediate, advanced] }
+    TrackSummary:
+      type: object
+      additionalProperties: false
+      required: [slug, title, role, level, estHours, minSemester, milestones, locked, lockReason, enrolment]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        role: { type: string, description: The job role the track practises, e.g. Backend developer. }
+        level: { $ref: "#/components/schemas/TrackLevel" }
+        estHours: { type: integer }
+        minSemester: { type: integer }
+        milestones: { type: integer, description: Number of milestones. }
+        locked: { type: boolean, description: False once the student is enrolled. }
+        lockReason: { type: [string, "null"], description: "D5: semester, track (programme) or prerequisite, e.g. Unlocks in semester 5." }
+        enrolment:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [state, completedMilestones]
+          properties:
+            state: { $ref: "#/components/schemas/TrackEnrolmentState" }
+            completedMilestones: { type: integer }
+    TrackDetail:
+      type: object
+      additionalProperties: false
+      description: TrackSummary fields plus the brief, the repo and the milestones.
+      required: [slug, title, role, level, estHours, minSemester, milestones, locked, lockReason, enrolment, briefMd, repoUrl, milestoneList]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        role: { type: string }
+        level: { $ref: "#/components/schemas/TrackLevel" }
+        estHours: { type: integer }
+        minSemester: { type: integer }
+        milestones: { type: integer }
+        locked: { type: boolean }
+        lockReason: { type: [string, "null"] }
+        enrolment:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [state, completedMilestones]
+          properties:
+            state: { $ref: "#/components/schemas/TrackEnrolmentState" }
+            completedMilestones: { type: integer }
+        briefMd: { type: string }
+        repoUrl: { type: [string, "null"], description: The student's copy of the starter repo; null until provisioned. }
+        milestoneList: { type: array, items: { $ref: "#/components/schemas/TrackMilestone" } }
+    TrackMilestone:
+      type: object
+      additionalProperties: false
+      required: [ordinal, title, labKind, estMinutes, tasks, state, bestScore]
+      properties:
+        ordinal: { type: integer }
+        title: { type: string }
+        labKind: { $ref: "#/components/schemas/TrackLabKind" }
+        estMinutes: { type: integer }
+        tasks: { type: integer, description: Number of tasks; their checks are never sent to the student. }
+        state: { type: string, enum: [locked, available, completed] }
+        bestScore: { type: [number, "null"] }
+    TrackEnrolmentState: { type: string, enum: [provisioning, active, completed] }
+    TrackEnrolment:
+      type: object
+      additionalProperties: false
+      required: [enrolmentId, trackSlug, state, repoUrl, startedAt]
+      properties:
+        enrolmentId: { type: string }
+        trackSlug: { type: string }
+        state: { $ref: "#/components/schemas/TrackEnrolmentState" }
+        repoUrl: { type: [string, "null"] }
+        startedAt: { type: string, format: date-time }

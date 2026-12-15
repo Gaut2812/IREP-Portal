@@ -40,6 +40,7 @@ function probe(preset: PresetId, code: Covered): () => Promise<unknown> {
   switch (code) {
     case "SESSION_NOT_FOUND": return () => labsApi.session("no-such-session");
     case "NOT_FOUND": return () => labsApi.assessment("no-such-assessment");
+    case "TRACK_LOCKED": return () => labsApi.enrolInTrack("campus-event-booking");
     case "NOT_ENTITLED": case "not_entitled": return () => labsApi.startPractice({ kind: "docker_k8s" }, key());
     case "QUOTA_EXHAUSTED": case "quota": case "LABS_UNAVAILABLE": case "labs_unavailable": case "RATE_LIMITED":
       return () => labsApi.startPractice({ kind: "linux" }, key());

@@ -18,3 +18,7 @@ export function createMockEvents(): never {
 export function createMockSpectate(): never {
   throw new Error("The mock live view exists only in a mocks build (NEXT_PUBLIC_USE_MOCKS=true).");
 }
+
+export function createMockKernelWire(): never {
+  throw new Error("Mock notebook kernels exist only in a mocks build (NEXT_PUBLIC_USE_MOCKS=true).");
+}

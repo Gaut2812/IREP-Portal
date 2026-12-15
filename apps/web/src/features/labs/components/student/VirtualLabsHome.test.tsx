@@ -92,6 +92,33 @@ describe("Virtual Labs (S1)", () => {
     expect(screen.getByTestId("practice-docker_k8s")).toBeTruthy();
   });
 
+  it("shows AI Notebook and Cloud Lab from the contract, and hides the old notebook and Cloud Sandbox cards: one card per lab", async () => {
+    const withOld = {
+      ...OTHER_LABS,
+      labs: [
+        ...OTHER_LABS.labs,
+        { id: "lab_ai_notebook", name: "AI Notebook (old)", category: "AI & Data Science", description: "", icon: "cpu", chips: [], footer: "", requires_approval: false, session_minutes: 120, action: "launch", locked: null },
+        { id: "lab_cloud", name: "Cloud Sandbox", category: "Cloud & DevOps", description: "AWS Academy Learner Lab.", icon: "cloud", chips: [], footer: "", requires_approval: false, session_minutes: 120, action: "launch", locked: null },
+      ],
+    };
+    server.use(http.get(`${API_BASE}/student/labs`, () => HttpResponse.json(withOld)));
+    renderHome();
+    const notebook = await screen.findByTestId("practice-ai_notebook");
+    expect(notebook.textContent).toContain("AI Notebook");
+    expect(notebook.textContent).toContain("Sem 2+");
+    expect(screen.getByTestId("practice-cloud").textContent).toContain("Cloud Lab");
+    await waitFor(() => expect(screen.getByTestId("lab-lab_cyber_range")).toBeTruthy());   // the other labs have loaded
+    expect(screen.queryByTestId("lab-lab_ai_notebook")).toBeNull();   // the contract's AI Notebook replaces the old card
+    expect(screen.queryByTestId("lab-lab_cloud")).toBeNull();         // Cloud Lab is the one cloud card (owner, 2026-12-14)
+
+    fireEvent.click(screen.getByRole("button", { name: "AI & Data Science" }));
+    expect(screen.getByTestId("practice-ai_notebook")).toBeTruthy();
+    expect(screen.queryByTestId("practice-cloud")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cloud & DevOps" }));
+    expect(screen.getByTestId("practice-cloud")).toBeTruthy();
+    expect(screen.queryByTestId("lab-lab_cloud")).toBeNull();
+  });
+
   it("launches a practice lab and goes to its session", async () => {
     renderHome();
     fireEvent.click(await screen.findByTestId("launch-linux"));

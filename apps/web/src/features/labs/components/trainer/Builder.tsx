@@ -72,19 +72,20 @@ export default function Builder({ id, batch, onClose, onSaved, say }: {
   id: string; batch: Batch; onClose: () => void; onSaved: (id: string) => void; say: Say;
 }) {
   const existing = useAssessmentDef(id === "new" ? "" : id);
-  const templates = useCheckTemplates();
   if (id !== "new" && !existing.data) {
     return <div className="h-64 animate-pulse rounded-card border border-line bg-surface" data-testid="builder-loading" />;
   }
-  return <Form initial={existing.data} batch={batch} templates={templates.data ?? []} onClose={onClose} onSaved={onSaved} say={say} />;
+  return <Form initial={existing.data} batch={batch} onClose={onClose} onSaved={onSaved} say={say} />;
 }
 
-function Form({ initial, batch, templates, onClose, onSaved, say }: {
-  initial?: AssessmentDef; batch: Batch; templates: CheckTemplate[]; onClose: () => void; onSaved: (id: string) => void; say: Say;
+function Form({ initial, batch, onClose, onSaved, say }: {
+  initial?: AssessmentDef; batch: Batch; onClose: () => void; onSaved: (id: string) => void; say: Say;
 }) {
   const qc = useQueryClient();
   const now = useNow();
   const [def, setDef] = useState<AssessmentDef>(() => initial ?? blankDef(batch.batchId, Date.now()));
+  // Only the checks the chosen lab can run (AI Notebook and Cloud plan §4.1).
+  const templates: CheckTemplate[] = useCheckTemplates(def.kind).data ?? [];
   const [saved, setSaved] = useState<AssessmentDef | undefined>(initial);
   const [open, setOpen] = useState<number | null>(initial?.tasks.length ? null : 0);
   const [error, setError] = useState<string | null>(null);

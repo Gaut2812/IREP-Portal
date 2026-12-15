@@ -35,7 +35,9 @@ export const labsApi = {
   closeTerminal: (id: string, terminalId: string) => labsCommand(`${sess(id)}/terminals/${enc(terminalId)}`, { method: "DELETE" }),
   tree: (id: string, path = "") => labsRequest(S.Tree, `${sess(id)}/tree`, { query: { path } }),
   readFile: (id: string, path: string) => labsText(`${sess(id)}/files`, { query: { path } }),
-  writeFile: (id: string, path: string, content: string) => labsCommand(`${sess(id)}/files`, { method: "PUT", query: { path }, body: content }),
+  /** With `ifMatch` (sha256 of the loaded version) a file changed elsewhere is refused with 409 CONFLICT. */
+  writeFile: (id: string, path: string, content: string, ifMatch?: string) =>
+    labsCommand(`${sess(id)}/files`, { method: "PUT", query: { path, ifMatch }, body: content }),
   upload: (id: string, path: string, form: FormData) => labsCommand(`${sess(id)}/upload`, { method: "POST", query: { path }, body: form }),
   uploadBatch: (id: string, path: string, form: FormData) =>
     labsRequest(S.UploadBatchResult, `${sess(id)}/upload-batch`, { method: "POST", query: { path }, body: form }),
@@ -51,6 +53,26 @@ export const labsApi = {
   validateYaml: (id: string, yaml: string) => labsRequest(S.YamlValidation, `${sess(id)}/yaml/validate`, { method: "POST", body: { yaml } }),
   logs: (id: string, pod: string, container?: string, tail?: number) =>
     labsRequest(S.Logs, `${sess(id)}/logs`, { query: { pod, container, tail } }),
+
+  // ---------------------------------------------------------------- student: AI Notebook
+  openKernel: (id: string, o: { kernelId?: string; notebookPath?: string } = {}) => labsRequest(S.KernelGrant, `${sess(id)}/kernels`, { method: "POST", body: o }),
+  shutdownKernel: (id: string, kernelId: string) => labsCommand(`${sess(id)}/kernels/${enc(kernelId)}`, { method: "DELETE" }),
+  restartKernel: (id: string, kernelId: string) => labsCommand(`${sess(id)}/kernels/${enc(kernelId)}/restart`, { method: "POST" }),
+  interruptKernel: (id: string, kernelId: string) => labsCommand(`${sess(id)}/kernels/${enc(kernelId)}/interrupt`, { method: "POST" }),
+  variables: (id: string, kernelId: string) => labsRequest(z.array(S.NotebookVariable), `${sess(id)}/variables`, { query: { kernelId } }),
+  datasets: (id: string) => labsRequest(z.array(S.Dataset), `${sess(id)}/datasets`),
+  jupyterLabLink: (id: string, path?: string) => labsRequest(S.JupyterLabLink, `${sess(id)}/jupyterlab-link`, { method: "POST", body: { path } }),
+
+  // ---------------------------------------------------------------- student: Cloud
+  cloudResources: (id: string) => labsRequest(z.array(S.CloudResource), `${sess(id)}/cloud/resources`),
+  cloudCredentials: (id: string) => labsRequest(S.CloudCredentials, `${sess(id)}/cloud/credentials`),
+  cloudCost: (id: string) => labsRequest(S.CloudCost, `${sess(id)}/cloud/cost`),
+  resetCloud: (id: string) => labsCommand(`${sess(id)}/cloud/reset`, { method: "POST" }),
+
+  // ---------------------------------------------------------------- student: project tracks (REAL_WORLD_LABS_SPEC.md F4)
+  tracks: () => labsRequest(z.array(S.TrackSummary), "/tracks"),
+  track: (slug: string) => labsRequest(S.TrackDetail, `/tracks/${enc(slug)}`),
+  enrolInTrack: (slug: string) => labsRequest(S.TrackEnrolment, `/tracks/${enc(slug)}/enrol`, { method: "POST" }),
 
   // ---------------------------------------------------------------- student: assessments
   myAssessments: () => labsRequest(z.array(S.AssessmentForStudent), "/me/assessments"),
@@ -94,7 +116,8 @@ export const labsApi = {
   updateSubmission: (submissionId: string, body: Body<"/trainer/submissions/{submissionId}", "patch">) =>
     labsRequest(S.SubmissionResult, `/trainer/submissions/${enc(submissionId)}`, { method: "PATCH", body }),
   submissionFiles: (submissionId: string) => labsBlob(`/trainer/submissions/${enc(submissionId)}/files`),
-  checkTemplates: () => labsRequest(z.array(S.CheckTemplate), "/assessment-check-templates"),
+  checkTemplates: (kind?: S.LabKind) => labsRequest(z.array(S.CheckTemplate), "/assessment-check-templates", { query: { kind } }),
+  viewNotebook: (sessionId: string, path: string) => labsRequest(S.Notebook, `/trainer/lab-sessions/${enc(sessionId)}/notebook`, { query: { path } }),
   labRequests: (status?: "pending" | "approved" | "denied") => labsRequest(z.array(S.LabRequest), "/trainer/lab-requests", { query: { status } }),
   decideLabRequest: (id: string, body: Body<"/trainer/lab-requests/{requestId}", "patch">) =>
     labsRequest(S.LabRequest, `/trainer/lab-requests/${enc(id)}`, { method: "PATCH", body }),

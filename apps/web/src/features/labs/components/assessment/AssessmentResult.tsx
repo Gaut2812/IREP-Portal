@@ -99,9 +99,11 @@ function Result({ a, r }: { a: AssessmentForStudent; r: SubmissionResult }) {
                 </span>
                 <div className="min-w-0 flex-1 text-body">
                   <p className="text-ink-soft">{def ? inline(def.textMd) : `Task ${i + 1}`}</p>
-                  {!pass && t.message && <p className="mt-1 text-label text-danger">{t.message}</p>}
+                  {!pass && t.message && <p className="mt-1 text-label text-danger">{inline(t.message)}</p>}
                 </div>
-                <span className="text-label text-muted">{t.points} / {def?.points ?? t.points}</span>
+                <span className="text-label text-muted" data-testid="result-points">
+                  {t.metric && `${fill(c.metric_line, { name: t.metric.name, value: t.metric.value.toFixed(2) })} · `}{t.points} / {def?.points ?? t.points}
+                </span>
               </li>
             );
           })}

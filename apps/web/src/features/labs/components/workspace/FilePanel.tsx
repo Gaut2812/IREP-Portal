@@ -5,7 +5,7 @@
  * (folders first, dotfiles dimmed, the open file highlighted), a foot note and "Download all (.zip)".
  * Files dropped on the panel are uploaded to the home folder.
  */
-import { type DragEvent, type FormEvent, useRef, useState } from "react";
+import { type DragEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Download, File, FilePlus, Folder, Upload } from "lucide-react";
 import { fill, labError, labsCopy } from "@/components/labs/copy";
@@ -28,10 +28,13 @@ export function saveBlob(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** `readOnly` (assessments, where transfer is off): no new file, upload, download, drop or folder link. */
-export default function FilePanel({ sessionId, kind, openPath, onOpen, onMessage, readOnly = false }: {
+/**
+ * `readOnly` (assessments, where transfer is off): no new file, upload, download, drop or folder link.
+ * `extra`: sections shown under the tree (AI Notebook: Datasets and Variables).
+ */
+export default function FilePanel({ sessionId, kind, openPath, onOpen, onMessage, readOnly = false, extra }: {
   sessionId: string; kind: LabKind; openPath?: string; onOpen: (path: string) => void;
-  onMessage: (text: string, tone?: "info" | "error") => void; readOnly?: boolean;
+  onMessage: (text: string, tone?: "info" | "error") => void; readOnly?: boolean; extra?: ReactNode;
 }) {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
@@ -102,8 +105,9 @@ export default function FilePanel({ sessionId, kind, openPath, onOpen, onMessage
         {dragging ? <p className="px-3 py-6 text-center text-term-path">{fill(c.drop_here, { path: "~/" })}</p>
           : <TreeLevel sessionId={sessionId} dir="" depth={0} openPath={openPath} onOpen={onOpen} />}
       </div>
+      {extra}
       {!readOnly && <div className="space-y-2 border-t border-term-line px-3 py-3">
-        <p className="text-caption text-term-text opacity-70">{kind === "linux" ? c.linux_foot : c.docker_foot}</p>
+        <p className="text-caption text-term-text opacity-70">{kind === "linux" ? c.linux_foot : kind === "ai_notebook" ? c.notebook_foot : kind === "cloud" ? c.cloud_foot : c.docker_foot}</p>
         <FolderLink sessionId={sessionId} onMessage={onMessage} />
         <button type="button" onClick={downloadAll} className="flex w-full items-center justify-center gap-1.5 rounded-tile border border-term-line py-1.5 text-label hover:bg-term-line" data-testid="download-all">
           <Download className="h-3.5 w-3.5" aria-hidden />{c.download_all}

@@ -70,3 +70,10 @@ export function fmtWindow(opens: string, closes: string, now: number = Date.now(
     ? `${day}${sep}${fmtHour(opens)} – ${fmtHour(closes)}`
     : `${day}${sep}${fmtHour(opens)} – ${weekdayDate.format(ms(closes))}, ${fmtHour(closes)}`;
 }
+
+/** A notebook cell's run time: "0.4 s", "38 s", "1 min 12 s". */
+export function fmtRunTime(ms: number): string {
+  if (ms < 10_000) return `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}

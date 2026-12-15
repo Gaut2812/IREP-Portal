@@ -14,13 +14,18 @@ const key = () => crypto.randomUUID();
 const codeOf = async (p: Promise<unknown>) => p.then(() => undefined, (e: LabsApiError) => e.code);
 
 describe("student pages (p2, p3, p7, p9)", () => {
-  it("shows the two practice labs with tracks and the launch-page spec", async () => {
+  it("shows the reference's two practice labs, then AI Notebook and Cloud Lab, with tracks and the launch-page spec", async () => {
     const envs = await labsApi.practiceEnvs();
     expect(envs.map((e) => [e.title, e.minSemester, e.tracks])).toEqual([
       ["Linux Sandbox", 2, ["Software Engineering", "Cloud & DevOps"]],
       ["Docker & Kubernetes Lab", 5, ["Cloud & DevOps"]],
+      ["AI Notebook", 2, ["AI & Data Science"]],
+      ["Cloud Lab", 5, ["Cloud & DevOps"]],
     ]);
     expect(envs[0].spec).toMatchObject({ vcpu: 1, memMb: 512, diskLimitMb: 2048, sessionMaxMin: 120, idleStopAfterMin: 20 });
+    // AI Notebook and Cloud plan §2 and §5.2: 2 vCPU · 4 GB with the SMS spam dataset; the cloud in ap-south-1.
+    expect(envs[2].spec).toMatchObject({ vcpu: 2, memMb: 4096, kernel: "Python 3.12 · scikit-learn 1.6", datasets: [{ name: "sms-spam" }] });
+    expect(envs[3].spec.cloud).toEqual({ provider: "emulator", region: "ap-south-1", services: ["S3", "IAM", "Lambda", "DynamoDB"] });
   });
 
   it("has this week's 78 of 240 min and a 689 min month", async () => {

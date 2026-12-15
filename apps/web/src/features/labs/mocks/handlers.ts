@@ -12,16 +12,20 @@ import { HOUR, MIN, mockIso, mockNow } from "./clock";
 import { nextChaos } from "./chaos";
 import { MockCluster } from "./machine/cluster";
 import { normalize } from "./machine/fs";
-import { HOME, type MockMachine } from "./machine/machine";
+import { editedInJupyterLab, HOME, type MockMachine } from "./machine/machine";
 import { makeZip } from "./zip";
 import {
-  addAssessment, attemptFor, attemptInterrupted, createSession, db, ensurePresetState, evaluate, findAssessment,
-  evaluateOn, liveRows, liveSessions, machineFor, nextId, resetMachine, savedHome, resolveAttempt, sessionIsLive, sessionView, startAttempt, stopSession, studentState,
-  submitAttempt, usage, weeklyLimitReached, type MockSession,
+  addAssessment, attemptFor, attemptInterrupted, createSession, db, ensurePresetState, findAssessment, grade, gradeAndSubmit,
+  evaluateOn, kernelsMemoryMb, liveRows, liveSessions, machineFor, nextId, resetMachine, savedHome, resolveAttempt, sessionIsLive, sessionView, startAttempt, stopSession, studentState,
+  usage, weeklyLimitReached, type MockSession,
 } from "./db";
 import { batchUsage, closedResultRows, deployResultRows } from "./batch";
-import { BATCH_SIZE, BATCHES, CLASSMATES, checkTemplates, ME, type MockAssessment, practiceEnvs, toStudentView, totalPoints, TRAINER } from "./fixtures";
+import { BATCH_SIZE, BATCHES, CLASSMATES, checkTemplates, ME, type MockAssessment, notebookMemMb, practiceEnvs, toStudentView, totalPoints, TRAINER } from "./fixtures";
 import { getPreset } from "./presets";
+import { disposeMockKernel, type KernelContext, mockKernel, startMockKernel } from "./kernel/registry";
+import { labKernelFiles } from "./kernel/lab-files";
+import { PRICES } from "./machine/cloud";
+import { mockRepoUrl, mockTracks, type MockTrack } from "./tracks";
 
 /** Marker that exists only in the mock layer. `scripts/labs-bundle-check.mjs` fails a production build that contains it. */
 export const MOCK_LAYER_SENTINEL = "irep-labs-mock-layer-v1";
@@ -69,7 +73,53 @@ function mySession(id: string): MockSession | undefined {
   return db.sessions.get(id);
 }
 const noSession = () => fail(404, "SESSION_NOT_FOUND", "This lab session does not exist or has ended.");
+const notNotebook = () => fail(409, "CONFLICT", "This lab has no notebook kernel.");
+type KP = { kernelId: string };
+
+function kernelCommand(params: { sessionId: string; kernelId: string }, command: "restart" | "interrupt"): Response {
+  if (!mySession(params.sessionId)) return noSession();
+  if (!db.kernels.get(params.sessionId)?.has(params.kernelId)) return notFound("The kernel");
+  const k = mockKernel(params.kernelId);
+  if (command === "restart") void k?.restart();
+  else k?.interrupt();
+  return none(202);
+}
+
+/** The mock kernel's view of the lab machine (Pyodide copies these files in, and cells' files back out). */
+function kernelContext(sessionId: string, kernelId: string, notebookPath: string): KernelContext | undefined {
+  const m = machineFor(sessionId);
+  if (!m) return undefined;
+  return {
+    ...labKernelFiles(m, notebookPath),
+    memory: { limitMb: notebookMemMb, otherMb: () => m.memoryMb() + kernelsMemoryMb(sessionId, kernelId) },
+    onDied: (reason) => {
+      const list = db.kernelDeaths.get(sessionId) ?? [];
+      list.push({ kernelId, reason });
+      db.kernelDeaths.set(sessionId, list);
+    },
+  };
+}
+
+function cloudOnly(sessionId: string, fn: (s: MockSession) => Response): Response {
+  const s = mySession(sessionId);
+  if (!s) return noSession();
+  if (s.kind !== "cloud") return fail(409, "CONFLICT", "This lab has no cloud.");
+  return fn(s);
+}
 const notFound = (what: string) => fail(404, "NOT_FOUND", `${what} was not found.`);
+/**
+ * "Open in JupyterLab" in mocks: a small page in a Blob URL, since there is no JupyterLab behind the mock lab. The
+ * real link (jupyterhub adapter) opens the lab's own JupyterLab with a one-time token.
+ */
+function mockJupyterLabPage(path: string): string {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const html = `<!doctype html><meta charset="utf-8"><title>JupyterLab (mock)</title><body style="font:16px system-ui;margin:3rem">`
+    + `<h1>JupyterLab</h1><p>In a real lab, JupyterLab opens here with <code>${esc(path || "your home folder")}</code>.</p>`
+    + `<p>The mock lab has no JupyterLab. Close this tab to go back to the notebook.</p></body>`;
+  if (typeof URL.createObjectURL !== "function") return `https://lab.invalid/lab/tree/${encodeURIComponent(path)}`;
+  return URL.createObjectURL(new Blob([html], { type: "text/html" }));
+}
+
 const transferOff = () => fail(403, "TRANSFER_DISABLED_IN_ASSESSMENT", "File transfer is off during assessments.");
 
 /** Student-view fields that come from Priya's attempt. */
@@ -137,7 +187,10 @@ const HOME_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 const qp = (request: Request, name: string) => new URL(request.url).searchParams.get(name) ?? "";
-const kindParam = (request: Request): S.LabKind => (qp(request, "kind") === "docker_k8s" ? "docker_k8s" : "linux");
+const kindParam = (request: Request): S.LabKind => S.LabKind.catch("linux").parse(qp(request, "kind"));
+/** Notebooks may be 10 MB; other files edited in the lab 1 MB (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §4.2). */
+const MAX_NOTEBOOK_BYTES = 10 * 1024 * 1024;
+const editLimit = (path: string) => (path.endsWith(".ipynb") ? MAX_NOTEBOOK_BYTES : MAX_EDIT_BYTES);
 const joinRel = (dir: string, name: string) => (dir ? `${dir.replace(/\/$/, "")}/${name}` : name);
 /** Strip characters a file name must not carry (separators, control characters). */
 const safeName = (n: string) => n.replace(/[\\\u0000-\u001f]/g, "_").replace(/^\.\.$/, "_");
@@ -184,6 +237,15 @@ async function sha256(text: string): Promise<string> {
 
 type SP = { sessionId: string };
 type AP = { assessmentId: string };
+type TP = { slug: string };
+
+/** A track as the student sees it: summary plus their enrolment (project tracks, REAL_WORLD_LABS_SPEC.md F4). */
+function trackSummary(t: MockTrack): S.TrackSummary {
+  const e = db.trackEnrolments.get(t.summary.slug);
+  return { ...t.summary, locked: e ? false : t.summary.locked, lockReason: e ? null : t.summary.lockReason,
+    enrolment: e ? { state: e.state, completedMilestones: 0 } : null };
+}
+const findTrack = (slug: string) => mockTracks().find((t) => t.summary.slug === slug);
 
 export const handlers = [
   // ---------------------------------------------------------------- student: practice
@@ -323,7 +385,7 @@ export const handlers = [
     const path = homePath(qp(request, "path"));
     const n = path ? m.fs.stat(path) : undefined;
     if (!n || n.type !== "file") return notFound("The file");
-    if (bytes(n.content) > MAX_EDIT_BYTES) return fail(413, "FILE_TOO_LARGE", "This file is over 1 MB. Download it instead.");
+    if (bytes(n.content) > editLimit(path!)) return fail(413, "FILE_TOO_LARGE", path!.endsWith(".ipynb") ? "This notebook is over 10 MB. Clear some outputs, or download it." : "This file is over 1 MB. Download it instead.");
     return new HttpResponse(n.content, { headers: { ...headers, "Content-Type": "text/plain" } });
   })),
 
@@ -333,7 +395,17 @@ export const handlers = [
     const path = homePath(qp(request, "path"));
     if (!path) return notFound("The folder");
     const text = await request.text();
-    if (bytes(text) > MAX_EDIT_BYTES) return fail(413, "FILE_TOO_LARGE", "Files edited here can be at most 1 MB.");
+    if (bytes(text) > editLimit(path)) return fail(413, "FILE_TOO_LARGE", path.endsWith(".ipynb") ? "Notebooks can be at most 10 MB. Clear some outputs." : "Files edited here can be at most 1 MB.");
+    const ifMatch = qp(request, "ifMatch");
+    // notebook-file-changed: JupyterLab saved the notebook first (once), so this save is refused
+    if (getPreset() === "notebook-file-changed" && ifMatch && path.endsWith(".ipynb") && !db.jupyterLabEdited.has(path)) {
+      const before = m.fs.stat(path);
+      if (before?.type === "file") { db.jupyterLabEdited.add(path); m.fs.write(path, editedInJupyterLab(before.content), m.system.actor(m.user)); }
+    }
+    const current = m.fs.stat(path);
+    if (ifMatch && current?.type === "file" && (await sha256(current.content)) !== ifMatch) {
+      return fail(409, "CONFLICT", "This file changed since you opened it, for example in JupyterLab.");
+    }
     if (getPreset() === "home-quota-full" || overQuota(m, bytes(text))) return fail(507, "HOME_QUOTA_FULL", "Your home folder is full (2 GB).");
     try { m.fs.write(path, text, m.system.actor(m.user)); } catch { return notFound("The folder"); }
     return none();
@@ -476,6 +548,77 @@ export const handlers = [
     return ok(S.Logs, { lines: (found.ready ? m.podLogs(found.name) : []).slice(-tail) });
   })),
 
+  // ---------------------------------------------------------------- student: AI Notebook (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §4.2)
+  http.post(url("/lab-sessions/:sessionId/kernels"), h<SP>(async ({ params, request }) => {
+    const s = mySession(params.sessionId);
+    if (!s || !sessionIsLive(s)) return noSession();
+    if (s.kind !== "ai_notebook") return notNotebook();
+    const body = (await request.json().catch(() => ({}))) as { kernelId?: string; notebookPath?: string };
+    const kernels = db.kernels.get(s.sessionId) ?? new Set<string>();
+    let kernelId = body.kernelId;
+    if (kernelId) {
+      if (!kernels.has(kernelId)) return notFound("The kernel");
+    } else {
+      kernelId = nextId("kernel");
+      kernels.add(kernelId);
+      db.kernels.set(s.sessionId, kernels);
+      startMockKernel(kernelId, kernelContext(s.sessionId, kernelId, body.notebookPath ?? ""));
+    }
+    return ok(S.KernelGrant, { kernelId, adapter: "agent", wsUrl: `mock://lab-sessions/${s.sessionId}/kernels/${kernelId}`, ticket: "mock-ticket", expiresIn: 60 });
+  })),
+  http.delete(url("/lab-sessions/:sessionId/kernels/:kernelId"), h<SP & KP>(({ params }) => {
+    if (!mySession(params.sessionId)) return noSession();
+    if (db.kernels.get(params.sessionId)?.delete(params.kernelId)) disposeMockKernel(params.kernelId);
+    return none();
+  })),
+  http.post(url("/lab-sessions/:sessionId/kernels/:kernelId/restart"), h<SP & KP>(({ params }) => kernelCommand(params, "restart"))),
+  http.post(url("/lab-sessions/:sessionId/kernels/:kernelId/interrupt"), h<SP & KP>(({ params }) => kernelCommand(params, "interrupt"))),
+  http.get(url("/lab-sessions/:sessionId/variables"), h<SP>(async ({ params, request }) => {
+    const s = mySession(params.sessionId);
+    if (!s) return noSession();
+    const kernelId = qp(request, "kernelId");
+    if (!db.kernels.get(s.sessionId)?.has(kernelId)) return notFound("The kernel");
+    return ok(z.array(S.NotebookVariable), await mockKernel(kernelId)?.variables() ?? []);
+  })),
+  http.get(url("/lab-sessions/:sessionId/datasets"), h<SP>(({ params }) => {
+    const s = mySession(params.sessionId);
+    const m = machineFor(params.sessionId);
+    if (!s || !m) return noSession();
+    if (s.kind !== "ai_notebook") return ok(z.array(S.Dataset), []);
+    return ok(z.array(S.Dataset), m.fs.list("/datasets").map((name) => {
+      const files = m.fs.list(`/datasets/${name}`).map((f) => ({ name: f, sizeBytes: bytes(m.fs.stat(`/datasets/${name}/${f}`)!.content) }));
+      // The mock keeps a small sample; the size shown is the real dataset's (as in the practice card).
+      return { name, path: `/datasets/${name}`, files, sizeMb: 0.5, readOnly: true as const };
+    }));
+  })),
+
+  http.post(url("/lab-sessions/:sessionId/jupyterlab-link"), h<SP>(async ({ params, request }) => {
+    const s = mySession(params.sessionId);
+    if (!s || !sessionIsLive(s)) return noSession();
+    if (s.kind !== "ai_notebook") return notNotebook();
+    if (s.mode === "assessment") return transferOff();
+    const body = (await request.json().catch(() => ({}))) as { path?: string };
+    return ok(S.JupyterLabLink, { url: mockJupyterLabPage(body.path ?? ""), expiresIn: 60 });
+  })),
+
+  // ---------------------------------------------------------------- student: Cloud (plan §4.3; the mock cloud arrives in step C1)
+  http.get(url("/lab-sessions/:sessionId/cloud/resources"), h<SP>(({ params }) => cloudOnly(params.sessionId, () => ok(z.array(S.CloudResource), machineFor(params.sessionId)?.cloud?.resources() ?? [])))),
+  http.get(url("/lab-sessions/:sessionId/cloud/credentials"), h<SP>(({ params }) => cloudOnly(params.sessionId, () => ok(S.CloudCredentials, {
+    accessKeyId: "AKIAIREPLAB000000000", secretAccessKey: "irep-lab-only-secret-key-0000000000000000", region: "ap-south-1",
+    endpointUrl: "http://localhost:4566", consoleNote: "These keys work only inside this lab.",
+  })))),
+  http.get(url("/lab-sessions/:sessionId/cloud/cost"), h<SP>(({ params }) => cloudOnly(params.sessionId, () => {
+    const cloud = machineFor(params.sessionId)?.cloud;
+    return ok(S.CloudCost, cloud ? cloud.cost() : { monthlyInr: 0, lines: [], priceDate: PRICES.date });
+  }))),
+  // Reset cloud (practice): every cloud resource goes; the home folder (and its terraform.tfstate) stays, so the
+  // next plan creates them again, as Terraform's refresh would find them gone.
+  http.post(url("/lab-sessions/:sessionId/cloud/reset"), h<SP>(({ params }) => cloudOnly(params.sessionId, (s) => {
+    if (s.mode !== "practice") return fail(409, "CONFLICT", "The cloud can be reset only in practice.");
+    machineFor(params.sessionId)?.cloud?.reset();
+    return none(202);
+  }))),
+
   // ---------------------------------------------------------------- student: assessments
   http.get(url("/me/assessments"), h(() => ok(z.array(S.AssessmentForStudent), db.assessments
     .filter((a) => a.def.status !== "draft")
@@ -486,6 +629,31 @@ export const handlers = [
         ...attemptFields(att),
       });
     })))),
+
+  // ---------------------------------------------------------------- student: project tracks
+  http.get(url("/tracks"), h(() => ok(z.array(S.TrackSummary), mockTracks().map(trackSummary)))),
+
+  http.get(url("/tracks/:slug"), h<TP>(({ params }) => {
+    const t = findTrack(params.slug);
+    if (!t) return notFound("The track");
+    const e = db.trackEnrolments.get(t.summary.slug);
+    return ok(S.TrackDetail, {
+      ...trackSummary(t), briefMd: t.briefMd, repoUrl: e?.repoUrl ?? null,
+      milestoneList: t.milestones.map((ms) => ({ ...ms, state: e && ms.ordinal === 1 ? ("available" as const) : ("locked" as const), bestScore: null })),
+    });
+  })),
+
+  http.post(url("/tracks/:slug/enrol"), h<TP>(({ params }) => {
+    const t = findTrack(params.slug);
+    if (!t) return notFound("The track");
+    const existing = db.trackEnrolments.get(t.summary.slug);
+    if (existing) return ok(S.TrackEnrolment, existing);
+    if (t.summary.locked) return fail(409, "TRACK_LOCKED", t.summary.lockReason ?? "This track is locked.");
+    const startedAt = mockIso(0);
+    // The API answers `provisioning` while the outbox forks the starter repo; the mock forge is instant.
+    db.trackEnrolments.set(t.summary.slug, { enrolmentId: nextId("tre"), trackSlug: t.summary.slug, state: "active", repoUrl: mockRepoUrl(t.summary.slug), startedAt });
+    return ok(S.TrackEnrolment, { ...db.trackEnrolments.get(t.summary.slug)!, state: "provisioning", repoUrl: null }, 201);
+  })),
 
   http.get(url("/assessments/:assessmentId"), h<AP>(({ params }) => {
     const a = findAssessment(params.assessmentId);
@@ -528,7 +696,7 @@ export const handlers = [
     return ok(S.LabSession, sessionView(s), 202);
   })),
 
-  http.post(url("/assessments/:assessmentId/self-check"), h<AP>(({ params }) => {
+  http.post(url("/assessments/:assessmentId/self-check"), h<AP>(async ({ params }) => {
     const a = findAssessment(params.assessmentId);
     if (!a) return notFound("The assessment");
     const att = attemptFor(a.def.assessmentId);
@@ -536,19 +704,27 @@ export const handlers = [
     if (attemptInterrupted(att)) return fail(409, "ATTEMPT_INTERRUPTED", "Your lab stopped because of a server problem. This won't count against you.");
     if (att.submission) return fail(409, "ALREADY_SUBMITTED", "You have already submitted this assessment.");
     if (att.selfChecksUsed >= a.def.selfChecksAllowed) return fail(429, "SELF_CHECKS_EXHAUSTED", "You have used all your checks.");
+    if (att.checking || att.submitting) return fail(409, "CONFLICT", "A check is already running.");
     att.selfChecksUsed += 1;
-    att.lastCheck = evaluate(a, att);
+    att.checking = true;
+    try {
+      const tasks = await grade(a, att);   // AI Notebook: the saved notebook runs in a fresh kernel first
+      if (att.submission) return fail(409, "ALREADY_SUBMITTED", "You have already submitted this assessment.");
+      att.lastCheck = tasks;
+    } finally {
+      att.checking = false;
+    }
     return ok(S.SelfCheckResult, { tasks: att.lastCheck, selfChecksUsed: att.selfChecksUsed });
   })),
 
-  http.post(url("/assessments/:assessmentId/submit"), h<AP>(({ params }) => {
+  http.post(url("/assessments/:assessmentId/submit"), h<AP>(async ({ params }) => {
     const a = findAssessment(params.assessmentId);
     if (!a) return notFound("The assessment");
     const att = attemptFor(a.def.assessmentId);
     if (!att) return fail(409, "CONFLICT", "Start the assessment first.");
     if (attemptInterrupted(att)) return fail(409, "ATTEMPT_INTERRUPTED", "Your lab stopped because of a server problem. This won't count against you.");
     if (att.submission) return fail(409, "ALREADY_SUBMITTED", "You have already submitted this assessment.");
-    return ok(S.SubmissionResult, submitAttempt(a, att, false));
+    return ok(S.SubmissionResult, await gradeAndSubmit(a, att, false));
   })),
 
   http.get(url("/assessments/:assessmentId/my-result"), h<AP>(({ params }) => {
@@ -722,12 +898,12 @@ export const handlers = [
     return ok(S.LabSession, sessionView(s), 202);
   })),
 
-  http.post(url("/trainer/assessments/:assessmentId/test-run/checks"), h<AP>(({ params }) => {
+  http.post(url("/trainer/assessments/:assessmentId/test-run/checks"), h<AP>(async ({ params }) => {
     const a = findAssessment(params.assessmentId);
     if (!a) return notFound("The assessment");
     const sessionId = db.testRuns.get(a.def.assessmentId);
     if (!sessionId) return fail(409, "CONFLICT", "Start a test run first.");
-    const tasks = evaluateOn(sessionId, a);
+    const tasks = await evaluateOn(sessionId, a);
     a.def.lastTestRunOk = tasks.every((t) => t.status === "pass");
     return ok(S.TestRunChecks, { tasks });
   })),
@@ -784,7 +960,22 @@ export const handlers = [
     const m = att ? machineFor(att.sessionId) : undefined;
     return m ? zip(m, HOME, "submission.zip") : notFound("The submission");
   })),
-  http.get(url("/assessment-check-templates"), h(() => ok(z.array(S.CheckTemplate), checkTemplates()))),
+  http.get(url("/assessment-check-templates"), h(({ request }) => ok(z.array(S.CheckTemplate), checkTemplates(qp(request, "kind") ? kindParam(request) : undefined)))),
+
+  http.get(url("/trainer/lab-sessions/:sessionId/notebook"), h<SP>(({ params, request }) => {
+    const row = liveRows().find((r) => r.sessionId === params.sessionId);
+    if (!row) return noSession();
+    if (row.kind !== "ai_notebook") return notNotebook();
+    // Same rule as the live view (decision 4): assessments at once, practice only after the student allows it.
+    const allowed = row.mode !== "practice" || [...db.spectateLinks.values()].some((l) => l.sessionId === params.sessionId);
+    if (!allowed) return fail(409, "VIEW_REQUEST_NEEDED", "This is a practice lab. Ask the student to allow viewing.");
+    const m = machineFor(params.sessionId);
+    const path = homePath(qp(request, "path"));
+    const n = m && path ? m.fs.stat(path) : undefined;
+    if (!n || n.type !== "file") return notFound("The notebook");
+    const parsed = S.Notebook.safeParse((() => { try { return JSON.parse(n.content); } catch { return null; } })());
+    return parsed.success ? ok(S.Notebook, parsed.data) : fail(409, "CONFLICT", "This file is not a notebook the lab can show.");
+  })),
 
   http.get(url("/trainer/lab-requests"), h(({ request }) => {
     const status = new URL(request.url).searchParams.get("status");

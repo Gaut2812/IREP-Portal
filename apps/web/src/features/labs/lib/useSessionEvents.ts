@@ -25,6 +25,8 @@ export interface SessionEventState {
   viewing?: { trainerName: string; linkId: string; startedAt: string };
   /** The trainer asks to view a practice lab (decision 4). */
   viewRequest?: { requestId: string; trainerName: string; note?: string; expiresAt: string };
+  /** AI Notebook: the lab killed a kernel (out of memory, or a crash). */
+  kernelDied?: { kernelId: string; reason: "oom" | "crash" };
 }
 
 export function useSessionEvents(sessionId: string, enabled = true) {
@@ -45,7 +47,15 @@ export function useSessionEvents(sessionId: string, enabled = true) {
         case "timer": patch({ expiresAt: e.expiresAt }); break;
         case "resources": {
           const old = qc.getQueryData<LabSession>(key)?.resources;
-          if (old) patch({ resources: { ...old, cpuPct: e.cpuPct, memMb: e.memMb, diskMb: e.diskMb } });
+          if (old) {
+            patch({ resources: {
+              ...old, cpuPct: e.cpuPct, memMb: e.memMb, diskMb: e.diskMb,
+              ...(e.kernelMemMb !== undefined ? { kernelMemMb: e.kernelMemMb } : {}),
+              ...(e.cloudResourceCount !== undefined ? { cloudResourceCount: e.cloudResourceCount } : {}),
+            } });
+          }
+          // a command changed the cloud: the Console, Cost and the bar's summary read it again now
+          if (e.cloudChanged) qc.invalidateQueries({ queryKey: labsKeys.cloud(sessionId) });
           break;
         }
         case "trainer_message": patch({ trainerMessage: { from: e.from, text: e.text, at: new Date().toISOString() } }); break;
@@ -64,6 +74,7 @@ export function useSessionEvents(sessionId: string, enabled = true) {
         case "notice": setSt((s) => ({ ...s, notice: { level: e.level, message: e.message } })); break;
         case "spectate_started": setSt((s) => ({ ...s, viewing: { trainerName: e.trainerName, linkId: e.linkId, startedAt: e.startedAt } })); break;
         case "spectate_ended": setSt((s) => (s.viewing?.linkId === e.linkId ? { ...s, viewing: undefined } : s)); break;
+        case "kernel_died": setSt((s) => ({ ...s, kernelDied: { kernelId: e.kernelId, reason: e.reason } })); break;
         case "view_request": setSt((s) => ({ ...s, viewRequest: { requestId: e.requestId, trainerName: e.trainerName, note: e.note, expiresAt: e.expiresAt } })); break;
         default: break;
       }

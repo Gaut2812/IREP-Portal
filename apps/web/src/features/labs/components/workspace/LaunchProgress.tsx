@@ -1,7 +1,9 @@
 "use client";
 
 /**
- * Screen S2, launch progress (UI reference p3): five steps on the left, the machine's spec on the right.
+ * Screen S2, launch progress (UI reference p3): the steps on the left, the machine's spec on the right.
+ * Linux and Docker & K8s have five steps. AI Notebook mounts datasets and starts a kernel; Cloud starts the lab's
+ * cloud (docs/labs/AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §5.2).
  * Cancel stops the session; "Notify me when ready" asks the server to notify; Open lab waits for `running`.
  */
 import Link from "next/link";
@@ -21,6 +23,29 @@ const c = labsCopy.launch;
 type Mark = "done" | "current" | "next";
 
 /** The step the session is on: 0 access, 1 queue, 2 machine, 3 home folder, 4 ready. */
+type Step = { title: string; detail?: string };
+
+/** The steps between "Starting your machine" and "Ready", by lab kind and mode. */
+export function kindSteps(s: LabSession, env?: PracticeEnv): Step[] {
+  const assessment = s.mode === "assessment";
+  const home: Step = { title: c.step_home, detail: s.homeRestoreMb ? fill(c.home_restored, { size: gb(s.homeRestoreMb) }) : c.home_new };
+  const setup: Step = { title: c.step_setup, detail: c.setup_detail };
+  if (s.kind === "ai_notebook") {
+    const sets = env?.spec.datasets ?? [];
+    const datasets: Step = {
+      title: c.step_datasets,
+      detail: sets.length ? fill(c.datasets_detail, { names: sets.map((d) => d.name).join(", "), size: sets.reduce((n, d) => n + d.sizeMb, 0) }) : undefined,
+    };
+    return [assessment ? setup : home, datasets, { title: c.step_kernel, detail: env?.spec.kernel }];
+  }
+  if (s.kind === "cloud") {
+    const cloud = env?.spec.cloud;
+    const start: Step = { title: c.step_cloud, detail: cloud ? fill(c.cloud_detail, { region: cloud.region, services: cloud.services.join(", ") }) : undefined };
+    return assessment ? [start, { title: c.step_cloud_setup, detail: c.cloud_setup_detail }] : [home, start];
+  }
+  return [assessment ? setup : home];
+}
+
 export function currentStep(s: LabSession): number {
   switch (s.state) {
     case "requested": case "entitled": return 0;
@@ -58,13 +83,11 @@ export default function LaunchProgress({ session: s }: { session: LabSession }) 
   const queueDetail = s.state === "queued"
     ? fill(c.queue_now, { pos: s.queuePosition ?? 1, eta: eta(s.queueEtaSec) })
     : s.queueWaitedSec !== undefined ? fill(c.queue_waited, { sec: s.queueWaitedSec }) : c.queue_none;
-  const steps: { title: string; detail?: string }[] = [
+  const steps: Step[] = [
     { title: c.step_access, detail: env && usage ? fill(c.access_ok, { sem: fill(labsCopy.home.sem_chip, { n: env.minSemester }), left: Math.max(0, usage.weekly.limitMin - usage.weekly.usedMin) }) : undefined },
     { title: c.step_queue, detail: step >= 1 ? queueDetail : undefined },
     { title: c.step_start, detail: env ? (s.server ? fill(c.machine_on, { os: env.spec.os, server: s.server }) : env.spec.os) : undefined },
-    s.mode === "assessment"
-      ? { title: c.step_setup, detail: c.setup_detail }
-      : { title: c.step_home, detail: s.homeRestoreMb ? fill(c.home_restored, { size: gb(s.homeRestoreMb) }) : c.home_new },
+    ...kindSteps(s, env),
     { title: c.step_ready, detail: ready ? c.ready_now : undefined },
   ];
   const mark = (i: number): Mark => (ready || i < step ? "done" : i === step ? "current" : "next");
@@ -115,13 +138,18 @@ function StepMark({ mark }: { mark: Mark }) {
 }
 
 function SpecCard({ env, title }: { env: PracticeEnv; title: string }) {
+  const { kernel, datasets, cloud } = env.spec;
   const rows: [string, string][] = [
     [c.system, env.spec.os],
     [c.size, fill(c.size_value, { vcpu: env.spec.vcpu, mem: memText(env.spec.memMb) })],
+    ...(kernel ? [[c.kernel, kernel] as [string, string]] : []),
+    ...(datasets?.length ? [[c.datasets, fill(c.datasets_value, { names: datasets.map((d) => d.name).join(", ") })] as [string, string]] : []),
+    ...(cloud ? [[c.cloud, fill(c.cloud_value, { region: cloud.region, services: cloud.services.join(", ") })] as [string, string]] : []),
     [c.home_folder, fill(c.home_value, { limit: gb(env.homeLimitMb) })],
     [c.session, fill(c.session_value, { h: Math.round(env.spec.sessionMaxMin / 60) })],
     [c.idle_stop, fill(c.idle_value, { min: env.spec.idleStopAfterMin })],
   ];
+  const note = env.kind === "ai_notebook" ? c.reset_note_notebook : env.kind === "cloud" ? c.reset_note_cloud : c.reset_note;
   return (
     <aside className="rounded-card border border-line bg-surface p-6 shadow-card" data-testid="launch-spec">
       <h2 className="text-heading font-semibold text-ink">{fill(c.your_lab, { title })}</h2>
@@ -132,7 +160,7 @@ function SpecCard({ env, title }: { env: PracticeEnv; title: string }) {
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-label text-muted">{c.reset_note}</p>
+      <p className="mt-4 text-label text-muted">{note}</p>
     </aside>
   );
 }

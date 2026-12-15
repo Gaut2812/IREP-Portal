@@ -7,10 +7,12 @@
 import type { components } from "../api/types.gen";
 import { HOUR, MIN, mockIso, mockNow } from "./clock";
 import { classmateLiveRows, labRequests } from "./batch";
-import { assessments, ME, type MockAssessment, totalPoints, WEEKLY_PRACTICE_LIMIT_MIN } from "./fixtures";
-import { runCheck } from "./machine/checks";
-import { HOME, MockMachine, assessmentHome } from "./machine/machine";
+import { assessments, ME, type MockAssessment, notebookMemMb, totalPoints, WEEKLY_PRACTICE_LIMIT_MIN } from "./fixtures";
+import { type CheckOutcome, runCheck } from "./machine/checks";
+import { runChecks } from "./machine/notebook-checks";
+import { ASSESSMENT_38MIN_CELLS, ASSESSMENT_NOTEBOOK, HOME, MockMachine, PRESET_CELLS, STARTER_NOTEBOOK, addStarterCell, assessmentHome, setNotebookCells } from "./machine/machine";
 import { getPreset, type PresetId } from "./presets";
+import { mockKernel, resetMockKernels } from "./kernel/registry";
 
 type Schemas = components["schemas"];
 type Step = { at: number; state: Schemas["SessionState"]; failReason?: Schemas["FailReason"]; endReason?: Schemas["EndReason"]; queuePosition?: number; queueEtaSec?: number };
@@ -33,6 +35,7 @@ export interface MockSession {
   idle?: { stopsAt: number };
   idleWarned?: boolean;
   warned?: number[];
+  autoSubmitted?: boolean;
 }
 
 export interface MockAttempt {
@@ -44,6 +47,10 @@ export interface MockAttempt {
   lastCheck?: Schemas["TaskResult"][];
   submission?: Schemas["SubmissionResult"];
   resolution?: "retry" | "grade_last_check";
+  /** A self-check is running (AI Notebook checks take a few seconds: one at a time). */
+  checking?: boolean;
+  /** A grading run for the submission is going (`gradeAndSubmit`). */
+  submitting?: Promise<Schemas["SubmissionResult"]>;
 }
 
 interface Db {
@@ -61,11 +68,15 @@ interface Db {
   resolvedAttempts: Map<string, "retry" | "grade_last_check">;
   idempotency: Map<string, string>;            // Idempotency-Key -> sessionId
   testRuns: Map<string, string>;               // assessmentId -> trainer preview sessionId
+  kernels: Map<string, Set<string>>;           // sessionId -> open notebook kernel ids (AI Notebook)
+  kernelDeaths: Map<string, { kernelId: string; reason: "oom" | "crash" }[]>;   // sessionId -> kernel_died events to send
+  jupyterLabEdited: Set<string>;               // notebook-file-changed: notebooks "JupyterLab" already changed
+  trackEnrolments: Map<string, Schemas["TrackEnrolment"]>;   // track slug -> Priya's enrolment (project tracks)
 }
 
 const db: Db = {
   appliedPreset: null, seq: 0, sessions: new Map(), attempts: new Map(), assessments: [], created: 0,
-  machines: new Map(), lastPractice: new Map(), viewRequests: new Map(), spectateLinks: new Map(), labRequests: [], resolvedAttempts: new Map(), idempotency: new Map(), testRuns: new Map(),
+  machines: new Map(), lastPractice: new Map(), viewRequests: new Map(), spectateLinks: new Map(), labRequests: [], resolvedAttempts: new Map(), idempotency: new Map(), testRuns: new Map(), kernels: new Map(), kernelDeaths: new Map(), jupyterLabEdited: new Set(), trackEnrolments: new Map(),
 };
 
 export const nextId = (prefix: string) => `${prefix}-${++db.seq}`;
@@ -88,8 +99,13 @@ export function resetDb(): void {
   db.viewRequests.clear();
   db.spectateLinks.clear();
   db.resolvedAttempts.clear();
+  db.trackEnrolments.clear();
   db.idempotency.clear();
   db.testRuns.clear();
+  db.kernels.clear();
+  db.kernelDeaths.clear();
+  db.jupyterLabEdited.clear();
+  resetMockKernels();
   db.created = 0;
   db.assessments = assessments();
   db.machines.clear();
@@ -139,6 +155,19 @@ function seedForPreset(preset: PresetId): void {
       m.cluster!.ageAll(41_000);
       att.selfChecksUsed = 1;
       att.lastCheck = evaluate(deploy, att).map((t, i) => (i === 3 ? { taskId: t.taskId, status: "not_checked" as const, points: 0 } : t));
+      break;
+    }
+    case "notebook-assessment-38min": {
+      // plan §5.4 and §6: Priya's spam filter, tasks 1 and 2 passed at her first check, 38 minutes left
+      const spam = db.assessments.find((a) => a.def.assessmentId === "asm-spam-filter")!;
+      startAttempt(spam, { runningNow: true });
+      const att = db.attempts.get(spam.def.assessmentId)!;
+      const s = db.sessions.get(att.sessionId)!;
+      att.deadlineAt = s.deadlineAt = mockNow() + 38 * MIN + 12_000;
+      s.expiresAt = s.deadlineAt + 5 * MIN;
+      setNotebookCells(db.machines.get(att.sessionId)!, ASSESSMENT_NOTEBOOK, ASSESSMENT_38MIN_CELLS);
+      att.selfChecksUsed = 1;
+      att.lastCheck = spam.def.tasks.map((t, i) => ({ taskId: t.taskId ?? `t${t.ordinal}`, ...(i < 2 ? { status: "pass" as const, points: t.points } : { status: "not_checked" as const, points: 0 }) }));
       break;
     }
     case "assessment-late-start":
@@ -211,9 +240,11 @@ function newMachine(kind: Schemas["LabKind"], mode: Schemas["SessionMode"], setu
     const last = db.lastPractice.get(kind);
     const m = new MockMachine(kind, last ? { from: { machine: last } } : {});
     db.lastPractice.set(kind, m);
+    if (kind === "ai_notebook" && getPreset() === "notebook-oom") addStarterCell(m, PRESET_CELLS.oom);
+    if (kind === "ai_notebook" && getPreset() === "notebook-kernel-slow") addStarterCell(m, PRESET_CELLS.slow);
     return m;
   }
-  const m = new MockMachine(kind, { files: assessmentHome() });
+  const m = new MockMachine(kind, { files: assessmentHome(kind) });
   for (const line of (setupScript ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))) {
     m.run(line, { user: "root", cwd: "/root" });
   }
@@ -283,6 +314,9 @@ export function sessionView(s: MockSession): Schemas["LabSession"] {
     ...(s.trainerMessage ? { trainerMessage: s.trainerMessage } : {}),
     serverNow: mockIso(),
     eventsTicket: "mock-ticket",
+    // the mock stands for the pilot's JupyterHub path, which has JupyterLab (practice only, decision D2)
+    ...(s.kind === "ai_notebook" ? { notebook: s.mode === "practice" ? { defaultPath: STARTER_NOTEBOOK, jupyterLab: true } : { defaultPath: ASSESSMENT_NOTEBOOK } } : {}),
+    ...(s.kind === "cloud" ? { cloud: { region: "ap-south-1", accountId: "000000000000", consoleReady: running } } : {}),
   };
 }
 
@@ -304,15 +338,36 @@ function endedAt(s: MockSession): number | undefined {
   return step.state === "stopped" || step.state === "failed" ? s.createdAt + step.at : undefined;
 }
 
-/** Sizes as in the reference: Linux 1 vCPU · 512 MB with a 2 GB disk (the home folder); Docker & K8s 2 vCPU · 3 GB, 10 GB. */
+/**
+ * Sizes as in the reference: Linux 1 vCPU · 512 MB with a 2 GB disk (the home folder); Docker & K8s 2 vCPU · 3 GB, 10 GB.
+ * AI Notebook 2 vCPU · 4 GB, 5 GB; Cloud 1 vCPU · 1 GB, 2 GB (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §5).
+ */
 function resources(s: MockSession): Schemas["Resources"] {
   const m = db.machines.get(s.sessionId);
   const homeMb = Math.round((m?.fs.usage(HOME) ?? 0) / 1024 / 1024) + 400;
+  if (s.kind === "ai_notebook") {
+    const kernelMemMb = kernelsMemoryMb(s.sessionId);
+    const busy = notebookBusy(s.sessionId);
+    return { cpuPct: busy ? 97 : 4, memMb: (m?.memoryMb() ?? 940) + kernelMemMb, memLimitMb: notebookMemMb(), diskMb: homeMb + 900, diskLimitMb: 5120, kernelMemMb };
+  }
+  if (s.kind === "cloud") {
+    return { cpuPct: 7, memMb: m?.memoryMb() ?? 520, memLimitMb: 1024, diskMb: homeMb, diskLimitMb: 2048, cloudResourceCount: m?.cloud?.resources().length ?? 0 };
+  }
   if (s.kind === "linux") {
     return { cpuPct: 9, memMb: Math.min(500, m?.memoryMb() ?? 210), memLimitMb: 512, diskMb: homeMb, diskLimitMb: 2048 };
   }
   const pods = m?.cluster?.allPods().length ?? 0;
   return { cpuPct: Math.min(95, 31 + pods * 2), memMb: Math.min(3000, (m?.memoryMb() ?? 1400) + 1000), memLimitMb: 3072, diskMb: 2800 + homeMb - 400, diskLimitMb: 10240 };
+}
+
+/** Memory of a session's notebook kernels (Pyodide's real memory in the browser), leaving out `except`. */
+export function kernelsMemoryMb(sessionId: string, except?: string): number {
+  return [...db.kernels.get(sessionId) ?? []].filter((id) => id !== except).reduce((sum, id) => sum + (mockKernel(id)?.memoryMb() ?? 0), 0);
+}
+
+/** A notebook cell is running: the lab counts it as activity for the idle stop (labs.ws.md §1). */
+export function notebookBusy(sessionId: string): boolean {
+  return [...db.kernels.get(sessionId) ?? []].some((id) => mockKernel(id)?.busy);
 }
 
 export function liveSessions(): MockSession[] {
@@ -357,35 +412,55 @@ export function attemptInterrupted(att: MockAttempt): boolean {
   return !!s && !att.submission && currentStep(s).failReason === "host_lost";
 }
 
+/** A check's outcome as the student's task row: the trainer's fail message, or what the notebook checker found. */
+function taskResult(t: Schemas["AssessmentTaskDef"], r: CheckOutcome): Schemas["TaskResult"] {
+  const taskId = t.taskId ?? `t${t.ordinal}`;
+  const metric = r.metric ? { metric: r.metric } : {};
+  if (r.status === "pass") return { taskId, status: "pass", points: t.points, ...metric };
+  if (r.status === "error") return { taskId, status: "error", points: 0, message: "This check could not run. Your trainer has been told." };
+  return { taskId, status: "fail", points: Math.round(t.points * (r.fraction ?? 0)), message: r.message ?? t.failMessage, ...metric };
+}
+
+const unavailable = (a: MockAssessment, message: string): Schemas["TaskResult"][] =>
+  a.def.tasks.map((t) => ({ taskId: t.taskId ?? `t${t.ordinal}`, status: "error" as const, points: 0, message }));
+
 /**
  * Runs every task's check against the attempt's lab machine. Students see the trainer's fail message, never the
- * check itself; an "error" (a broken check) is shown as a neutral note, not the student's fault.
+ * check itself; an "error" (a broken check) is shown as a neutral note, not the student's fault. Synchronous:
+ * for kinds whose checks need no kernel (presets seed with it). `grade` runs every kind.
  */
 export function evaluate(a: MockAssessment, att: MockAttempt): Schemas["TaskResult"][] {
   const m = db.machines.get(att.sessionId);
-  return a.def.tasks.map((t) => {
-    const taskId = t.taskId ?? `t${t.ordinal}`;
-    if (!m) return { taskId, status: "error" as const, points: 0, message: "The lab is not available to check." };
-    const r = runCheck(m, t.check);
-    if (r.status === "pass") return { taskId, status: "pass" as const, points: t.points };
-    if (r.status === "error") return { taskId, status: "error" as const, points: 0, message: "This check could not run. Your trainer has been told." };
-    return { taskId, status: "fail" as const, points: 0, message: t.failMessage };
-  });
+  if (!m) return unavailable(a, "The lab is not available to check.");
+  return a.def.tasks.map((t) => taskResult(t, runCheck(m, t.check)));
 }
 
-/** Trainer "Test it in a lab": run all checks on the preview machine. */
-export function evaluateOn(sessionId: string, a: MockAssessment): Schemas["TaskResult"][] {
+/**
+ * Grades an attempt. AI Notebook checks first run the saved notebook in a fresh kernel (`notebook-checks.ts`), so
+ * this is async; other kinds give the same as `evaluate`.
+ */
+export async function grade(a: MockAssessment, att: MockAttempt): Promise<Schemas["TaskResult"][]> {
+  const m = db.machines.get(att.sessionId);
+  if (!m) return unavailable(a, "The lab is not available to check.");
+  const outcomes = await runChecks(m, a.def.tasks.map((t) => t.check));
+  return a.def.tasks.map((t, i) => taskResult(t, outcomes[i]));
+}
+
+/** Trainer "Test it in a lab": run all checks on the preview machine. The trainer sees why a check failed. */
+export async function evaluateOn(sessionId: string, a: MockAssessment): Promise<Schemas["TaskResult"][]> {
   const m = db.machines.get(sessionId);
-  return a.def.tasks.map((t) => {
-    const taskId = t.taskId ?? `t${t.ordinal}`;
-    if (!m) return { taskId, status: "error" as const, points: 0, message: "No test lab" };
-    const r = runCheck(m, t.check);
-    return { taskId, status: r.status, points: r.status === "pass" ? t.points : 0, ...(r.detail ? { message: r.detail } : {}) };
+  if (!m) return a.def.tasks.map((t) => ({ taskId: t.taskId ?? `t${t.ordinal}`, status: "error" as const, points: 0, message: "No test lab" }));
+  const outcomes = await runChecks(m, a.def.tasks.map((t) => t.check));
+  return a.def.tasks.map((t, i) => {
+    const r = outcomes[i];
+    const detail = r.message ?? r.detail;
+    return { taskId: t.taskId ?? `t${t.ordinal}`, status: r.status, points: r.status === "pass" ? t.points : Math.round(t.points * (r.fraction ?? 0)),
+      ...(detail ? { message: detail } : {}), ...(r.metric ? { metric: r.metric } : {}) };
   });
 }
 
-export function submitAttempt(a: MockAssessment, att: MockAttempt, auto: boolean): Schemas["SubmissionResult"] {
-  const tasks = evaluate(a, att);
+/** Records the submission (graded with `tasks`, or now with `evaluate`) and stops the lab. */
+export function submitAttempt(a: MockAssessment, att: MockAttempt, auto: boolean, tasks: Schemas["TaskResult"][] = evaluate(a, att)): Schemas["SubmissionResult"] {
   const score = tasks.reduce((n, t) => n + t.points, 0);
   const s0 = db.sessions.get(att.sessionId);
   const minutesUsed = s0 ? Math.min(a.def.timeLimitMin, Math.max(1, Math.round((mockNow() - s0.createdAt) / MIN))) : a.def.timeLimitMin;
@@ -394,6 +469,15 @@ export function submitAttempt(a: MockAssessment, att: MockAttempt, auto: boolean
   const s = db.sessions.get(att.sessionId);
   if (s) stopSession(s, auto ? "time_up" : "submitted");
   return att.submission;
+}
+
+/**
+ * Grades and submits once: a submit while a grading run is going (the student's click racing the clock's
+ * auto-submit) waits for the same run.
+ */
+export function gradeAndSubmit(a: MockAssessment, att: MockAttempt, auto: boolean): Promise<Schemas["SubmissionResult"]> {
+  att.submitting ??= grade(a, att).then((tasks) => att.submission ?? submitAttempt(a, att, auto, tasks)).finally(() => { att.submitting = undefined; });
+  return att.submitting;
 }
 
 export function studentState(a: MockAssessment): Schemas["StudentAssessmentState"] {

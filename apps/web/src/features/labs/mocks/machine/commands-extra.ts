@@ -226,3 +226,31 @@ export function sudoList(m: MockMachine, asUser: string, target?: string): { out
 }
 
 export const EXTRA_COMMANDS: Record<string, Command> = { date, tar, du, cut, tee, find, visudo: () => ok("visudo opens an editor in the real lab. Here: echo '<rule>' | sudo tee /etc/sudoers.d/<name>\n") };
+
+// ---------------------------------------------------------------- pip (AI Notebook: no internet, packages from the lab's mirror)
+
+/** The lab image's Python packages (plan §2.1: "Python 3.12 · scikit-learn 1.6"), as `pip list` shows them. */
+export const NOTEBOOK_PACKAGES: [string, string][] = [
+  ["ipykernel", "6.29.5"], ["joblib", "1.4.2"], ["matplotlib", "3.9.2"], ["numpy", "2.1.3"], ["pandas", "2.2.3"],
+  ["pip", "24.3.1"], ["scikit-learn", "1.6.0"], ["scipy", "1.14.1"], ["seaborn", "0.13.2"],
+];
+export const PIP_NOTE = "Packages come from the lab's mirror. Ask your trainer to add one.";
+
+const pip: Command = (ctx) => {
+  const sub = ctx.args[1];
+  if (sub === "list" || sub === "freeze") {
+    if (sub === "freeze") return ok(NOTEBOOK_PACKAGES.map(([n, v]) => `${n}==${v}\n`).join(""));
+    const w = Math.max(7, ...NOTEBOOK_PACKAGES.map(([n]) => n.length));
+    return ok([`${"Package".padEnd(w)} Version`, `${"-".repeat(w)} -------`, ...NOTEBOOK_PACKAGES.map(([n, v]) => `${n.padEnd(w)} ${v}`)].join("\n") + "\n");
+  }
+  if (sub === "--version" || sub === "-V") return ok("pip 24.3.1 from /usr/lib/python3/dist-packages/pip (python 3.12)\n");
+  if (sub === "install") {
+    const names = ctx.args.slice(2).filter((a) => !a.startsWith("-"));
+    const have = names.filter((n) => NOTEBOOK_PACKAGES.some(([p]) => p === n.toLowerCase().split(/[=<>]/)[0]));
+    if (names.length && have.length === names.length) return ok(have.map((n) => `Requirement already satisfied: ${n}`).join("\n") + "\n");
+    return { out: "", err: `ERROR: No internet in the lab. ${PIP_NOTE}\n`, code: 1 };
+  }
+  return ok(`Usage: pip list | pip install <package>. ${PIP_NOTE}\n`);
+};
+
+export const NOTEBOOK_COMMANDS: Record<string, Command> = { pip, pip3: pip };

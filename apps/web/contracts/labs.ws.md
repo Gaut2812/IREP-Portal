@@ -12,9 +12,11 @@ Server to client only, JSON text frames:
 
 ```ts
 | { t: 'state'; session: LabSession }
-| { t: 'progress'; stage: 'checking_access'|'queued'|'starting'|'preparing'|'ready'; detail?: string }
+| { t: 'progress'; stage: 'checking_access'|'queued'|'starting'|'preparing'
+      |'mounting_datasets'|'starting_kernel'|'starting_cloud'|'applying_setup'|'ready'; detail?: string }
 | { t: 'timer'; expiresAt: string }
-| { t: 'resources'; cpuPct: number; memMb: number; diskMb: number }
+| { t: 'resources'; cpuPct: number; memMb: number; diskMb: number;
+    kernelMemMb?: number; cloudResourceCount?: number; cloudChanged?: boolean }
 | { t: 'trainer_message'; from: string; text: string }
 | { t: 'deadline_extended'; deadlineAt: string; addedMin: number; by: 'trainer'|'outage'; trainerName?: string }
 | { t: 'attempt_interrupted'; reason: 'host_lost' }
@@ -26,7 +28,14 @@ Server to client only, JSON text frames:
 | { t: 'submitted'; result: SubmissionResult; auto: boolean }  // assessment
 | { t: 'notice'; level: 'info'|'warn'|'error'; message: string }
 | { t: 'idle_warning'; idleMin: number; stopsAt: string }       // practice: at 15 min idle; keepalive or input clears it
+| { t: 'kernel_died'; kernelId: string; reason: 'oom'|'crash' }  // AI Notebook
 ```
+
+AI Notebook and Cloud (2026-12-14, `docs/labs/AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md` §4): the four new `progress`
+stages; `resources.kernelMemMb` (AI Notebook: the RAM bar turns amber at 80 % and red at 95 %);
+`resources.cloudResourceCount` (Cloud: the Console tab badge) and `cloudChanged` (a terminal command changed the
+cloud, so the Console tab refreshes at once); `kernel_died` for the out-of-memory card. A running notebook cell
+counts as activity for the idle stop.
 
 Design pass (2026-12-12): `idle_warning` for the "Still there?" dialog.
 
@@ -67,3 +76,23 @@ Rules the client enforces (risk 3):
   output within 10 s, else the client closes and shows "Live view unavailable".
 - A `503 SPECTATE_READONLY_UNAVAILABLE` from the POST shows the same message. The client never falls back to
   a normal terminal.
+
+## 5. Notebook kernel (AI Notebook)
+
+1. `POST /lab-sessions/{id}/kernels` returns a `KernelGrant`. Always use its `wsUrl`; reattach after a reload by
+   sending the `kernelId` back.
+2. Messages are the **Jupyter messaging protocol 5.3**, one JSON text frame per message, each with `channel`
+   (`shell`, `iopub`, `stdin`, `control`), `header`, `parent_header`, `metadata` and `content`. The client sends
+   `execute_request`, `complete_request`, `inspect_request` and `kernel_info_request` on `shell`; it reads
+   `status`, `stream`, `display_data`, `execute_result`, `error` and `execute_input` on `iopub`, and the replies on
+   `shell`. `input_request` (Python's `input()`) is answered with an empty string and a notice in v1.
+3. **Agent path:** the first text frame is `{"t":"hello","ticket":"…"}`; the server answers `{"t":"ready"}`, then
+   Jupyter messages follow. **Jupyter path:** the Jupyter Server kernel channel
+   `wss://<portal-domain>/user/<name>/api/kernels/<kernelId>/channels` (from `wsUrl`), no hello.
+4. Restart and interrupt are REST calls (`…/kernels/{kernelId}/restart`, `…/interrupt`) so they work while the socket
+   is down. Reconnect as for terminals; cells that were running keep running on the lab.
+5. Output safety (decision D6): the client shows `text/plain`, `image/png`, `image/jpeg`, `image/svg+xml`
+   (sanitised) and `text/html` (sanitised: tables and simple tags). It never runs `application/javascript` or
+   widget output.
+6. The trainer's read-only notebook view does not use a kernel: it polls `GET /trainer/lab-sessions/{id}/notebook`
+   every 5 s.

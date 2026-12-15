@@ -11,7 +11,7 @@ import { z } from "zod";
 
 const dateTime = z.iso.datetime({ offset: true });
 
-export const LabKind = z.enum(["linux", "docker_k8s"]);
+export const LabKind = z.enum(["linux", "docker_k8s", "ai_notebook", "cloud"]);
 export const SessionMode = z.enum(["practice", "assessment", "preview"]);
 export const SessionState = z.enum(["requested", "entitled", "queued", "spawning", "running", "idle", "stopping", "stopped", "failed"]);
 export const FailReason = z.enum(["not_entitled", "quota", "queue_timeout", "spawn_error", "host_lost", "admin_kill", "labs_unavailable"]);
@@ -21,6 +21,7 @@ export const ErrorCode = z.enum([
   "ASSESSMENT_NOT_OPEN", "ASSESSMENT_CLOSED", "ALREADY_SUBMITTED", "SELF_CHECKS_EXHAUSTED",
   "FILE_TOO_LARGE", "HOME_QUOTA_FULL", "TRANSFER_DISABLED_IN_ASSESSMENT", "CONFLICT",
   "PRACTICE_RUNNING", "VIEW_REQUEST_NEEDED", "ATTEMPT_INTERRUPTED", "SPECTATE_READONLY_UNAVAILABLE",
+  "TRACK_LOCKED",
 ]);
 
 export const ErrorBody = z.object({
@@ -42,6 +43,9 @@ export const PracticeEnv = z.object({
   spec: z.object({
     os: z.string(), vcpu: z.number(), memMb: z.number().int(), diskLimitMb: z.number().int(),
     sessionMaxMin: z.number().int(), idleStopAfterMin: z.number().int(),
+    kernel: z.string().optional(),
+    datasets: z.array(z.object({ name: z.string(), sizeMb: z.number() })).optional(),
+    cloud: z.object({ provider: z.enum(["emulator"]), region: z.string(), services: z.array(z.string()) }).optional(),
   }),
   minSemester: z.number().int(),
   locked: z.boolean(),
@@ -60,6 +64,8 @@ export const LabUsage = z.object({
 
 export const Resources = z.object({
   cpuPct: z.number(), memMb: z.number(), memLimitMb: z.number(), diskMb: z.number(), diskLimitMb: z.number(),
+  kernelMemMb: z.number().optional(),
+  cloudResourceCount: z.number().int().optional(),
 });
 
 export const LabSession = z.object({
@@ -89,6 +95,8 @@ export const LabSession = z.object({
   trainerMessage: z.object({ from: z.string(), text: z.string(), at: dateTime }).optional(),
   serverNow: dateTime,
   eventsTicket: z.string().optional(),
+  notebook: z.object({ defaultPath: z.string(), jupyterLab: z.boolean().optional() }).optional(),
+  cloud: z.object({ region: z.string(), accountId: z.string(), consoleReady: z.boolean() }).optional(),
 });
 
 export const TerminalGrant = z.object({
@@ -99,6 +107,65 @@ export const TerminalGrant = z.object({
   ticket: z.string().optional(),
   token: z.string().optional(),
   expiresIn: z.number().int(),
+});
+
+// ---------------------------------------------------------------- AI Notebook and Cloud (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §4)
+export const KernelGrant = z.object({
+  kernelId: z.string(),
+  adapter: z.enum(["jupyterhub", "agent"]),
+  wsUrl: z.string(),
+  ticket: z.string().optional(),
+  token: z.string().optional(),
+  expiresIn: z.number().int(),
+});
+export const JupyterLabLink = z.object({ url: z.string(), expiresIn: z.number().int() });
+export const NotebookVariable = z.object({
+  name: z.string(), type: z.string(), shape: z.string().optional(), preview: z.string().max(200),
+});
+export const Dataset = z.object({
+  name: z.string(),
+  path: z.string(),
+  files: z.array(z.object({ name: z.string(), sizeBytes: z.number().int() })),
+  sizeMb: z.number(),
+  readOnly: z.literal(true),
+});
+export const NotebookCell = z.object({
+  id: z.string().optional(),
+  cell_type: z.enum(["code", "markdown", "raw"]),
+  source: z.union([z.string(), z.array(z.string())]),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  execution_count: z.number().int().nullable().optional(),
+  outputs: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+export const Notebook = z.object({
+  nbformat: z.number().int(),
+  nbformat_minor: z.number().int(),
+  metadata: z.record(z.string(), z.unknown()),
+  cells: z.array(NotebookCell),
+});
+export const CloudResourceFlag = z.enum(["public", "admin_access", "unencrypted", "no_versioning", "no_lifecycle", "costly"]);
+export const CloudResource = z.object({
+  service: z.enum(["s3", "iam", "lambda", "dynamodb", "ec2", "vpc"]),
+  type: z.string(),
+  id: z.string(),
+  name: z.string(),
+  region: z.string(),
+  status: z.string(),
+  flags: z.array(CloudResourceFlag),
+  createdAt: dateTime,
+  details: z.record(z.string(), z.string()).optional(),
+});
+export const CloudCredentials = z.object({
+  accessKeyId: z.string(),
+  secretAccessKey: z.string(),
+  region: z.string(),
+  endpointUrl: z.string(),
+  consoleNote: z.string().optional(),
+});
+export const CloudCost = z.object({
+  monthlyInr: z.number(),
+  lines: z.array(z.object({ resource: z.string(), monthlyInr: z.number(), note: z.string().optional() })),
+  priceDate: z.iso.date(),
 });
 
 export const TreeEntry = z.object({
@@ -155,8 +222,11 @@ export const StudentAssessmentState = z.enum(["upcoming", "open", "in_progress",
 export const StudentTask = z.strictObject({
   taskId: z.string(), ordinal: z.number().int(), textMd: z.string(), points: z.number(),
 });
+/** A metric check's value (nb_metric): "F1 0.87: needs 0.90". */
+export const TaskMetric = z.object({ name: z.string(), value: z.number(), target: z.number() });
 export const TaskResult = z.object({
   taskId: z.string(), status: z.enum(["pass", "fail", "error", "not_checked"]), message: z.string().optional(), points: z.number(),
+  metric: TaskMetric.optional(),
 });
 export const AssessmentForStudent = z.strictObject({
   assessmentId: z.string(),
@@ -274,6 +344,9 @@ export const CheckType = z.enum([
   "script", "user_exists", "user_in_group", "file_exists", "file_contains", "file_permissions",
   "service_running", "service_enabled", "port_listening", "http_ok", "docker_image_exists",
   "docker_container_running", "k8s_deployment_replicas", "k8s_deployment_image", "k8s_service_port", "k8s_probe_present",
+  "nb_variable", "nb_output_type", "nb_metric", "nb_runs_clean",
+  "aws_s3_bucket_exists", "aws_s3_public_access_blocked", "aws_s3_bucket_setting", "aws_s3_lifecycle_rule",
+  "aws_iam_user_policy", "aws_lambda_invoke", "aws_dynamodb_table", "aws_resource_count",
 ]);
 export const AssessmentTaskDef = z.object({
   taskId: z.string().optional(),
@@ -360,7 +433,9 @@ export const BatchUsage = z.object({
     studentId: z.string(), name: z.string(), practiceMin: z.number().int(), assessmentMin: z.number().int(),
     weeklyUsedMin: z.number().int(), weeklyLimitMin: z.number().int(), requestOpen: z.boolean(),
   })),
-  perDay: z.array(z.object({ date: z.iso.date(), linuxHours: z.number(), dockerHours: z.number() })),
+  perDay: z.array(z.object({
+    date: z.iso.date(), linuxHours: z.number(), dockerHours: z.number(), notebookHours: z.number().optional(), cloudHours: z.number().optional(),
+  })),
   failedLaunches: z.number().int(),
   launches: z.number().int(),
   monthHours: z.number(),
@@ -370,9 +445,16 @@ export const BatchUsage = z.object({
 // ---------------------------------------------------------------- session events (labs.ws.md §1)
 export const SessionEvent = z.discriminatedUnion("t", [
   z.object({ t: z.literal("state"), session: LabSession }),
-  z.object({ t: z.literal("progress"), stage: z.enum(["checking_access", "queued", "starting", "preparing", "ready"]), detail: z.string().optional() }),
+  z.object({
+    t: z.literal("progress"),
+    stage: z.enum(["checking_access", "queued", "starting", "preparing", "mounting_datasets", "starting_kernel", "starting_cloud", "applying_setup", "ready"]),
+    detail: z.string().optional(),
+  }),
   z.object({ t: z.literal("timer"), expiresAt: dateTime }),
-  z.object({ t: z.literal("resources"), cpuPct: z.number(), memMb: z.number(), diskMb: z.number() }),
+  z.object({
+    t: z.literal("resources"), cpuPct: z.number(), memMb: z.number(), diskMb: z.number(),
+    kernelMemMb: z.number().optional(), cloudResourceCount: z.number().int().optional(), cloudChanged: z.boolean().optional(),
+  }),
   z.object({ t: z.literal("trainer_message"), from: z.string(), text: z.string() }),
   z.object({ t: z.literal("deadline_extended"), deadlineAt: dateTime, addedMin: z.number().int(), by: z.enum(["trainer", "outage"]), trainerName: z.string().optional() }),
   z.object({ t: z.literal("attempt_interrupted"), reason: z.literal("host_lost") }),
@@ -384,7 +466,53 @@ export const SessionEvent = z.discriminatedUnion("t", [
   z.object({ t: z.literal("submitted"), result: SubmissionResult, auto: z.boolean() }),
   z.object({ t: z.literal("notice"), level: z.enum(["info", "warn", "error"]), message: z.string() }),
   z.object({ t: z.literal("idle_warning"), idleMin: z.number().int(), stopsAt: dateTime }),
+  z.object({ t: z.literal("kernel_died"), kernelId: z.string(), reason: z.enum(["oom", "crash"]) }),
 ]);
+
+// ---------------------------------------------------------------- project tracks (REAL_WORLD_LABS_SPEC.md v1.6, F4)
+export const TrackLabKind = z.enum(["linux", "docker_k8s", "ai_notebook", "cloud", "fullstack"]);
+export const TrackLevel = z.enum(["beginner", "intermediate", "advanced"]);
+export const TrackEnrolmentState = z.enum(["provisioning", "active", "completed"]);
+const TrackEnrolmentBrief = z.strictObject({ state: TrackEnrolmentState, completedMilestones: z.number().int() }).nullable();
+const trackSummaryFields = {
+  slug: z.string(),
+  title: z.string(),
+  role: z.string(),
+  level: TrackLevel,
+  estHours: z.number().int(),
+  minSemester: z.number().int(),
+  milestones: z.number().int(),
+  locked: z.boolean(),
+  lockReason: z.string().nullable(),
+  enrolment: TrackEnrolmentBrief,
+};
+export const TrackSummary = z.strictObject(trackSummaryFields);
+export const TrackMilestone = z.strictObject({
+  ordinal: z.number().int(),
+  title: z.string(),
+  labKind: TrackLabKind,
+  estMinutes: z.number().int(),
+  tasks: z.number().int(),
+  state: z.enum(["locked", "available", "completed"]),
+  bestScore: z.number().nullable(),
+});
+export const TrackDetail = z.strictObject({
+  ...trackSummaryFields,
+  briefMd: z.string(),
+  repoUrl: z.string().nullable(),
+  milestoneList: z.array(TrackMilestone),
+});
+export const TrackEnrolment = z.strictObject({
+  enrolmentId: z.string(),
+  trackSlug: z.string(),
+  state: TrackEnrolmentState,
+  repoUrl: z.string().nullable(),
+  startedAt: dateTime,
+});
+
+export type TrackSummary = z.infer<typeof TrackSummary>;
+export type TrackDetail = z.infer<typeof TrackDetail>;
+export type TrackEnrolment = z.infer<typeof TrackEnrolment>;
 
 export type LabKind = z.infer<typeof LabKind>;
 export type FailReason = z.infer<typeof FailReason>;
@@ -397,6 +525,7 @@ export type TerminalGrant = z.infer<typeof TerminalGrant>;
 export type Tree = z.infer<typeof Tree>;
 export type AssessmentForStudent = z.infer<typeof AssessmentForStudent>;
 export type TaskResult = z.infer<typeof TaskResult>;
+export type TaskMetric = z.infer<typeof TaskMetric>;
 export type SubmissionResult = z.infer<typeof SubmissionResult>;
 export type LiveRow = z.infer<typeof LiveRow>;
 export type SpectateLink = z.infer<typeof SpectateLink>;
@@ -416,3 +545,12 @@ export type CheckTemplate = z.infer<typeof CheckTemplate>;
 export type AssessmentResults = z.infer<typeof AssessmentResults>;
 export type AssessmentTaskDef = z.infer<typeof AssessmentTaskDef>;
 export type Batch = z.infer<typeof Batch>;
+export type KernelGrant = z.infer<typeof KernelGrant>;
+export type NotebookVariable = z.infer<typeof NotebookVariable>;
+export type JupyterLabLink = z.infer<typeof JupyterLabLink>;
+export type Dataset = z.infer<typeof Dataset>;
+export type Notebook = z.infer<typeof Notebook>;
+export type CloudResource = z.infer<typeof CloudResource>;
+export type CloudResourceFlag = z.infer<typeof CloudResourceFlag>;
+export type CloudCredentials = z.infer<typeof CloudCredentials>;
+export type CloudCost = z.infer<typeof CloudCost>;

@@ -8,6 +8,7 @@ api_dir = str(Path(__file__).resolve().parent.parent)
 if api_dir not in sys.path:
     sys.path.insert(0, api_dir)
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
@@ -15,12 +16,26 @@ from core.config import settings
 from core.database import SessionLocal
 from core.security import create_access_token
 from main import app
+from services.lab_agent import get_lab_agent
 from models.schema import LabSession
 from services import labs_portal
+from seed.seed_lab_assessments import seed_lab_assessments
 from tests.labs_contract import assert_matches
 
 client = TestClient(app)
 BASE = "/api/v1/labs"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _seeded_today():
+    """The seeded assessments' dates are relative to the day of the seed ("Users, groups and permissions" opens
+    tomorrow at 10 AM). Re-seed them here, so a database seeded on an earlier day still gives today's states."""
+    db = SessionLocal()
+    try:
+        seed_lab_assessments(db)
+        db.commit()
+    finally:
+        db.close()
 
 
 def _h(sub, role, college_id="col_demo_001"):
@@ -153,6 +168,7 @@ def test_lab_requests_and_active_sessions_match_the_contract():
         db.add(LabSession(id="ls_test_v15_live", college_id="col_demo_001", lab_id="lab_linux", student_id="std_priya_01",
                           status="running", mode="practice", started_at=t, expires_at=t + datetime.timedelta(hours=2), last_active_at=t))
         db.commit()
+        get_lab_agent().start("ls_test_v15_live", "linux", "fresh:ls_test_v15_live")   # a running row needs its machine (D6)
         live = client.get(f"{BASE}/lab-sessions/active", headers=PRIYA).json()
         assert_matches(live, "LabSession", many=True)
         mine = next(s for s in live if s["sessionId"] == "ls_test_v15_live")
@@ -160,6 +176,7 @@ def test_lab_requests_and_active_sessions_match_the_contract():
         envs = {e["kind"]: e for e in client.get(f"{BASE}/me/practice-envs", headers=PRIYA).json()}
         assert envs["linux"]["activeSessionId"] == "ls_test_v15_live"
     finally:
+        get_lab_agent().stop("ls_test_v15_live")
         db.execute(delete(LabSession).where(LabSession.id == "ls_test_v15_live"))
         db.commit()
         db.close()

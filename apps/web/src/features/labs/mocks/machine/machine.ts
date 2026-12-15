@@ -3,6 +3,8 @@
  * the editor, the Cluster tab and the assessment checks, so they all see the same state.
  *
  * Linux: Ubuntu 24.04 with sudo and systemd services. Docker & Kubernetes: the same plus Docker and k3s.
+ * AI Notebook and Cloud (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md): the Linux machine with their starter files and,
+ * for AI Notebook, the read-only datasets in /datasets; for Cloud, the mock cloud (`cloud.ts`) with `aws` and `terraform`.
  * Practice machines get the student's saved home folder; assessment machines start clean.
  */
 import type { components } from "../../api/types.gen";
@@ -10,11 +12,14 @@ import { DAY, mockNow } from "../clock";
 import { MockCluster, NODE_NAME } from "./cluster";
 import { CONTAINER_COMMANDS } from "./commands-containers";
 import { LINUX_COMMANDS } from "./commands-linux";
-import { EXTRA_COMMANDS, SUDOERS } from "./commands-extra";
+import { EXTRA_COMMANDS, NOTEBOOK_COMMANDS, SUDOERS } from "./commands-extra";
+import { MockCloud } from "./cloud";
+import { CLOUD_COMMANDS } from "./commands-cloud";
 import { imageKey, MockDocker } from "./docker";
 import { MockFs, ROOT } from "./fs";
 import { type Command, execLine, newShell, type Result } from "./shell";
 import { MockSystem } from "./system";
+import { SMS_TEST, SMS_TRAIN } from "./sms-data";
 
 type LabKind = components["schemas"]["LabKind"];
 
@@ -38,6 +43,22 @@ alias ll='ls -l'
 
 /** Files in a new student's home folder, by lab kind (as in the UI reference, p4 and p5). Relative to the home folder. */
 export function defaultHome(kind: LabKind): Record<string, { content: string; mode?: number }> {
+  if (kind === "ai_notebook") {
+    return {
+      ".bashrc": { content: BASHRC },
+      "notes.md": { content: "# My notes\n\n- Datasets are read-only in /datasets. Save your own files in ~/.\n- Kernel ran out of memory? Restart it and use fewer features.\n" },
+      [STARTER_NOTEBOOK]: { content: GETTING_STARTED_IPYNB },
+    };
+  }
+  if (kind === "cloud") {
+    return {
+      ".bashrc": { content: BASHRC },
+      "notes.md": { content: "# My notes\n\nThe cloud in this lab runs inside your machine (region ap-south-1). Nothing here costs money.\n\n  aws s3 mb s3://techzon-2027-site\n  aws s3 sync site/ s3://techzon-2027-site\n" },
+      "site/index.html": { content: FEST_INDEX },
+      "register/app.py": { content: REGISTER_PY },
+      "main.tf": { content: FEST_TF },
+    };
+  }
   if (kind === "linux") {
     return {
       ".bashrc": { content: BASHRC },
@@ -58,6 +79,111 @@ export function defaultHome(kind: LabKind): Record<string, { content: string; mo
     "k8s/service.yaml": { content: SHOP_SERVICE },
   };
 }
+
+/** The AI Notebook starter (plan §2.1): load the SMS data, look at it, train a baseline. */
+const GETTING_STARTED_IPYNB = JSON.stringify({
+  nbformat: 4,
+  nbformat_minor: 5,
+  metadata: { kernelspec: { name: "python3", display_name: "Python 3", language: "python" }, language_info: { name: "python" } },
+  cells: [
+    { id: "intro", cell_type: "markdown", metadata: {}, source: "# Getting started: SMS spam\n\nLoad the data, look at the class balance and train a first model." },
+    { id: "load", cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: "import pandas as pd\n\ndf = pd.read_csv(\"/datasets/sms-spam/train.csv\")\ndf.shape" },
+    { id: "balance", cell_type: "code", metadata: { tags: ["balance"] }, execution_count: null, outputs: [], source: "df[\"label\"].value_counts().plot(kind=\"bar\", title=\"Class balance\")" },
+    { id: "model", cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: "from sklearn.feature_extraction.text import TfidfVectorizer\nfrom sklearn.naive_bayes import MultinomialNB\nfrom sklearn.pipeline import make_pipeline\n\nmodel = make_pipeline(TfidfVectorizer(), MultinomialNB())\nmodel.fit(df[\"text\"], df[\"label\"])" },
+  ],
+}, null, 1) + "\n";
+
+export const STARTER_NOTEBOOK = "notebooks/getting-started.ipynb";
+
+/** Cells the notebook presets add to the starter (the states of plan §5.3 a student reaches by running them). */
+export const PRESET_CELLS = {
+  /** notebook-oom: about 640 MB more than the 1.5 GB lab has left. */
+  oom: {
+    id: "too-big", cell_type: "code", metadata: {}, execution_count: null, outputs: [],
+    source: [
+      "# Every message as 2,000 random features: far too big for this lab",
+      "import numpy as np",
+      "",
+      "features = np.random.rand(40_000, 2_000)",
+      "features.nbytes / 1e6",
+    ].join("\n"),
+  },
+  /** notebook-kernel-slow: a training loop of about 80 s, printing as it goes. */
+  slow: {
+    id: "slow-train", cell_type: "code", metadata: {}, execution_count: null, outputs: [],
+    source: [
+      "# A bigger model: 8 epochs of about 10 s each",
+      "import time",
+      "",
+      "for epoch in range(1, 9):",
+      "    time.sleep(10)",
+      '    print(f"epoch {epoch}/8 done")',
+    ].join("\n"),
+  },
+} as const;
+
+/** Adds `cell` at the end of the starter notebook unless it is there already (the home folder lives on). */
+export function addStarterCell(m: MockMachine, cell: (typeof PRESET_CELLS)[keyof typeof PRESET_CELLS]): void {
+  const path = `${HOME}/${STARTER_NOTEBOOK}`;
+  const n = m.fs.stat(path);
+  if (n?.type !== "file") return;
+  const nb = JSON.parse(n.content) as { cells: { id?: string }[] };
+  if (nb.cells.some((c) => c.id === cell.id)) return;
+  nb.cells.push({ ...cell });
+  m.fs.write(path, JSON.stringify(nb, null, 1) + "\n", m.system.actor(m.user));
+}
+
+/**
+ * notebook-file-changed: what JupyterLab saved meanwhile (a note at the top), so the portal's next save meets a
+ * different file and gets 409 CONFLICT.
+ */
+export function editedInJupyterLab(text: string): string {
+  const nb = JSON.parse(text) as { cells: unknown[] };
+  if (JSON.stringify(nb.cells[0] ?? "").includes("edited-in-jupyterlab")) return text;
+  nb.cells.unshift({ id: "edited-in-jupyterlab", cell_type: "markdown", metadata: {}, source: "> Note added in JupyterLab." });
+  return JSON.stringify(nb, null, 1) + "\n";
+}
+
+/** The Cloud practice starter (plan §2.2): the fest website and its Terraform. */
+const FEST_INDEX = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Techzon 2027</title></head>
+<body>
+  <h1>Techzon 2027</h1>
+  <p>The tech fest is on 14 and 15 February. Register below.</p>
+</body>
+</html>
+`;
+/** The fest's registration function (plan §2.2: Lambda "register" behind a function URL). */
+const REGISTER_PY = `import json
+
+
+def handler(event, context):
+    # The real lab runs this; the mock lab returns the dict below as the reply.
+    return {"statusCode": 200, "body": json.dumps({"message": "registered"})}
+`;
+const FEST_TF = `provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_s3_bucket" "site" {
+  bucket = "techzon-2027-site"
+}
+
+resource "aws_dynamodb_table" "registrations" {
+  name         = "registrations"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "email"
+
+  attribute {
+    name = "email"
+    type = "S"
+  }
+}
+`;
+
+const HOSTNAMES: Record<LabKind, string> = { linux: "irep-linux", docker_k8s: "irep-k8s", ai_notebook: "irep-notebook", cloud: "irep-cloud" };
+const BASE_MEMORY_MB: Record<LabKind, number> = { linux: 310, docker_k8s: 820, ai_notebook: 940, cloud: 520 };
 
 const PRACTICE_SH = `#!/usr/bin/env bash
 # Back up ~/projects to /tmp. Change it, run it, break it: this lab is yours.
@@ -123,9 +249,43 @@ spec:
     targetPort: 5000
 `;
 
-/** Only .bashrc: what an assessment lab starts with (practice files never reach an assessment). */
-export const assessmentHome = (): Record<string, { content: string; mode?: number }> => ({
+/** The notebook an AI Notebook assessment opens with (plan §5.4): the brief's heading and an empty first cell. */
+export const ASSESSMENT_NOTEBOOK = "spam.ipynb";
+const ASSESSMENT_IPYNB = JSON.stringify({
+  nbformat: 4,
+  nbformat_minor: 5,
+  metadata: { kernelspec: { name: "python3", display_name: "Python 3", language: "python" }, language_info: { name: "python" } },
+  cells: [
+    { id: "brief", cell_type: "markdown", metadata: {}, source: "# Build a spam filter\n\nThe data is in `/datasets/sms-spam` (read-only). Save your files in your home folder." },
+    { id: "start", cell_type: "code", metadata: {}, execution_count: null, outputs: [], source: "import pandas as pd" },
+  ],
+}, null, 1) + "\n";
+
+/** notebook-assessment-38min: Priya's notebook with tasks 1 and 2 done (the plan's S6 moment). */
+export const ASSESSMENT_38MIN_CELLS = [
+  { id: "load", cell_type: "code", metadata: {}, execution_count: null, outputs: [],
+    source: "import pandas as pd\n\ndf = pd.read_csv(\"/datasets/sms-spam/train.csv\").drop_duplicates()\ndf.shape" },
+  { id: "balance", cell_type: "code", metadata: { tags: ["balance"] }, execution_count: null, outputs: [],
+    source: "df[\"label\"].value_counts().plot(kind=\"bar\", title=\"Class balance\")" },
+];
+
+/** Replaces the cells of a notebook in the home folder after its first cell (the brief). */
+export function setNotebookCells(m: MockMachine, notebook: string, cells: unknown[]): void {
+  const path = `${HOME}/${notebook}`;
+  const n = m.fs.stat(path);
+  if (n?.type !== "file") return;
+  const nb = JSON.parse(n.content) as { cells: unknown[] };
+  nb.cells = [nb.cells[0], ...cells.map((c) => JSON.parse(JSON.stringify(c)) as unknown)];
+  m.fs.write(path, JSON.stringify(nb, null, 1) + "\n", m.system.actor(m.user));
+}
+
+/**
+ * What an assessment lab starts with: only .bashrc (practice files never reach an assessment), and for AI Notebook
+ * the assessment's notebook.
+ */
+export const assessmentHome = (kind?: LabKind): Record<string, { content: string; mode?: number }> => ({
   ".bashrc": { content: BASHRC },
+  ...(kind === "ai_notebook" ? { [ASSESSMENT_NOTEBOOK]: { content: ASSESSMENT_IPYNB } } : {}),
 });
 
 export class MockMachine {
@@ -133,14 +293,20 @@ export class MockMachine {
   readonly system: MockSystem;
   readonly docker?: MockDocker;
   readonly cluster?: MockCluster;
+  /** Cloud lab: the AWS-compatible cloud inside the machine (plan §2.2). */
+  readonly cloud?: MockCloud;
   readonly hostname: string;
   readonly user = STUDENT;
   readonly commands: Record<string, Command>;
 
   constructor(readonly kind: LabKind, home: { files?: Record<string, { content: string; mode?: number }>; from?: { machine: MockMachine } } = {}) {
-    this.hostname = kind === "linux" ? "irep-linux" : "irep-k8s";
+    this.hostname = HOSTNAMES[kind];
     this.system = new MockSystem(this.fs);
-    this.commands = kind === "linux" ? { ...LINUX_COMMANDS, ...EXTRA_COMMANDS } : { ...LINUX_COMMANDS, ...EXTRA_COMMANDS, ...CONTAINER_COMMANDS };
+    this.commands = kind === "docker_k8s" ? { ...LINUX_COMMANDS, ...EXTRA_COMMANDS, ...CONTAINER_COMMANDS }
+      : kind === "ai_notebook" ? { ...LINUX_COMMANDS, ...EXTRA_COMMANDS, ...NOTEBOOK_COMMANDS }
+      : kind === "cloud" ? { ...LINUX_COMMANDS, ...EXTRA_COMMANDS, ...CLOUD_COMMANDS }
+      : { ...LINUX_COMMANDS, ...EXTRA_COMMANDS };
+    if (kind === "cloud") this.cloud = new MockCloud();
     this.buildImage();
     if (kind === "docker_k8s") {
       this.docker = new MockDocker();
@@ -195,6 +361,18 @@ export class MockMachine {
       sys.addService("k3s", { description: "Lightweight Kubernetes", port: 6443, active: true, enabled: true });
       for (const p of ["docker-ce", "kubectl", "helm", "k3s"]) sys.packages.add(p);
     }
+    if (this.kind === "ai_notebook") {
+      for (const p of ["python3", "python3-pip", "jupyter-server"]) sys.packages.add(p);
+      // Read-only, like the real mount: students read the data and save their own files in ~/.
+      fs.mkdir("/datasets", ROOT, { mode: 0o555 });
+      fs.mkdir("/datasets/sms-spam", ROOT, { mode: 0o555 });
+      fs.write("/datasets/sms-spam/train.csv", SMS_TRAIN, ROOT, { mode: 0o444 });
+      fs.write("/datasets/sms-spam/test.csv", SMS_TEST, ROOT, { mode: 0o444 });
+    }
+    if (this.kind === "cloud") {
+      for (const p of ["awscli", "terraform", "python3"]) sys.packages.add(p);
+      sys.addService("cloud-emulator", { description: "AWS-compatible cloud for this lab", port: 4566, active: true, enabled: true });
+    }
   }
 
   private seedHome(files: Record<string, { content: string; mode?: number }>) {
@@ -236,6 +414,8 @@ export class MockMachine {
     if (!m) return null;
     const host = m[1];
     const port = Number(m[2] ?? 80);
+    // the cloud's own hosts: website endpoints and function URLs (*.localhost:4566)
+    if (this.cloud && port === 4566 && host.endsWith(".localhost")) return this.cloud.http(host, m[3] ?? "/");
     if (!["localhost", "127.0.0.1", this.hostname, NODE_NAME, "0.0.0.0"].includes(host)) return null;
     const who = this.listening().get(port);
     if (!who) return null;
@@ -282,7 +462,7 @@ export class MockMachine {
   memoryMb(): number {
     const containers = this.docker ? [...this.docker.containers.values()].filter((c) => c.status === "running").length : 0;
     const pods = this.cluster ? this.cluster.allPods().filter((p) => p.ready).length : 0;
-    return (this.kind === "linux" ? 310 : 820) + 45 * containers + 38 * pods;
+    return BASE_MEMORY_MB[this.kind] + 45 * containers + 38 * pods;
   }
 
   /** The home folder as relative path -> node, for downloads, changes and the explorer. */

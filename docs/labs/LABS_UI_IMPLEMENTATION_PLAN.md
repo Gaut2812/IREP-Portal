@@ -317,7 +317,7 @@ check, and that step's Playwright specs.
 | 11 (code done; visual pass done 2026-12-13) | T1 Live sessions with the spectate panel, message, extend, stop, retry, +15 for all, message all | p10 matches; spectate has no input path (test) |
 | 12 (code done; visual pass done 2026-12-13) | T2 assessments list, builder, test run, publish | p11 matches; a test-run check result comes from the mock machine |
 | 13 (code done; visual pass done 2026-12-13) | T3 results, feedback and score change, retry, remind, CSV | p12 matches |
-| 14 (code done; visual pass done 2026-12-13; links still planned) | T4 access requests, T5 usage; retire the old `/trainer/labs` content (decision 3) | p13 and p14 match; L40–L43 move to `active` where both ends exist; docs and README screen table updated |
+| 14 (code done; visual pass done 2026-12-13; API done, L40–L43 active) | T4 access requests, T5 usage; retire the old `/trainer/labs` content (decision 3) | p13 and p14 match; L40–L43 move to `active` where both ends exist; docs and README screen table updated |
 
 Steps 5–7 notes (2026-12-12): route `/student/labs/sessions/[id]` (`components/workspace/SessionScreen`) polls the
 session (1 s starting, 5 s running) instead of the events socket for now; `POST /lab-sessions/{id}/terminals`
@@ -327,8 +327,10 @@ padding).
 Steps 7–10 notes (2026-12-13): the session screens listen to the events socket (`transport/events.ts`,
 `lib/useSessionEvents.ts`; the session carries `eventsTicket`) and poll only while it is down; in mocks the events come
 from `mocks/events.ts`. Linking a local folder (`FolderLink`, Chrome and Edge) syncs both ways every 10 s, using the
-`/changes` hashes so files do not bounce back. The YAML tab validates on the server but has no schema completion
-(monaco-yaml needs a worker setup that the locally served Monaco does not have yet). Routes:
+`/changes` hashes so files do not bounce back. The YAML tab validates on the server and, since 2026-12-13, has Kubernetes
+completion, hover and schema hints (monaco-yaml with a compact lab schema, `workspace/k8sSchema.ts`; `yamlLanguage.ts`
+is imported when the editor mounts and starts the bundled YAML worker itself, because Monaco 0.55 takes the worker in
+`createWebWorker({ worker })` and monaco-yaml's worker manager does not pass one). Routes:
 `/student/labs/assessments/[id]` (S5) and `/student/labs/assessments/[id]/result` (S7); S6 is the session route in
 assessment mode.
 
@@ -340,8 +342,7 @@ not lost: other portal lab sessions sit under Live sessions and the browser-lab 
 sends only its hello and needs `ready.readOnly === true`, and the Jupyter view sends nothing and gives up if no
 output comes within 10 s (`transport/spectate.test.ts`). Practice labs are viewed only after the student accepts
 (decision 4). The builder treats a check parameter whose label says "(optional)" as optional. Publishing warns when
-no test run has passed since the last save. L40–L43 stay `planned` until the backend serves these endpoints; the
-board runs on mocks only for now. `/trainer/labs` is 184.8 KB of its 200 KB budget; the Usage chart (Recharts) is
+no test run has passed since the last save. The board runs on the real API since API slice 7 (L40–L43 active). `/trainer/labs` is 186.6 KB of its 200 KB budget; the Usage chart (Recharts) is
 loaded only when its tab opens.
 
 API slice 1 (2026-12-13): `apps/api/routers/labs_v15.py` (views in `services/labs_portal.py`) serves the contract
@@ -349,9 +350,94 @@ at `/api/v1/labs` for what S1 and S5 read: `GET /me/practice-envs`, `/me/lab-usa
 `lab_sessions`, reset Monday 06:00, limit `LAB_WEEKLY_PRACTICE_MIN`), `/status` (`LABS_MAINTENANCE_UNTIL` and
 `_MESSAGE`), `/me/lab-requests` (Cyber Range rows of the L08 queue for now), `/lab-sessions/active`,
 `/me/assessments` and `/assessments/{id}`. Errors use the contract's `Error` shape. `tests/test_labs_v15_s1.py`
-checks every response against the contract's schemas (`tests/labs_contract.py`). Next slices: start, session and
-stop (M2), terminals and files (M3, M4), self-check and submit (M6), the Lab board (M7–M9); saving extra-time and
-multi-node requests needs new columns on `lab_approvals` (M9).
+checks every response against the contract's schemas (`tests/labs_contract.py`).
+
+API slice 2 (2026-12-13, M2): the practice session lifecycle. `POST /lab-sessions` (Idempotency-Key; refusals
+`LABS_UNAVAILABLE` 503, `NOT_ENTITLED` and `QUOTA_EXHAUSTED` 403, `RATE_LIMITED` 429 after 5 starts a minute,
+`PRACTICE_RUNNING` 409 unless `stopActive`), `GET` and `DELETE /lab-sessions/{id}`, keepalive, extend (+30 min,
+once), reset (practice only) and notify-when-ready. The lab-agent is called after commit through outbox events
+`labs.start`, `labs.stop`, `labs.reset` and `labs.notify_ready` (idempotent handlers in `services/labs_portal.py`).
+Idle (20 min without a keepalive) and max age are applied when the session is read; stopping writes one
+`lab_minutes` usage row (L36). Tests: `tests/test_labs_v15_sessions.py`.
+
+API slice 3 (2026-12-13, M3): terminals. A running lab comes with "Terminal 1"; `POST /lab-sessions/{id}/terminals`
+opens another or re-grants one (`terminalId`), `DELETE …/terminals/{tid}` closes it. The grant carries a one-minute
+ticket (its own signing key, so it never passes as an access token) that goes in the hello frame, never the URL.
+With the fake agent the API serves the agent socket itself (`/api/v1/labs/fake-agent/terminal`, labs.ws.md §2;
+refused unless `LAB_ADAPTER=fake`): a line-editing shell over the practice home (`services/lab_agent_fake/shell.py`:
+ls, cd, cat, echo with redirects, mkdir, touch, rm, chains with `;` and `&&`; never leaves the home folder). The
+real agent (§11) will serve its own socket and the API will only issue grants. Checked in a browser against the real
+API (mocks off): launch, Terminal 1 connects, typed commands run, latency badge works. Still missing on the real API:
+the file tree and editor (M4) and the session events socket. Tests: `tests/test_labs_v15_terminals.py`.
+
+API slice 4 (2026-12-13, M4): the home folder. `tree`, `files` (read and save, 1 MB, 413 `FILE_TOO_LARGE`;
+507 `HOME_QUOTA_FULL` past 2 GB), `upload` (10 MB, 409 `CONFLICT` on a clash), `upload-batch` (100 MB and 2,000
+files; `onClash` skip by default, replace or keep_both as "name (2).ext"; a `..` segment becomes `_`, as in the
+mock), `download`, `download-file`, `download-folder` (zips, empty folders kept), `download-links` and
+`/me/home-folder/download-links` (60-second signed URL `GET /api/v1/labs/downloads/{token}`, its own key; redeeming
+checks the session again, so a stopped lab or an assessment gets nothing), `changes?since` (sha256 per file; mtimes
+are fixed-width UTC so the browser's string compare works; terminal writes count) and `/me/home-folder/download`
+(the saved practice home, no lab running). Every path is home-relative; leaving the home folder is 404 `NOT_FOUND`.
+Assessments keep the tree and editor but refuse every transfer (403 `TRANSFER_DISABLED_IN_ASSESSMENT`). The fake
+keeps bytes that are not UTF-8 (surrogateescape) and keeps mtimes with the saved home. Tests:
+`tests/test_labs_v15_files.py`.
+
+API slice 5 (2026-12-13, M6): lab assessments. `POST /assessments/{id}/start` (Idempotency-Key; a fresh home plus
+the trainer's setup script; deadline `min(start + time limit, closes_at)` set by the server, rule 2; Continue returns
+the running lab; 409 `PRACTICE_RUNNING` unless `stopActive`, `ASSESSMENT_NOT_OPEN`, `ASSESSMENT_CLOSED`,
+`ALREADY_SUBMITTED`, `ATTEMPT_INTERRUPTED`; never blocked by the weekly limit), `self-check` (429
+`SELF_CHECKS_EXHAUSTED`; the last check comes back as `lastCheck`), `submit` (graded at once from the lab's state;
+the lab stops with `endReason: submitted`) and `my-result`. At the deadline the attempt is submitted automatically
+(`auto: true`, `endReason: time_up`): on any read, by the development dispatcher's tick (`outbox.on_tick`) and by
+Celery beat `irep.labs.auto_submit` every minute. A lost machine interrupts the attempt (rule 3: nothing graded,
+`endReason: host_lost`, the trainer is notified, audited); a trainer's retry (`resolution = retry`, set by M8) opens
+it again with fresh full time. Students see the trainer's fail message, never the check; a broken check is
+`error` with a neutral note. Assessment minutes go to the ledger as `lab_minutes_assessment` (rule 4). The fake
+agent evaluates all 16 check types on its state (`services/lab_agent_fake/checks.py`; `script` checks use a small
+allow-listed interpreter, never a shell) and gained `chmod`. The session view now also stops a running lab whose
+machine is gone (`host_lost`, D6). Tests: `tests/test_labs_v15_assessments.py`.
+
+API slice 6 (2026-12-13, M5 and the M6 gaps): the fake machine gained a system and a cluster
+(`services/lab_agent_fake/system.py`, `cluster.py`): users and groups (`useradd`, `usermod -aG`, `id`, `getent`),
+`sudo`, `apt`, `systemctl`, owners and modes outside home (`/srv`, `/etc`, with permission checks), and on Docker &
+K8s labs `docker`, `kubectl`, `kind` and `helm` over an in-memory cluster (deployments, replica sets, pods,
+services with endpoints, namespaces, `apply -f`). `GET /lab-sessions/{id}/cluster` (409 on Linux labs),
+`POST /lab-sessions/{id}/yaml/validate` (PyYAML; errors carry the key's line) and `GET /lab-sessions/{id}/logs`
+serve the Cluster and YAML tabs. The seeded Docker & K8s assessment now scores 50/50 on the API
+(`tests/test_labs_v15_m5.py`). L34: the readiness job reads graded lab assessments (latest graded submission per
+assessment, a third of the Cloud & DevOps component, nightly) and `GET /students/{id}/lab-readiness-input` serves
+the inputs. L41 (now `active`), trainer side: `GET /trainer/assessments/{id}/results`, `PATCH
+/trainer/submissions/{id}` (score change needs a reason; feedback; audited; the student is notified), `POST
+/trainer/assessments/{id}/retry` (graded, submitted, missed or interrupted students; a missed student gets a
+placeholder interrupted attempt), `POST /trainer/attempts/{id}/resolve` (`retry` or `grade_last_check`), `POST
+/trainer/assessments/{id}/remind` and `GET /trainer/submissions/{id}/files` (the home folder kept at submit, via
+storage). Only trainers of the assessment's batches (or its author) see it; others get 404. Tests:
+`tests/test_labs_v15_trainer.py`.
+
+API slice 7 (2026-12-13, M7–M9; `services/labs_board.py`, migration `0041_lab_board`): the session events socket
+`/lab-sessions/{id}/events` (hello with the session's `eventsTicket`, 5 min; events are rows in `lab_session_events`
+written in the change's transaction, so any API process can serve the socket; the socket also applies the lab's clock,
+sends `resources` every 5 s, `idle_warning` at 15 min idle, `auto_submit_warning` at 300 and 60 s, and closes after the
+last state). Live board (L42): `GET /trainer/batches`, `/trainer/lab-board/live`; read-only views of assessments
+without asking and of practice labs only after the student allows it (view requests, 60 s; decision 4), served by
+the fake agent's view socket from a tap of the terminal output, which never forwards anything the viewer sends; a
+lab-agent that cannot promise a read-only view gets 503 `SPECTATE_READONLY_UNAVAILABLE`; message (a one-way notice,
+`chat_policy.can_send_lab_notice`), extend, stop (an assessment becomes interrupted), broadcast with +minutes;
+audited, student notified. Builder (L40): create, edit (locked once open), a test run on the trainer's own preview
+machine (`lab_sessions.trainer_id`, `student_id` NULL; the session and terminal routes accept the trainer for it),
+checks with the real reason when a check breaks, publish (each student notified, audited), check templates.
+Requests: extra time and multi-node in a new table `lab_requests` (not `lab_approvals`: the L08 screens read every
+row there as Cyber Range access), Cyber Range through `lab_approvals` with the L08 rules; approved extra time raises
+this week's limit, an approved multi-node lab starts with 3 nodes. Usage (L43) per batch from the sessions; the
+ledger keeps assessment minutes apart (`lab_minutes_assessment`, never billed). The beat sweep and the dev tick now
+settle every live v1.5 lab; the older culler skips them. Tests: `tests/test_labs_v15_board.py`.
+
+Frontend gaps closed (2026-12-13): `NEXT_PUBLIC_LABS_V15` is a build setting in `infra/` (`LABS_V15`: on in the demo,
+off in production until a real lab agent replaces the in-process fake); `e2e/labs-v15-api.spec.ts`
+(`playwright.labs-api.config.ts`, a mocks-off `next dev` on :3104, own CI step) drives the board and the workspace on the
+real API, tagged @L40–@L43; the YAML tab has schema completion.
+
+Still open: the real lab-agent (`AgentClient`) and its read-only view; JupyterHub terminals for the pilot.
 
 The backend work for each contract addition runs in parallel. Until it lands, those features run only with
 mocks on. The real API is switched per step behind `NEXT_PUBLIC_USE_MOCKS=false`, once its endpoints pass the

@@ -1,0 +1,34 @@
+# T8 Retail Sales Forecasting & Dashboard (REAL_WORLD_LABS_SPEC.md v1.6). AI Notebook on CPU (D6).
+# nb_* checks run once slice A1 serves the AI Notebook. TODO(spec): add hidden_metric (mae) and sql_query in P3.
+slug: sales-forecasting
+title: Retail Sales Forecasting and Dashboard
+role: Data analyst
+level: intermediate
+est_hours: 8
+min_semester: 3
+audience: ["AI & Data Science"]
+requires: []
+brief: |
+  A campus store wants to know next month's sales. Explore two years of daily sales, build a forecast
+  that beats a simple baseline, and show the result in a chart the store manager can read.
+milestones:
+  - title: Explore the sales data
+    lab: ai_notebook
+    est_minutes: 60
+    tasks:
+      - text: Load `/datasets/retail-sales/train.csv` into `df` with a parsed `date` column.
+        points: 10
+        check: {type: nb_variable, params: {notebook: sales.ipynb, expr: "str(df['date'].dtype).startswith('datetime64')"}}
+        fail: "`df['date']` is not a date column."
+      - text: Plot monthly revenue in a cell tagged `monthly`.
+        points: 10
+        check: {type: nb_output_type, params: {notebook: sales.ipynb, mime: image/png, tag: monthly}}
+        fail: No chart found in the cell tagged monthly.
+  - title: Baseline and a better model
+    lab: ai_notebook
+    est_minutes: 120
+    tasks:
+      - text: The notebook runs from top to bottom in a fresh kernel.
+        points: 10
+        check: {type: nb_runs_clean, params: {notebook: sales.ipynb}}
+        fail: The notebook stops with an error when run from the top.

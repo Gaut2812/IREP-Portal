@@ -272,8 +272,9 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description At most 1 MB. */
+        /** @description At most 1 MB; nbc. a `.ipynb` file at most 10 MB. */
         get: operations["readFile"];
+        /** @description nbc. With `ifMatch` (the sha256 of the version the editor loaded) the save is refused with 409 `CONFLICT` when the file changed since, for example in JupyterLab. A `.ipynb` file may be 10 MB. */
         put: operations["writeFile"];
         post?: never;
         delete?: never;
@@ -521,6 +522,217 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lab-sessions/{sessionId}/kernels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description nbc. Starts a Python kernel, or with `kernelId` gives a fresh grant for one the session already has (page reload, reconnect). Messages follow the Jupyter messaging protocol 5.3 (labs.ws.md §5). 409 on other kinds. */
+        post: operations["openKernel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/kernels/{kernelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["shutdownKernel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/kernels/{kernelId}/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description nbc. Works when the kernel socket is down. Variables are lost; files are kept. */
+        post: operations["restartKernel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/kernels/{kernelId}/interrupt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["interruptKernel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/variables": {
+        parameters: {
+            query: {
+                kernelId: string;
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** @description nbc. The Variables panel. The lab runs a fixed inspector; nothing from the client is executed. */
+        get: operations["listVariables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** @description nbc. Read-only datasets mounted at /datasets. Hidden labels for checks are never mounted. */
+        get: operations["listDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/jupyterlab-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description nbc (step N4). "Open in JupyterLab" (decision D2): a one-time link to the lab's own JupyterLab, opened in a new tab. Practice only, and only where `LabSession.notebook.jupyterLab` is true (jupyterhub adapter). The link carries a one-time token valid for `expiresIn` seconds (<= 60); it is never logged. 403 TRANSFER_DISABLED_IN_ASSESSMENT in an assessment (JupyterLab would bypass the transfer rules), as for downloads; 404 where the lab has no JupyterLab. */
+        post: operations["openJupyterLab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/cloud/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** @description nbc. The Console tab, read from the lab's cloud. 409 on other kinds. */
+        get: operations["listCloudResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/cloud/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getCloudCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/cloud/cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** @description nbc. A teaching estimate from a dated price table, not a bill. */
+        get: operations["getCloudCost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lab-sessions/{sessionId}/cloud/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description nbc. Practice only. Deletes every cloud resource; keeps the home folder. */
+        post: operations["resetCloud"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/assessments": {
         parameters: {
             query?: never;
@@ -531,6 +743,64 @@ export interface paths {
         get: operations["listMyAssessments"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description rw. Published project tracks of the student's college, with lock reasons (D5) and the student's enrolment. */
+        get: operations["listTracks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["parameters"]["TrackSlug"];
+            };
+            cookie?: never;
+        };
+        /** @description rw. One track with its milestones. Another college's track, a draft or an unknown slug is 404. */
+        get: operations["getTrack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tracks/{slug}/enrol": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["parameters"]["TrackSlug"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description rw. Starts the track: 201 with state `provisioning` while the starter repo is forked (outbox `forge.fork_template`),
+         *     200 with the existing enrolment when the student is already enrolled. 409 TRACK_LOCKED with the lock reason as message.
+         */
+        post: operations["enrolInTrack"];
         delete?: never;
         options?: never;
         head?: never;
@@ -744,6 +1014,28 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["endSpectate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trainer/lab-sessions/{sessionId}/notebook": {
+        parameters: {
+            query?: {
+                /** @description Relative to the home folder. */
+                path?: components["parameters"]["Path"];
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /** @description nbc. The trainer's read-only notebook view (polled every 5 s), with outputs. The same rules as spectate links: assessments at once, practice only after the student accepts a view request (409 VIEW_REQUEST_NEEDED). 409 CONFLICT on other kinds. */
+        get: operations["viewNotebook"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1068,6 +1360,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description nbc. With `kind`, only the checks that lab can run. */
         get: operations["listCheckTemplates"];
         put?: never;
         post?: never;
@@ -1131,8 +1424,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @enum {string} */
-        LabKind: "linux" | "docker_k8s";
+        /**
+         * @description nbc. ai_notebook and cloud added 2026-12-14.
+         * @enum {string}
+         */
+        LabKind: "linux" | "docker_k8s" | "ai_notebook" | "cloud";
         /** @enum {string} */
         SessionMode: "practice" | "assessment" | "preview";
         /** @enum {string} */
@@ -1145,7 +1441,7 @@ export interface components {
          * @description fix. Adds NOT_FOUND (any unknown resource other than a lab session), PRACTICE_RUNNING, VIEW_REQUEST_NEEDED, ATTEMPT_INTERRUPTED and SPECTATE_READONLY_UNAVAILABLE.
          * @enum {string}
          */
-        ErrorCode: "NOT_ENTITLED" | "QUOTA_EXHAUSTED" | "LABS_UNAVAILABLE" | "RATE_LIMITED" | "SESSION_NOT_FOUND" | "NOT_FOUND" | "ASSESSMENT_NOT_OPEN" | "ASSESSMENT_CLOSED" | "ALREADY_SUBMITTED" | "SELF_CHECKS_EXHAUSTED" | "FILE_TOO_LARGE" | "HOME_QUOTA_FULL" | "TRANSFER_DISABLED_IN_ASSESSMENT" | "CONFLICT" | "PRACTICE_RUNNING" | "VIEW_REQUEST_NEEDED" | "ATTEMPT_INTERRUPTED" | "SPECTATE_READONLY_UNAVAILABLE";
+        ErrorCode: "NOT_ENTITLED" | "QUOTA_EXHAUSTED" | "LABS_UNAVAILABLE" | "RATE_LIMITED" | "SESSION_NOT_FOUND" | "NOT_FOUND" | "ASSESSMENT_NOT_OPEN" | "ASSESSMENT_CLOSED" | "ALREADY_SUBMITTED" | "SELF_CHECKS_EXHAUSTED" | "FILE_TOO_LARGE" | "HOME_QUOTA_FULL" | "TRANSFER_DISABLED_IN_ASSESSMENT" | "CONFLICT" | "PRACTICE_RUNNING" | "VIEW_REQUEST_NEEDED" | "ATTEMPT_INTERRUPTED" | "SPECTATE_READONLY_UNAVAILABLE" | "TRACK_LOCKED";
         Error: {
             error: {
                 code: components["schemas"]["ErrorCode"];
@@ -1169,6 +1465,20 @@ export interface components {
                 diskLimitMb: number;
                 sessionMaxMin: number;
                 idleStopAfterMin: number;
+                /** @description nbc. ai_notebook: "Python 3.12 · scikit-learn 1.6". */
+                kernel?: string;
+                /** @description nbc. ai_notebook. Datasets mounted read-only at /datasets. */
+                datasets?: {
+                    name: string;
+                    sizeMb: number;
+                }[];
+                /** @description nbc. cloud. */
+                cloud?: {
+                    /** @enum {string} */
+                    provider: "emulator";
+                    region: string;
+                    services: string[];
+                };
             };
             minSemester: number;
             locked: boolean;
@@ -1211,6 +1521,10 @@ export interface components {
             memLimitMb: number;
             diskMb: number;
             diskLimitMb: number;
+            /** @description nbc. ai_notebook. Memory used by the running kernels. */
+            kernelMemMb?: number;
+            /** @description nbc. cloud. Badge on the Console tab. */
+            cloudResourceCount?: number;
         };
         LabSession: {
             sessionId: string;
@@ -1269,6 +1583,18 @@ export interface components {
             serverNow: string;
             /** @description Short-lived ticket for the session events socket (labs.ws.md §1), sent in the hello frame, never in the URL. */
             eventsTicket?: string;
+            /** @description nbc. ai_notebook. The notebook the workspace opens first. */
+            notebook?: {
+                defaultPath: string;
+                /** @description nbc (N4). The lab has its own JupyterLab ("Open in JupyterLab", practice only). */
+                jupyterLab?: boolean;
+            };
+            /** @description nbc. cloud. */
+            cloud?: {
+                region: string;
+                accountId: string;
+                consoleReady: boolean;
+            };
         };
         /** @description fix. One response for both adapters (v1.5 4.2 and 4.5 disagreed). */
         TerminalGrant: {
@@ -1303,6 +1629,106 @@ export interface components {
                 /** @enum {string} */
                 reason: "clash" | "too_large" | "blocked_type" | "outside_home" | "quota";
             }[];
+        };
+        /** @description nbc. Like TerminalGrant, for a Python kernel (labs.ws.md §5). */
+        KernelGrant: {
+            kernelId: string;
+            /** @enum {string} */
+            adapter: "jupyterhub" | "agent";
+            /** @description Always use this; never build a host on the client. */
+            wsUrl: string;
+            /** @description agent only. Sent in the first text frame */
+            ticket?: string;
+            /** @description jupyterhub only, cross-domain case: <= 5 min, one server. Never logged. */
+            token?: string;
+            expiresIn: number;
+        };
+        /** @description nbc (N4). */
+        JupyterLabLink: {
+            /** @description One-time link with a short-lived token. Open it at once; never store or log it. */
+            url: string;
+            expiresIn: number;
+        };
+        NotebookVariable: {
+            name: string;
+            /** @description Python type name, e.g. "DataFrame". */
+            type: string;
+            /** @description e.g. "(4457, 2)". */
+            shape?: string;
+            preview: string;
+        };
+        Dataset: {
+            name: string;
+            /** @description e.g. /datasets/sms-spam */
+            path: string;
+            files: {
+                name: string;
+                sizeBytes: number;
+            }[];
+            sizeMb: number;
+            /** @enum {boolean} */
+            readOnly: true;
+        };
+        /** @description nbc. A Jupyter notebook (nbformat 4). Cells and outputs are kept as the kernel wrote them. */
+        Notebook: {
+            nbformat: number;
+            nbformat_minor: number;
+            metadata: {
+                [key: string]: unknown;
+            };
+            cells: {
+                id?: string;
+                /** @enum {string} */
+                cell_type: "code" | "markdown" | "raw";
+                source: string | string[];
+                metadata?: {
+                    [key: string]: unknown;
+                };
+                execution_count?: number | null;
+                outputs?: {
+                    [key: string]: unknown;
+                }[];
+            }[];
+        };
+        /**
+         * @description nbc. Red on the Console tab - public, admin_access; amber - the rest.
+         * @enum {string}
+         */
+        CloudResourceFlag: "public" | "admin_access" | "unencrypted" | "no_versioning" | "no_lifecycle" | "costly";
+        CloudResource: {
+            /** @enum {string} */
+            service: "s3" | "iam" | "lambda" | "dynamodb" | "ec2" | "vpc";
+            /** @description e.g. "bucket", "user", "function", "table", "nat_gateway". */
+            type: string;
+            /** @description ARN or id. */
+            id: string;
+            name: string;
+            region: string;
+            status: string;
+            flags: components["schemas"]["CloudResourceFlag"][];
+            /** Format: date-time */
+            createdAt: string;
+            details?: {
+                [key: string]: string;
+            };
+        };
+        CloudCredentials: {
+            accessKeyId: string;
+            secretAccessKey: string;
+            region: string;
+            /** @description The lab's cloud */
+            endpointUrl: string;
+            consoleNote?: string;
+        };
+        CloudCost: {
+            monthlyInr: number;
+            lines: {
+                resource: string;
+                monthlyInr: number;
+                note?: string;
+            }[];
+            /** Format: date */
+            priceDate: string;
         };
         DownloadLinkRequest: {
             /** @enum {string} */
@@ -1428,6 +1854,16 @@ export interface components {
             status: "pass" | "fail" | "error" | "not_checked";
             message?: string;
             points: number;
+            metric?: components["schemas"]["TaskMetric"];
+        };
+        /** @description nbc. A metric check's value (nb_metric, added 2026-12-14): the student sees "F1 0.87: needs 0.90" and the row "F1 0.87 · 14 / 20"; points between `zero` and `target` are linear. Never the hidden labels. */
+        TaskMetric: {
+            /** @description Shown as is, e.g. "F1". */
+            name: string;
+            /** @description Rounded to 2 decimals. */
+            value: number;
+            /** @description Full points at this value or more. */
+            target: number;
         };
         SelfCheckResult: {
             tasks: components["schemas"]["TaskResult"][];
@@ -1542,8 +1978,11 @@ export interface components {
             points: number;
             timeLimitMin: number;
         };
-        /** @enum {string} */
-        CheckType: "script" | "user_exists" | "user_in_group" | "file_exists" | "file_contains" | "file_permissions" | "service_running" | "service_enabled" | "port_listening" | "http_ok" | "docker_image_exists" | "docker_container_running" | "k8s_deployment_replicas" | "k8s_deployment_image" | "k8s_service_port" | "k8s_probe_present";
+        /**
+         * @description nbc. nb_* run on ai_notebook labs, aws_* on cloud labs (added 2026-12-14).
+         * @enum {string}
+         */
+        CheckType: "script" | "user_exists" | "user_in_group" | "file_exists" | "file_contains" | "file_permissions" | "service_running" | "service_enabled" | "port_listening" | "http_ok" | "docker_image_exists" | "docker_container_running" | "k8s_deployment_replicas" | "k8s_deployment_image" | "k8s_service_port" | "k8s_probe_present" | "nb_variable" | "nb_output_type" | "nb_metric" | "nb_runs_clean" | "aws_s3_bucket_exists" | "aws_s3_public_access_blocked" | "aws_s3_bucket_setting" | "aws_s3_lifecycle_rule" | "aws_iam_user_policy" | "aws_lambda_invoke" | "aws_dynamodb_table" | "aws_resource_count";
         AssessmentTaskDef: {
             taskId?: string;
             ordinal: number;
@@ -1672,6 +2111,10 @@ export interface components {
                 date: string;
                 linuxHours: number;
                 dockerHours: number;
+                /** @description nbc. */
+                notebookHours?: number;
+                /** @description nbc. */
+                cloudHours?: number;
             }[];
             /** @description This month. */
             failedLaunches: number;
@@ -1686,6 +2129,73 @@ export interface components {
                 date: string;
             };
         };
+        /**
+         * @description rw. LabKind plus `fullstack` (spec 0.1, C9). `fullstack` joins LabKind when its lab card ships (phase P2).
+         * @enum {string}
+         */
+        TrackLabKind: "linux" | "docker_k8s" | "ai_notebook" | "cloud" | "fullstack";
+        /** @enum {string} */
+        TrackLevel: "beginner" | "intermediate" | "advanced";
+        TrackSummary: {
+            slug: string;
+            title: string;
+            /** @description The job role the track practises */
+            role: string;
+            level: components["schemas"]["TrackLevel"];
+            estHours: number;
+            minSemester: number;
+            /** @description Number of milestones. */
+            milestones: number;
+            /** @description False once the student is enrolled. */
+            locked: boolean;
+            /** @description D5: semester, track (programme) or prerequisite, e.g. Unlocks in semester 5. */
+            lockReason: string | null;
+            enrolment: {
+                state: components["schemas"]["TrackEnrolmentState"];
+                completedMilestones: number;
+            } | null;
+        };
+        /** @description TrackSummary fields plus the brief, the repo and the milestones. */
+        TrackDetail: {
+            slug: string;
+            title: string;
+            role: string;
+            level: components["schemas"]["TrackLevel"];
+            estHours: number;
+            minSemester: number;
+            milestones: number;
+            locked: boolean;
+            lockReason: string | null;
+            enrolment: {
+                state: components["schemas"]["TrackEnrolmentState"];
+                completedMilestones: number;
+            } | null;
+            briefMd: string;
+            /** @description The student's copy of the starter repo; null until provisioned. */
+            repoUrl: string | null;
+            milestoneList: components["schemas"]["TrackMilestone"][];
+        };
+        TrackMilestone: {
+            ordinal: number;
+            title: string;
+            labKind: components["schemas"]["TrackLabKind"];
+            estMinutes: number;
+            /** @description Number of tasks; their checks are never sent to the student. */
+            tasks: number;
+            /** @enum {string} */
+            state: "locked" | "available" | "completed";
+            bestScore: number | null;
+        };
+        /** @enum {string} */
+        TrackEnrolmentState: "provisioning" | "active" | "completed";
+        TrackEnrolment: {
+            enrolmentId: string;
+            trackSlug: string;
+            state: components["schemas"]["TrackEnrolmentState"];
+            repoUrl: string | null;
+            /** Format: date-time */
+            startedAt: string;
+        };
     };
     responses: {
         /** @description Error */
@@ -1699,9 +2209,11 @@ export interface components {
         };
     };
     parameters: {
+        TrackSlug: string;
         SessionId: string;
         AssessmentId: string;
         RequestId: string;
+        KernelId: string;
         /** @description Relative to the home folder. */
         Path: string;
         KindQuery: components["schemas"]["LabKind"];
@@ -2115,6 +2627,7 @@ export interface operations {
             query?: {
                 /** @description Relative to the home folder. */
                 path?: components["parameters"]["Path"];
+                ifMatch?: string;
             };
             header?: never;
             path: {
@@ -2135,6 +2648,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            409: components["responses"]["Error"];
             413: components["responses"]["Error"];
             507: components["responses"]["Error"];
         };
@@ -2464,6 +2978,270 @@ export interface operations {
             };
         };
     };
+    openKernel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    kernelId?: string;
+                    notebookPath?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KernelGrant"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    shutdownKernel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shut down */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restartKernel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    interruptKernel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+                kernelId: components["parameters"]["KernelId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    listVariables: {
+        parameters: {
+            query: {
+                kernelId: string;
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotebookVariable"][];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    listDatasets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dataset"][];
+                };
+            };
+        };
+    };
+    openJupyterLab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The notebook to open */
+                    path?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JupyterLabLink"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listCloudResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudResource"][];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    getCloudCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudCredentials"];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    getCloudCost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudCost"];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    resetCloud: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+        };
+    };
     listMyAssessments: {
         parameters: {
             query?: never;
@@ -2482,6 +3260,82 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentForStudent"][];
                 };
             };
+        };
+    };
+    listTracks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackSummary"][];
+                };
+            };
+        };
+    };
+    getTrack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["parameters"]["TrackSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackDetail"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    enrolInTrack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: components["parameters"]["TrackSlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Already enrolled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackEnrolment"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackEnrolment"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     getAssessment: {
@@ -2752,6 +3606,33 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    viewNotebook: {
+        parameters: {
+            query?: {
+                /** @description Relative to the home folder. */
+                path?: components["parameters"]["Path"];
+            };
+            header?: never;
+            path: {
+                sessionId: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notebook"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     createViewRequest: {
@@ -3232,7 +4113,9 @@ export interface operations {
     };
     listCheckTemplates: {
         parameters: {
-            query?: never;
+            query?: {
+                kind?: components["schemas"]["LabKind"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

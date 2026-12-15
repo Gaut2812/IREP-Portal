@@ -153,11 +153,21 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/e2e-links.json
         run: pnpm exec playwright test --reporter=line,json,github   # github: failures become public check annotations
+      - name: Playwright, v1.5 lab screens on the real API (L40-L43)
+        if: success() || failure()   # still runs (and reports its links) when the main specs fail
+        working-directory: apps/web
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/e2e-labs-links.json
+        run: |
+          (cd ../api && python seed/run_seed.py)   # the main specs change demo rows these read
+          pnpm exec playwright test -c playwright.labs-api.config.ts --reporter=line,json,github
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: e2e-links
-          path: e2e-links.json
+          path: |
+            e2e-links.json
+            e2e-labs-links.json
 
   keycloak:
     name: Keycloak sign-in (live server, browser)
@@ -235,4 +245,4 @@ jobs:
           path: reports
           merge-multiple: true
       - name: Every active link has a passing test
-        run: python3 scripts/link_gate.py --pytest reports/api-links.json --playwright reports/e2e-links.json
+        run: python3 scripts/link_gate.py --pytest reports/api-links.json --playwright reports/e2e-links.json --playwright reports/e2e-labs-links.json

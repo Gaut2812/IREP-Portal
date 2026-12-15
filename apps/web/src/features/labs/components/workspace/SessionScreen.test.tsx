@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** The session route: S2 launch progress, then S3 workspace, then the S4 end card (mocks). */
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newIdempotencyKey } from "../../api/client";
 import { labsApi } from "../../api/endpoints";
+import type { LabKind } from "../../api/schemas";
 import { advanceMockClock } from "../../mocks/clock";
 import { type PresetId, setPreset } from "../../mocks/presets";
 import SessionScreen, { homeSize, TimeUpCard } from "./SessionScreen";
@@ -13,7 +14,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("./LabTerminal", () => ({ default: ({ terminalId }: { terminalId: string }) => <div data-testid={`terminal-${terminalId}`} /> }));
 vi.mock("./FileEditor", () => ({ default: ({ path }: { path: string }) => <div data-testid={`editor-${path}`} /> }));
 
-async function launch(kind: "linux" | "docker_k8s" = "linux", preset: PresetId = "happy") {
+async function launch(kind: LabKind = "linux", preset: PresetId = "happy") {
   setPreset(preset);
   const s = await labsApi.startPractice({ kind, stopActive: false }, newIdempotencyKey());
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -40,6 +41,32 @@ describe("Lab session screen", () => {
     expect(await screen.findByTestId("file-notes.md")).toBeTruthy();
     fireEvent.click(screen.getByTestId("file-notes.md"));
     expect(await screen.findByTestId("editor-notes.md")).toBeTruthy();
+  });
+
+  it("mounts datasets and starts a kernel for AI Notebook (plan §5.2)", async () => {
+    await launch("ai_notebook");
+    expect((await screen.findByTestId("launch-progress")).textContent).toContain("Starting AI Notebook");
+    await waitFor(() => expect(screen.getByTestId("launch-step-4").textContent).toContain("read-only"));
+    const steps = screen.getAllByTestId(/^launch-step-/).map((el) => el.textContent);
+    expect(steps).toHaveLength(7);
+    expect(steps[4]).toContain("Mounting datasets");
+    expect(steps[4]).toContain("sms-spam · 0.5 MB, read-only");
+    expect(steps[5]).toContain("Starting Python kernel");
+    expect(steps[5]).toContain("Python 3.12 · scikit-learn 1.6");
+    const spec = (await screen.findByTestId("launch-spec")).textContent;
+    expect(spec).toContain("2 vCPU · 4 GB");
+    expect(spec).toContain("sms-spam, read-only in /datasets");
+    expect(spec).toContain("notebook's variables");
+  });
+
+  it("starts the lab's cloud for Cloud Lab (plan §5.2)", async () => {
+    await launch("cloud");
+    await waitFor(() => expect(screen.getByTestId("launch-step-4").textContent).toContain("ap-south-1"));
+    const steps = screen.getAllByTestId(/^launch-step-/).map((el) => el.textContent);
+    expect(steps).toHaveLength(6);
+    expect(steps[4]).toContain("Starting your cloud");
+    expect(steps[4]).toContain("ap-south-1 · S3, IAM, Lambda, DynamoDB");
+    expect((await screen.findByTestId("launch-spec")).textContent).toContain("Cloud resources live only while the lab runs");
   });
 
   it("adds the YAML, Cluster and Logs tabs for Docker & Kubernetes", async () => {

@@ -79,3 +79,15 @@ def test_real_caddy_answers_429_after_the_limit():
             assert post(host, path, "GET")[0] == 502                                    # reading is not limited
     finally:
         subprocess.run(["docker", "stop", name], capture_output=True)
+
+
+def test_labs_v15_screens_are_a_build_setting_off_in_production_on_in_the_demo():
+    """The fake lab machines live in one process: production (2 API processes, workers start the machines) keeps the
+    v1.5 lab screens off until the real lab-agent exists; the one-process demo turns them on."""
+    dockerfile = (PROD / "web.Dockerfile").read_text(encoding="utf-8")
+    assert "ARG NEXT_PUBLIC_LABS_V15=false" in dockerfile and "NEXT_PUBLIC_LABS_V15=$NEXT_PUBLIC_LABS_V15" in dockerfile
+    assert "NEXT_PUBLIC_LABS_V15: ${LABS_V15:-false}" in (PROD / "docker-compose.yml").read_text(encoding="utf-8")
+    demo = PROD.parent / "demo"
+    assert "NEXT_PUBLIC_LABS_V15: ${LABS_V15:-true}" in (demo / "docker-compose.yml").read_text(encoding="utf-8")
+    assert '"--workers", "1"' in (demo / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "LABS_V15=false" in (PROD / ".env.example").read_text(encoding="utf-8")

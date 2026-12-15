@@ -2,14 +2,17 @@
 
 /**
  * "Practise anytime" on Virtual Labs (UI reference p2, plan S1): track filter chips and one card per lab.
- * Linux and Docker & K8s come from the labs contract; the portal's other labs (cloud, notebooks, cyber range...)
- * still come from the existing `/student/labs` API (decision 2) and are drawn in the same card.
+ * Linux, Docker & K8s, AI Notebook and Cloud Lab come from the labs contract; the portal's other labs (browser labs,
+ * cyber range, the college's AWS Academy link...) still come from the existing `/student/labs` API (decision 2) and
+ * are drawn in the same card. An older card is hidden when the contract serves its lab, so a lab never shows twice:
+ * Cloud Lab is the one cloud card, and the older "Cloud Sandbox" card (AWS Academy) shows only where the contract
+ * does not serve Cloud Lab (owner's decision of 2026-12-14; AI Notebook and Cloud plan D3, §5.1).
  */
 import { type ComponentType, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, Container, Lock, Play, ShieldAlert, Terminal } from "lucide-react";
+import { Cloud, Clock, Container, Lock, NotebookPen, Play, ShieldAlert, Terminal } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { fill, labError, labsCopy } from "@/components/labs/copy";
 import { ICONS, type LabCard as OtherLab, type LabsData } from "@/components/labs/LegacyVirtualLabs";
@@ -30,8 +33,10 @@ import { useMaintenance } from "../common/MaintenanceStrip";
 import { PracticeRunningDialog, WeeklyLimitDialog } from "./LaunchDialogs";
 
 const c = labsCopy.home;
-const V15_IDS = new Set(["lab_linux", "lab_docker_k8s"]);
-const KIND_ICON: Record<LabKind, ComponentType<{ className?: string }>> = { linux: Terminal, docker_k8s: Container };
+/** Older `/student/labs` ids of the labs the contract serves. Linux and Docker & K8s are always the contract's. */
+const ALWAYS_V15_IDS = ["lab_linux", "lab_docker_k8s"];
+const LEGACY_ID: Partial<Record<LabKind, string>> = { ai_notebook: "lab_ai_notebook", cloud: "lab_cloud" };
+const KIND_ICON: Record<LabKind, ComponentType<{ className?: string }>> = { linux: Terminal, docker_k8s: Container, ai_notebook: NotebookPen, cloud: Cloud };
 const OTHER_TONE: Record<string, "success" | "warning" | "violet" | "danger" | "info"> = { green: "success", amber: "warning", purple: "violet", red: "danger", blue: "info" };
 
 type Dialog = { type: "weekly" } | { type: "running"; env: PracticeEnv; runningId?: string } | null;
@@ -44,7 +49,10 @@ export default function PracticeSection() {
     queryFn: () => fetchApi<LabsData>("/student/labs"),
     retry: false,
   });
-  const otherLabs = useMemo(() => (others.data?.labs ?? []).filter((l) => !V15_IDS.has(l.id)), [others.data]);
+  const otherLabs = useMemo(() => {
+    const hidden = new Set([...ALWAYS_V15_IDS, ...(envs.data ?? []).flatMap((e) => (LEGACY_ID[e.kind] ? [LEGACY_ID[e.kind]!] : []))]);
+    return (others.data?.labs ?? []).filter((l) => !hidden.has(l.id));
+  }, [others.data, envs.data]);
   const [filter, setFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const clearToast = useCallback(() => setToast(null), []);
@@ -84,7 +92,10 @@ export default function PracticeSection() {
           : (
             <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {shownEnvs.map((e) => <PracticeCard key={e.kind} env={e} onToast={setToast} />)}
-              {shownOthers.map((l) => <OtherLabCard key={l.id} lab={l} openUrl={others.data?.active_sessions.find((s) => s.lab_id === l.id)?.open_url} onToast={setToast} />)}
+              {shownOthers.map((l) => (
+                <OtherLabCard key={l.id} lab={l}
+                  openUrl={others.data?.active_sessions.find((s) => s.lab_id === l.id)?.open_url} onToast={setToast} />
+              ))}
             </div>
           )
       )}
@@ -214,7 +225,7 @@ function OtherLabCard({ lab, openUrl, onToast }: { lab: OtherLab; openUrl?: stri
   return (
     <>
       <CardShell testId={`lab-${lab.id}`} icon={ICONS[lab.icon] || Terminal} title={lab.name} summary={lab.description}
-        chips={lab.chips.map((ch) => <Badge key={ch.label} tone={OTHER_TONE[ch.type] ?? "info"}>{ch.label}</Badge>)}
+        chips={<>{lab.chips.map((ch) => <Badge key={ch.label} tone={OTHER_TONE[ch.type] ?? "info"}>{ch.label}</Badge>)}</>}
         footer={lab.locked && lab.action === "locked" ? <span className="text-warning">{lab.locked.message}</span> : lab.footer}
         action={action} />
       {aup && (

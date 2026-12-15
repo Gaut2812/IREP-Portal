@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * YAML tab (UI reference p5): pick a YAML file from the home folder, edit it, Validate (server-side, the cluster's
- * own rules) with the errors marked on their lines, and save. Applying stays in the terminal (kubectl apply).
+ * YAML tab (UI reference p5): pick a YAML file from the home folder, edit it with Kubernetes completion and hover
+ * (monaco-yaml, yamlLanguage.ts), Validate (server-side, the cluster's own rules) with the errors marked on their lines,
+ * and save. Applying stays in the terminal (kubectl apply).
  */
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,7 +86,10 @@ export default function YamlTab({ sessionId, onMessage }: { sessionId: string; o
         {current && file.data !== undefined && (
           <MonacoEditor height="100%" path={`lab://${sessionId}/${current}`} language="yaml" value={value} theme="vs-dark" options={EDITOR_OPTIONS}
             onChange={(v) => { setText(v ?? ""); setResult(null); }}
-            onMount={(editor, monaco) => { ed.current = { editor, monaco }; }} />
+            onMount={(editor, monaco) => {
+              ed.current = { editor, monaco };
+              import("./yamlLanguage").then((m) => m.setupYaml(monaco)).catch(() => undefined);   // completion is a help, not a must
+            }} />
         )}
       </div>
       {result && (

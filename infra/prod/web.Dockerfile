@@ -11,7 +11,10 @@ RUN pnpm install --frozen-lockfile
 COPY apps/web ./
 RUN rm -rf .next node_modules/.cache test-results test-results-demo
 ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# The Linux and Docker & K8s lab screens (labs v1.5). "true" needs a lab-agent the API can reach from every process:
+# the fake agent keeps its machines in one process's memory, so it works only on the one-process demo server.
+ARG NEXT_PUBLIC_LABS_V15=false
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_PUBLIC_LABS_V15=$NEXT_PUBLIC_LABS_V15
 RUN test -n "$NEXT_PUBLIC_API_URL" && pnpm build && pnpm prune --prod
 
 FROM node:22-slim

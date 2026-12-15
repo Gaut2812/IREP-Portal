@@ -1,0 +1,54 @@
+# The production stack (infra/prod) sized for the OCI A1 pilot server: 2 OCPU / 12 GB shared with JupyterHub and
+# the lab sessions (REAL_WORLD_LABS_SPEC.md v1.7: D9, D11 and the 15.2 budget). Use it on top of the prod file:
+#
+#   cd infra/prod
+#   docker compose -f docker-compose.yml -f ../oci-free/compose/oci.override.yml up -d
+#
+# Every limit is an estimate until P0 measures the real stack (scripts/measure-capacity.sh). Change the numbers
+# here and in the spec's budget table together. Limits are hard: a service over its limit is OOM-killed and
+# restarted, which is better than the kernel picking a student's lab.
+
+services:
+  postgres:
+    mem_limit: 640m
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=384MB", "-c", "max_connections=60",
+              "-c", "work_mem=4MB", "-c", "maintenance_work_mem=64MB"]
+
+  valkey:
+    mem_limit: 160m
+
+  clamav:
+    # clamav/clamav (Alpine) has no arm64 image; the Debian-based official image has (arm64-check, 2026-12-15).
+    # Same CLAMD_CONF_* settings and clamdcheck.sh: confirm both on the A1 in O3.
+    image: clamav/clamav-debian:1.4
+    # clamd keeps the signature database in memory (~1 GB). Turning off the concurrent reload stops the daily
+    # update from loading a second copy (which would double it for a minute); scans wait during the reload.
+    mem_limit: 1280m
+    environment:
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+
+  keycloak:
+    # D9: one node, small heap. The JVM takes ~70% of the container limit as heap by default.
+    mem_limit: 768m
+    environment:
+      KC_CACHE: local                        # single node: no Infinispan cluster traffic or extra threads
+      KC_METRICS_ENABLED: "false"
+
+  migrate:
+    mem_limit: 384m
+
+  api:
+    mem_limit: 640m
+
+  worker:
+    mem_limit: 384m
+    command: ["celery", "-A", "irep_workers.celery_app", "worker", "--loglevel=warning", "--concurrency=1"]
+
+  beat:
+    mem_limit: 128m
+
+  web:
+    mem_limit: 384m
+
+  caddy:
+    mem_limit: 96m

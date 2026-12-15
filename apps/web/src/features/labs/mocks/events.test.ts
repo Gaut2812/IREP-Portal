@@ -1,5 +1,5 @@
 /** Mock session events (labs.ws.md §1) and the client's frame parsing. */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { newIdempotencyKey } from "../api/client";
 import { labsApi } from "../api/endpoints";
 import { parseEvent, type SessionEventMsg, type SessionEvents } from "../transport/events";
@@ -63,6 +63,7 @@ describe("mock session events", () => {
     expect(got.find((e) => e.t === "auto_submit_warning")).toMatchObject({ secondsLeft: 60 });
     advanceMockClock(30_000);
     tick();
+    await vi.waitFor(() => expect(types()).toContain("submitted"));   // graded first (async: notebook checks run a kernel)
     const sub = got.find((e) => e.t === "submitted");
     expect(sub).toMatchObject({ t: "submitted", auto: true, result: { auto: true } });
     expect((await labsApi.myResult("asm-deploy-web")).auto).toBe(true);

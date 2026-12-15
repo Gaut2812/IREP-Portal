@@ -2,11 +2,12 @@
  * Mock session events (labs.ws.md §1): what the server would push over the events socket, worked out from the mock
  * database once a second. It sends `state` on any change, `resources` every 5 s, `trainer_message`, the
  * `idle_warning` of the idle-warning preset (and stops the lab if nobody answers), and for assessments the
- * `auto_submit_warning` at 5 and 1 minutes and the auto-submit at 0:00 (`submitted`).
+ * `auto_submit_warning` at 5 and 1 minutes and the auto-submit at 0:00 (`submitted`). AI Notebook: `kernel_died`
+ * when the mock lab kills a kernel, `resources.kernelMemMb`, and a running cell counts as activity (no idle warning).
  */
 import type { EventsStatus, SessionEventMsg, SessionEvents } from "../transport/events";
 import { MIN, mockNow } from "./clock";
-import { attemptFor, db, findAssessment, sessionIsLive, sessionView, stopSession, submitAttempt } from "./db";
+import { attemptFor, db, findAssessment, machineFor, notebookBusy, sessionIsLive, sessionView, stopSession, gradeAndSubmit } from "./db";
 import { TRAINER } from "./fixtures";
 import { getPreset } from "./presets";
 
@@ -17,6 +18,7 @@ class MockEvents implements SessionEvents {
   private statusCb: (s: EventsStatus) => void = () => {};
   private timer?: ReturnType<typeof setInterval>;
   private lastKey = "";
+  private lastCloud: string | undefined;
   private lastMessageAt?: string;
   private links = new Set<string>();
   private askedFor = new Set<string>();
@@ -44,7 +46,7 @@ class MockEvents implements SessionEvents {
     // idle stop: warned 5 minutes before it happens; keepalive (I'm here) calls it off
     if (live && getPreset() === "idle-warning" && s.mode === "practice" && !s.idleWarned) {
       const view = sessionView(s);
-      if (view.state === "running" && view.startedAt && now - Date.parse(view.startedAt) >= IDLE_WARNING_AFTER_MS) {
+      if (view.state === "running" && view.startedAt && now - Date.parse(view.startedAt) >= IDLE_WARNING_AFTER_MS && !notebookBusy(s.sessionId)) {
         s.idleWarned = true;
         s.idle = { stopsAt: now + 5 * MIN };
         this.emit({ t: "idle_warning", idleMin: 15, stopsAt: new Date(s.idle.stopsAt).toISOString() });
@@ -65,7 +67,11 @@ class MockEvents implements SessionEvents {
           s.warned.push(...due);
           this.emit({ t: "auto_submit_warning", secondsLeft: Math.min(...due) });
         }
-        if (left <= 0) this.emit({ t: "submitted", result: submitAttempt(a, att, true), auto: true });
+        // graded as saved: AI Notebook checks run the saved notebook first, so the result comes a few seconds later
+        if (left <= 0 && !s.autoSubmitted) {
+          s.autoSubmitted = true;
+          void gradeAndSubmit(a, att, true).then((result) => this.emit({ t: "submitted", result, auto: result.auto }));
+        }
       }
     }
 
@@ -87,9 +93,19 @@ class MockEvents implements SessionEvents {
       this.emit({ t: "view_request", requestId, trainerName: TRAINER.name, expiresAt: new Date(r.createdAt + 60_000).toISOString() });
     }
 
-    if (view.resources && this.ticks % 5 === 0) {
+    for (const d of db.kernelDeaths.get(s.sessionId)?.splice(0) ?? []) this.emit({ t: "kernel_died", kernelId: d.kernelId, reason: d.reason });
+    // Cloud: a command that changed the cloud sends `resources` at once with `cloudChanged` (labs.ws.md), so the
+    // Console and the cost line refresh without waiting for their 5 s poll
+    const cloud = machineFor(s.sessionId)?.cloud;
+    const cloudNow = cloud ? JSON.stringify(cloud.resources()) : undefined;
+    const cloudChanged = this.lastCloud !== undefined && cloudNow !== this.lastCloud;
+    this.lastCloud = cloudNow;
+    if (view.resources && (this.ticks % 5 === 0 || cloudChanged)) {
       const r = view.resources;
-      this.emit({ t: "resources", cpuPct: r.cpuPct, memMb: r.memMb, diskMb: r.diskMb });
+      this.emit({
+        t: "resources", cpuPct: r.cpuPct, memMb: r.memMb, diskMb: r.diskMb, ...(r.kernelMemMb !== undefined ? { kernelMemMb: r.kernelMemMb } : {}),
+        ...(r.cloudResourceCount !== undefined ? { cloudResourceCount: r.cloudResourceCount } : {}), ...(cloudChanged ? { cloudChanged: true } : {}),
+      });
     }
     if (!live) this.close();
   }

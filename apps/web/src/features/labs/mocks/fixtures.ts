@@ -8,6 +8,13 @@
  */
 import type { components } from "../api/types.gen";
 import { DAY, HOUR, MIN, mockIso, mockNow } from "./clock";
+import { getPreset } from "./presets";
+
+/**
+ * The AI Notebook lab's memory. The notebook-oom preset gives it 1.5 GB, so a real Pyodide kernel can reach the
+ * amber and red RAM bar and the out-of-memory card with arrays of a few hundred MB.
+ */
+export const notebookMemMb = (): number => (getPreset() === "notebook-oom" ? 1536 : 4096);
 
 type Schemas = components["schemas"];
 
@@ -68,16 +75,60 @@ export function practiceEnvs(): Schemas["PracticeEnv"][] {
       homeLimitMb: 2048,
       lastUsedAt: mockIso(-2 * HOUR),
     },
+    {
+      kind: "ai_notebook",
+      title: "AI Notebook",
+      summary: "Python notebooks with pandas, scikit-learn and matplotlib. Datasets are ready in /datasets.",
+      tracks: ["AI & Data Science"],
+      spec: {
+        os: "Ubuntu 24.04, JupyterLab 4", vcpu: 2, memMb: notebookMemMb(), diskLimitMb: 5120, sessionMaxMin: 120, idleStopAfterMin: 20,
+        kernel: "Python 3.12 · scikit-learn 1.6", datasets: [{ name: "sms-spam", sizeMb: 0.5 }],
+      },
+      minSemester: 2,
+      locked: false,
+      homeUsedMb: 38,
+      homeLimitMb: 2048,
+      lastUsedAt: mockIso(-3 * DAY),
+    },
+    {
+      kind: "cloud",
+      title: "Cloud Lab",
+      summary: "An AWS-style cloud inside your lab: S3, IAM, Lambda and DynamoDB, with the aws CLI and Terraform. Nothing to pay.",
+      tracks: ["Cloud & DevOps"],
+      spec: {
+        os: "Ubuntu 24.04, aws-cli 2, Terraform 1.10", vcpu: 1, memMb: 1024, diskLimitMb: 2048, sessionMaxMin: 120, idleStopAfterMin: 20,
+        cloud: { provider: "emulator", region: "ap-south-1", services: ["S3", "IAM", "Lambda", "DynamoDB"] },
+      },
+      minSemester: 5,
+      locked: false,
+      homeUsedMb: 12,
+      homeLimitMb: 2048,
+    },
   ];
 }
 
-export function checkTemplates(): Schemas["CheckTemplate"][] {
+/** The lab kinds each check runs on (plan AI_NOTEBOOK_AND_CLOUD_LABS_PLAN.md §4.1). Unlisted checks run on Linux and Docker & K8s. */
+const ANY_KIND: Schemas["LabKind"][] = ["linux", "docker_k8s", "ai_notebook", "cloud"];
+const CHECK_KINDS: Partial<Record<Schemas["CheckType"], Schemas["LabKind"][]>> = {
+  script: ANY_KIND, file_exists: ANY_KIND, file_contains: ANY_KIND, http_ok: ANY_KIND,
+  nb_variable: ["ai_notebook"], nb_output_type: ["ai_notebook"], nb_metric: ["ai_notebook"], nb_runs_clean: ["ai_notebook"],
+  aws_s3_bucket_exists: ["cloud"], aws_s3_public_access_blocked: ["cloud"], aws_s3_bucket_setting: ["cloud"], aws_s3_lifecycle_rule: ["cloud"],
+  aws_iam_user_policy: ["cloud"], aws_lambda_invoke: ["cloud"], aws_dynamodb_table: ["cloud"], aws_resource_count: ["cloud"],
+};
+export const checkRunsOn = (type: Schemas["CheckType"], kind: Schemas["LabKind"]) => (CHECK_KINDS[type] ?? ["linux", "docker_k8s"]).includes(kind);
+
+/** Every check template, or with `kind` only those that lab can run. */
+export function checkTemplates(kind?: Schemas["LabKind"]): Schemas["CheckTemplate"][] {
+  return allCheckTemplates().filter((t) => !kind || checkRunsOn(t.type, kind));
+}
+
+function allCheckTemplates(): Schemas["CheckTemplate"][] {
   const p = (name: string, label: string, example: string) => ({ name, label, example });
   return [
     { type: "script", label: "Custom script (pass = exit 0)", params: [] },
     { type: "user_exists", label: "User exists", params: [p("user", "User name", "ravi"), p("home", "Home folder (optional)", "/home/ravi")] },
     { type: "user_in_group", label: "User in group", params: [p("user", "User name", "ravi"), p("group", "Group", "devs")] },
-    { type: "file_exists", label: "File exists", params: [p("path", "Path", "/opt/app/config.yml")] },
+    { type: "file_exists", label: "File exists", params: [p("path", "Path", "/opt/app/config.yml"), p("maxMb", "At most MB (optional)", "50")] },
     { type: "file_contains", label: "File contains text", params: [p("path", "Path", "/etc/motd"), p("text", "Text", "Welcome")] },
     { type: "file_permissions", label: "File permissions", params: [p("path", "Path", "/srv/project"), p("group", "Group (optional)", "devs"), p("mode", "Mode", "2770")] },
     { type: "service_running", label: "Service is running", params: [p("service", "Service", "nginx")] },
@@ -90,6 +141,18 @@ export function checkTemplates(): Schemas["CheckTemplate"][] {
     { type: "k8s_deployment_image", label: "Deployment uses image", params: [p("name", "Deployment", "web"), p("image", "Image", "nginx:1.27")] },
     { type: "k8s_service_port", label: "Service exposes port", params: [p("name", "Service", "web"), p("type", "Type", "NodePort"), p("nodePort", "Node port", "30080")] },
     { type: "k8s_probe_present", label: "Container has a probe", params: [p("name", "Deployment", "web"), p("probe", "Probe", "readiness")] },
+    { type: "nb_variable", label: "Notebook variable", params: [p("notebook", "Notebook", "spam.ipynb"), p("expr", "Python expression that must be True ({rows}: rows of the dataset file below)", "len(df) == {rows} and df.duplicated().sum() == 0"), p("rowsOf", "Dataset file for {rows} (optional)", "sms-spam/train.csv")] },
+    { type: "nb_output_type", label: "Notebook shows an output", params: [p("notebook", "Notebook", "spam.ipynb"), p("mime", "Output type", "image/png"), p("tag", "Cell tag (optional)", "balance")] },
+    { type: "nb_metric", label: "Score on a hidden test set", params: [p("notebook", "Notebook that writes it (optional)", "spam.ipynb"), p("predictions", "Predictions file", "predictions.csv"), p("dataset", "Dataset", "sms-spam"), p("metric", "Metric", "f1"), p("pass", "Full points at", "0.90"), p("zero", "No points below", "0.80")] },
+    { type: "nb_runs_clean", label: "Notebook runs from top to bottom", params: [p("notebook", "Notebook", "spam.ipynb")] },
+    { type: "aws_s3_bucket_exists", label: "S3 bucket exists", params: [p("bucket", "Bucket", "techzon-2027-site")] },
+    { type: "aws_s3_public_access_blocked", label: "S3 public access blocked", params: [p("bucket", "Bucket", "irep-college-records")] },
+    { type: "aws_s3_bucket_setting", label: "S3 bucket setting", params: [p("bucket", "Bucket", "irep-college-records"), p("versioning", "Versioning (optional)", "Enabled"), p("encryption", "Encryption (optional)", "AES256")] },
+    { type: "aws_s3_lifecycle_rule", label: "S3 lifecycle rule", params: [p("bucket", "Bucket", "irep-college-records"), p("storageClass", "Moves to", "GLACIER"), p("days", "After days", "30")] },
+    { type: "aws_iam_user_policy", label: "IAM user can only do this", params: [p("user", "User", "intern"), p("allow", "Allowed action and resource", "s3:GetObject arn:aws:s3:::irep-college-records/*"), p("deny", "Must not have (optional)", "AdministratorAccess")] },
+    { type: "aws_lambda_invoke", label: "Lambda answers", params: [p("function", "Function", "register"), p("contains", "Reply contains", "registered")] },
+    { type: "aws_dynamodb_table", label: "DynamoDB table exists", params: [p("table", "Table", "registrations"), p("key", "Partition key (optional)", "email")] },
+    { type: "aws_resource_count", label: "Number of resources", params: [p("type", "Resource type", "nat_gateway"), p("max", "At most", "0")] },
   ];
 }
 
@@ -105,13 +168,17 @@ const task = (ordinal: number, textMd: string, points: number, type: Schemas["Ch
   taskId: `t${ordinal}`, ordinal, textMd, points, check: { type, params, timeoutSec: 20 }, failMessage,
 });
 
+const SPAM_NB = "spam.ipynb";
+
 export function assessments(): MockAssessment[] {
   // Today 10 AM – 5 PM when the clock allows it (as in the reference); otherwise a window around now.
   const now = mockNow();
   const todayOpen = istToday(10), todayClose = istToday(17);
   const [opens, closes] = now >= todayOpen && now < todayClose - 30 * MIN ? [todayOpen, todayClose] : [now - 4 * HOUR, now + 3 * HOUR];
   const iso = (ms: number) => new Date(ms).toISOString();
-  return [
+  // The AI Notebook assessment shows with the notebook presets only: the default list is the UI reference's.
+  const notebook = getPreset().startsWith("notebook-");
+  const all: MockAssessment[] = [
     {
       setBy: TRAINER.name,
       myState: "open",
@@ -132,6 +199,32 @@ export function assessments(): MockAssessment[] {
           task(2, "Run 3 replicas, all available", 10, "k8s_deployment_replicas", { name: "web", replicas: "3" }, "web does not have 3 available replicas."),
           task(3, "Expose it with a NodePort Service on port 30080", 15, "k8s_service_port", { name: "web", type: "NodePort", nodePort: "30080" }, "no Service named web found"),
           task(4, "Add a readiness probe on path `/`", 15, "k8s_probe_present", { name: "web", probe: "readiness" }, "No readinessProbe found on container nginx."),
+        ],
+      },
+    },
+    {
+      // AI Notebook (plan §2.1, nbgrader style): checks run the saved notebook from the top in a fresh kernel.
+      setBy: TRAINER.name,
+      myState: "open",
+      def: {
+        assessmentId: "asm-spam-filter",
+        title: "Build a spam filter",
+        kind: "ai_notebook",
+        batchIds: [BATCH.batchId],
+        briefMd: "Students keep getting fake KYC and prize messages. Build a spam filter in `spam.ipynb` from the messages in `/datasets/sms-spam`.",
+        opensAt: iso(opens),
+        closesAt: iso(closes),
+        timeLimitMin: 60,
+        selfChecksAllowed: 3,
+        status: "open",
+        lastTestRunOk: true,
+        tasks: [
+          task(1, "Load `train.csv` into `df` and drop duplicate rows", 10, "nb_variable",
+            { notebook: SPAM_NB, expr: "len(df) == {rows} and df.duplicated().sum() == 0", rowsOf: "sms-spam/train.csv" }, "`df` still has duplicate rows, or not all the rows of train.csv."),
+          task(2, "Plot the class balance", 10, "nb_output_type", { notebook: SPAM_NB, mime: "image/png", tag: "balance" }, "No chart found when the notebook runs. Show the plot in a cell."),
+          task(3, "Train a model and save it as `model.joblib`", 10, "file_exists", { path: "/home/priya/model.joblib", maxMb: "50" }, "model.joblib was not found in your home folder (or it is over 50 MB)."),
+          task(4, "Write `predictions.csv` (`id,label`) for `test.csv`, with an F1 of 0.90 or more on spam", 20, "nb_metric",
+            { notebook: SPAM_NB, predictions: "predictions.csv", dataset: "sms-spam", metric: "f1", pass: "0.90", zero: "0.80" }, "predictions.csv was not found."),
         ],
       },
     },
@@ -191,6 +284,7 @@ export function assessments(): MockAssessment[] {
       },
     },
   ];
+  return notebook ? all : all.filter((a) => a.def.kind !== "ai_notebook");
 }
 
 /** A trainer draft; not in the reference, used by tests to show drafts never reach students. */

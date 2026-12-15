@@ -115,8 +115,13 @@ export function PythonLab({ onActivity, starter, onOutput }: { onActivity: () =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const py = useRef<any>(null);
   const [status, setStatus] = useState<Status>("loading");
-  const [code, setCode] = useState("marks = [82, 74, 91]\nprint('Average:', sum(marks) / len(marks))");
-  useEffect(() => { if (starter) setCode(starter); }, [starter]);
+  const [code, setCode] = useState(starter || "marks = [82, 74, 91]\nprint('Average:', sum(marks) / len(marks))");
+  // A new starter (an exercise was picked) replaces the code: adjusted while rendering, not in an effect.
+  const [shownStarter, setShownStarter] = useState(starter);
+  if (starter !== shownStarter) {
+    setShownStarter(starter);
+    if (starter) setCode(starter);
+  }
   const [out, setOut] = useState("");
 
   useEffect(() => {

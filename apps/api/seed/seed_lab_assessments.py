@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 
 from models.schema import (
     LabAssessment, LabAssessmentAttempt, LabAssessmentBatch, LabAssessmentTask, LabSelfCheck,
-    LabSession, LabSubmission, LabTaskResult, LabView, Student, UsageLedger,
+    LabSession, LabSessionEvent, LabSubmission, LabTaskResult, LabView, Student, UsageLedger,
 )
 
 PRIYA = "std_priya_01"
@@ -101,6 +101,7 @@ def seed_lab_assessments(db, college_id: str = "col_demo_001") -> None:
     graded_sessions = db.execute(select(LabSession.id).where(LabSession.college_id == college_id, LabSession.mode != "practice")).scalars().all()
     if graded_sessions:
         db.execute(delete(UsageLedger).where(UsageLedger.ref_id.in_(graded_sessions)))
+        db.execute(delete(LabSessionEvent).where(LabSessionEvent.session_id.in_(graded_sessions)))   # FKs off here: no cascade
         db.execute(delete(LabSession).where(LabSession.id.in_(graded_sessions)))
     # assessments trainers created in tests or demos (not the three seeded ones)
     extra = db.execute(select(LabAssessment.id).where(LabAssessment.college_id == college_id, LabAssessment.id.not_in(ids))).scalars().all()

@@ -5,6 +5,7 @@
  *
  * Like every SpectateTransport it has no way to send anything: there is no send, no resize, no stdin (risk 3).
  */
+import type { LabKind } from "../api/schemas";
 import type { SpectateTransport, TransportStatus } from "../transport/types";
 import { getPreset } from "./presets";
 import { db, liveRows } from "./db";
@@ -14,9 +15,11 @@ import { watchShell } from "./transport";
 
 const enc = new TextEncoder();
 
-const SCRIPTS: Record<"linux" | "docker_k8s", string[]> = {
+const SCRIPTS: Record<LabKind, string[]> = {
   linux: ["ls -la", "cat notes.md", "bash practice.sh", "ls backups", "sudo -l"],
   docker_k8s: ["docker build -t shop-app:1.0 shop-app", "kubectl apply -f k8s/", "kubectl get pods", "kubectl get svc"],
+  ai_notebook: ["ls notebooks", "ls -l /datasets/sms-spam", "head -3 /datasets/sms-spam/train.csv"],
+  cloud: ["cat notes.md", "ls site", "cat main.tf"],
 };
 
 class MockSpectate implements SpectateTransport {

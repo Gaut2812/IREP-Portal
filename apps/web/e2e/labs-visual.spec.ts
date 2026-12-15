@@ -70,6 +70,10 @@ test.describe("student screens (p2–p9)", () => {
     await expect(body).toContainText("Not open yet");
     await expect(body).toContainText("Graded · 42 / 50");
     await expect(page.getByTestId("start-assessment")).toBeVisible();
+    // one cloud card: Cloud Lab; the older "Cloud Sandbox" card is hidden while Cloud Lab is served (owner, 2026-12-14)
+    await expect(page.getByTestId("practice-cloud")).toBeVisible();
+    await expect(page.getByTestId("lab-lab_ai_notebook")).toHaveCount(0);
+    await expect(page.getByTestId("lab-lab_cloud")).toHaveCount(0);
     await shot(page, 2);
   });
 
@@ -142,6 +146,28 @@ test.describe("student screens (p2–p9)", () => {
     await expect(terminalText(page)).toContainText("service/shop created");
     await page.getByRole("tab", { name: "Cluster" }).click();
     await expect(page.getByTestId("k8s-Deployment/shop")).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("p05c YAML tab: the Kubernetes schema worker runs and flags a wrong type", async ({ page }) => {
+    // monaco-yaml's worker is pre-bundled into /monaco/yaml.worker.js (scripts/copy-monaco.mjs); Turbopack would
+    // ship it unbundled and it would fail to start.
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const worker = page.waitForEvent("worker", { predicate: (w) => w.url().endsWith("/monaco/yaml.worker.js"), timeout: 30_000 });
+    await startPractice(page, "docker_k8s");
+    await page.getByRole("tab", { name: "YAML" }).click();
+    await expect(page.getByTestId("yaml-tab")).toBeVisible();
+    await worker;
+    type Mon = { editor: { getModels(): { uri: { scheme: string }; setValue(v: string): void }[]; getModelMarkers(f: { owner: string }): { message: string }[] } };
+    await page.evaluate(() => {
+      const m = (window as unknown as { monaco: Mon }).monaco.editor.getModels().find((x) => x.uri.scheme === "lab")!;
+      m.setValue("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop\nspec:\n  replicas: lots\n");
+    });
+    await expect.poll(
+      () => page.evaluate(() => (window as unknown as { monaco: Mon }).monaco.editor.getModelMarkers({ owner: "yaml" }).map((x) => x.message).join(" | ")),
+      { timeout: 15_000 },
+    ).toMatch(/integer/i);
+    expect(errors).toEqual([]);
   });
 
   test("p06 Lab states: idle warning", async ({ page }) => {
@@ -307,7 +333,9 @@ test.describe("trainer Lab board (p10–p14)", () => {
     const table = page.getByTestId("assessments-table");
     await expect(table).toContainText("4 tasks · 50 pts · 60 min");
     await expect(table).toContainText("Docker & K8s");
-    await expect(table).toContainText(/Today 10 AM – 5 PM/);
+    // the mock keeps the reference's window between 10:00 and 16:30 IST, and centres it on now at other hours
+    const ist = new Date(Date.now() + 5.5 * 3600_000), minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    await expect(table).toContainText(minutes >= 600 && minutes < 990 ? /Today 10 AM – 5 PM/ : /Today \d{1,2}(:\d\d)? [AP]M – /);
     await expect(table).toContainText("Scheduled");
     const builder = page.getByTestId("builder");
     for (const t of ["Test it in a lab", "Save draft", "Publish to batch", "Linux Sandbox", "Docker & Kubernetes", "Checks before submit",

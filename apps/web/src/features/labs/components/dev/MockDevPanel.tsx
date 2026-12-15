@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getChaos, setChaos } from "../../mocks/chaos";
 import { getPreset, PRESETS, setPreset, type PresetId } from "../../mocks/presets";
 
-const GROUPS = ["launch", "session", "files", "assessment", "trainer", "browser"] as const;
+const GROUPS = ["launch", "session", "files", "assessment", "trainer", "notebook", "browser"] as const;
 
 export default function MockDevPanel() {
   const qc = useQueryClient();

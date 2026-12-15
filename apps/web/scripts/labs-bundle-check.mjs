@@ -94,7 +94,9 @@ const text = (chunk) => {
 const routes = routeChunks();
 const buildManifest = JSON.parse(readFileSync(join(NEXT, "build-manifest.json"), "utf8"));
 const shared = new Set([...(buildManifest.rootMainFiles ?? []), ...(buildManifest.polyfillFiles ?? [])]);
-const all = [...routes.values()];
+// Next's internal pages (/_global-error, /_not-found) are not routes anyone navigates to: /_global-error loads one chunk,
+// so counting it would leave the framework's own router (~100 KB) out of "shared" and bill it to every lab route.
+const all = [...routes].filter(([route]) => !route.startsWith("/_")).map(([, chunks]) => chunks);
 if (all.length) for (const c of all[0]) if (all.every((s) => s.has(c))) shared.add(c);
 
 function checkRoute(route, { budget }) {

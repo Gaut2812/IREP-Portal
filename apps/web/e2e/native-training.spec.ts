@@ -40,6 +40,17 @@ test("a cross-college learner can see the program, published course and group me
     await student.getByTestId("message-input").fill(reply);
     await student.getByTestId("send").click();
     await expect(trainer.getByText(reply, { exact: true })).toBeVisible();
+
+    // A new browser context must recover both messages from the server.
+    const returning = await browser.newPage();
+    try {
+      await loginAs(returning, "student", { identifier: "learner.harbour@demo.invalid" });
+      await returning.goto("/student/discussions");
+      await expect(returning.getByText(message, { exact: true })).toBeVisible();
+      await expect(returning.getByText(reply, { exact: true })).toBeVisible();
+    } finally {
+      await returning.close();
+    }
   } finally {
     await Promise.all([trainer.close(), student.close()]);
   }

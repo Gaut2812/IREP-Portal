@@ -14,10 +14,11 @@ test.describe("Screen 19: College Dashboard (/college)", () => {
       await expect(kpis).toContainText(band.label);
       await expect(page.getByTestId("readiness-donut")).toContainText(`${band.label} ${band.percentage}%`);
     }
-    const table = page.getByTestId("branch-table");
-    await expect(table).toContainText("CSE");
-    await expect(table).toContainText("Cybersecurity");
-    await expect(table).toContainText(String(expected.branch_readiness[0].students));
+    const table = page.getByTestId("batch-table");
+    await expect(table).toContainText("Training batch");
+    for (const batch of expected.batch_readiness) await expect(table).toContainText(batch.batch);
+    await expect(table).toContainText(String(expected.batch_readiness[0].students));
+    await expect(page.getByTestId("branch-table")).toHaveCount(0);
     for (const id of ["cert-chart", "college-events", "mou-reports"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "View readiness" })).toHaveAttribute("href", "/college/readiness");
     await expect(page.getByRole("link", { name: "View recruitment requests" })).toHaveAttribute("href", "/college/recruitment");

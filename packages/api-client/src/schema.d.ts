@@ -7655,6 +7655,8 @@ export interface components {
              * Format: date
              */
             date_of_birth: string;
+            /** Program Id */
+            program_id?: string | null;
         };
         /** AskIn */
         AskIn: {

@@ -38,6 +38,10 @@ def test_overview_matches_source_tables():
         known = {"Placement Ready", "Nearly Ready", "Needs Support"}
         for row in d["readiness_distribution"]:
             assert row["count"] == sum((st.readiness_band if st.readiness_band in known else "Not evaluated") == row["band"] for st in students)
+        assert sum(b["students"] for b in d["batch_readiness"]) == len(students)
+        for b in d["batch_readiness"]:
+            if b["batch_id"] is not None:
+                assert b["students"] == sum(st.batch_id == b["batch_id"] for st in students)
         for branch in d["branch_readiness"]:
             members = [st for st in students if st.branch_id == branch["branch_id"]]
             evaluated = [st for st in members if st.readiness_band in known]

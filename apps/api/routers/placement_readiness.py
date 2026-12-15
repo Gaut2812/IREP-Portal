@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.security import PLATFORM_TENANT, TokenPayload, require_role
-from models.schema import Batch, Branch, ProgramBatch, ReadinessSnapshot, Student, User
+from models.schema import Batch, Branch, ProgramBatch, TrainingProgram, ReadinessSnapshot, Student, User
 from services.readiness import COMPONENT_LABELS
 
 router = APIRouter(prefix="/college/readiness", tags=["Screen 39 · Placement readiness"])
@@ -116,6 +116,20 @@ def readiness(branch_id: Optional[str] = None, batch_id: Optional[str] = None,
     else:                                             # branches of the college
         groups = db.execute(select(Branch).where(Branch.college_id == cid).order_by(Branch.name)).scalars().all()
         key = "branch_id"
+    if not branch:
+        # A shared program batch is visible only when it contains affiliated students.
+        batch_rows = db.execute(select(Batch,TrainingProgram.name)
+            .outerjoin(ProgramBatch,ProgramBatch.batch_id==Batch.id)
+            .outerjoin(TrainingProgram,TrainingProgram.id==ProgramBatch.program_id)
+            .where(Batch.id.in_(affiliated_batch),or_(Batch.college_id==cid,program_batch))
+            .order_by(Batch.name,Batch.id)).all()
+        out["batch_groups"] = [{"id":b.id,"name":b.name,"program":p,"level":"batch",
+            **_aggregate([(st,n) for st,n in rows if st.batch_id==b.id],snaps)} for b,p in batch_rows]
+        valid_ids={b.id for b,p in batch_rows}
+        unassigned=[(st,n) for st,n in rows if st.batch_id not in valid_ids]
+        if unassigned:
+            out["batch_groups"].append({"id":"unassigned","name":"Unassigned","program":None,"level":"unassigned",
+                **_aggregate(unassigned,snaps)})
     out["groups"] = []
     for g in groups:
         members = [(st, n) for st, n in rows if getattr(st, key) == g.id]

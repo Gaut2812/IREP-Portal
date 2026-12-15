@@ -1,0 +1,49 @@
+Lab states and dialogs
+What students see when something happens during a practice lab or an assessment.
+Practice lab
+Idle warning
+Still there?
+Nothing has happened for 15 minutes. Your lab stops 
+in 4:59 to free space for others. Your home folder is 
+saved either way.
+Stop now
+I'm here
+Lab stopped
+Your lab has stopped
+You stopped it at 3:40 PM after 1 h 12 min. Your home 
+folder (0.4 GB) is saved for next time.
+Download files
+Virtual Labs
+Start again
+Stopped by trainer
+Arun Kumar stopped your lab
+"Class is over for today. Your files are saved."
+Back to Virtual Labs
+Reconnecting… your work is safe. Try 3 of 8.
+priya@irep-linux:~$ ls projects/ 
+backup.sh  users.csv
+Time used up
+Weekly lab time used up
+You used 240 of 240 minutes this week. It resets Monday 
+6:00 AM. Assigned assessments still open.
+Ask trainer for more time
+Arun Kumar: Save your script in ~/projects before you 
+stop.
+✕
+Labs are under maintenance until 2:00 PM. Everything else 
+in the portal works.
+You are #12 in the queue · about 3 min. We'll notify you.
+Assessment
+Submit
+Submit for grading?
+Task 4 has not been checked yet. After you submit, 
+the lab stops and you can't change your work.
+Keep working
+Submit now
+5 minutes left. Your work is submitted automatically at 0:00.
+1 minute left.
+No checks left. You can still work and submit.
+Time up
+Time is up. Your work was submitted.
+Graded on the lab as it was at 3:55 PM: 20 of 50.
+See result

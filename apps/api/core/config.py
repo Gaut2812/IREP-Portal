@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     GRAPH_LOGIN_URL: str = os.getenv("GRAPH_LOGIN_URL", "https://login.microsoftonline.com")
     TEAMS_DEFAULT_ORGANIZER: str = os.getenv("TEAMS_DEFAULT_ORGANIZER", "")   # used when a trainer has no teams_upn
     TEAMS_REPORT_DELAY_SECONDS: int = int(os.getenv("TEAMS_REPORT_DELAY_SECONDS", "600"))
+    FORGE_ADAPTER: str = os.getenv("FORGE_ADAPTER", "fake")       # fake (dev, demo) or forgejo (real labs): project track repos
     LAB_ADAPTER: str = os.getenv("LAB_ADAPTER", "fake")           # fake (dev), docker (dev), jupyterhub (pilot, production)
     JUPYTERHUB_URL: str = os.getenv("JUPYTERHUB_URL", "http://localhost:8001")             # as the API reaches the hub
     JUPYTERHUB_PUBLIC_URL: str = os.getenv("JUPYTERHUB_PUBLIC_URL", "")                    # as students' browsers reach it
@@ -73,6 +74,10 @@ class Settings(BaseSettings):
     CYBER_RANGE_PUBLIC_URL: str = os.getenv("CYBER_RANGE_PUBLIC_URL", "")
     CYBER_RANGE_API_TOKEN: str = os.getenv("CYBER_RANGE_API_TOKEN", "")
     LAB_APPROVAL_DAYS: int = int(os.getenv("LAB_APPROVAL_DAYS", "30"))                      # Cyber Range access lasts this long
+    # Labs v1.5 contract (/api/v1/labs): the only practice limit, and a maintenance notice for the lab pages
+    LAB_WEEKLY_PRACTICE_MIN: int = int(os.getenv("LAB_WEEKLY_PRACTICE_MIN", "240"))
+    LABS_MAINTENANCE_UNTIL: str = os.getenv("LABS_MAINTENANCE_UNTIL", "")        # ISO time; empty or past = no notice
+    LABS_MAINTENANCE_MESSAGE: str = os.getenv("LABS_MAINTENANCE_MESSAGE", "Labs are under maintenance.")
     LAB_METER_URL: str = os.getenv("LAB_METER_URL", "")                                    # cAdvisor on the lab node (S13); empty = off
     SPECTATE_ALLOWED_HOSTS: str = os.getenv("SPECTATE_ALLOWED_HOSTS", "")                   # extra hosts for class spectate links (comma-separated)
     TRANSLATE_ADAPTER: str = os.getenv("TRANSLATE_ADAPTER", "fake")

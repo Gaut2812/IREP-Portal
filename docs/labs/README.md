@@ -15,6 +15,20 @@ Master Plan: "one launcher (JupyterHub) behind one FastAPI labs service". Every 
 | Docker & Kubernetes | server | Docker + kind inside a Sysbox container (no `--privileged`); images only via the pull-through registry cache | S11 | built in `infra/labs/images/docker-k8s`; enabled only with `LAB_SYSBOX=1` on a Sysbox node; **not deployed** |
 | Cyber Range | server | Juice Shop + DVWA on a **separate isolated node** (`infra/cyber-range`), its own hub, no outbound network, trainer approval + signed AUP, access expires after 30 days | S12 | built; portal routes only to `CYBER_RANGE_HUB_URL`; **not deployed** |
 
+## Real-world labs (project tracks)
+
+Spec: [REAL_WORLD_LABS_SPEC.md](REAL_WORLD_LABS_SPEC.md) v1.6. Its section 0.1 maps the spec's names to this repo and
+overrides the rest; section 0.3 is the build order (P0 to P5).
+
+- Built (phase P0): tables `lab_tracks`, `lab_track_milestones`, `lab_milestone_tasks`, `lab_track_enrolments`,
+  `lab_milestone_progress` (migration `0048_lab_tracks`); tracks as YAML in `apps/api/seed/tracks/<slug>/track.yaml`
+  (Linux Server Admin, Campus Event Booking M1-4, Sales Forecasting), loaded by `seed/seed_lab_tracks.py`;
+  `GET /api/v1/labs/tracks`, `GET /tracks/{slug}`, `POST /tracks/{slug}/enrol` (`routers/labs_tracks.py`,
+  `services/lab_tracks.py`): unlock by semester, `Student.track` and prerequisites (D5); enrolment forks the
+  starter repo through the outbox (`forge.fork_template`, `services/forge.py`, `FORGE_ADAPTER=fake|forgejo`);
+  contract, zod schemas and MSW mocks in `apps/web`. Links L45-L49 are `planned`.
+- Not built yet: milestone checks and hints, the track UI, batch settings, Forgejo client, OCI and AWS hosts.
+
 ## Labs service (apps/api)
 
 - `services/lab_orchestrator.py`: checks, sessions, culling (idle 30 min, hard expiry, starting more than 10 min means failed), metering and adapters.

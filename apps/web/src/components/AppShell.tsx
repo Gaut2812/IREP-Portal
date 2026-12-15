@@ -14,7 +14,7 @@ import { KeyRound,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
   KanbanSquare, Video, Bot, Award, Briefcase, Radio,
   MessageSquare, Calendar, Users, ClipboardCheck,
-  ChevronDown, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2, UserCog,
+  ChevronDown, ChevronRight, Languages, LogOut, Menu, X, Mail, ShieldCheck, Building2, UserCog,
 } from "lucide-react";
 
 const COLLAPSE_KEY = "irep_sidebar_collapsed";
@@ -32,9 +32,14 @@ interface AppShellProps {
   pageActions?: React.ReactNode;
   /** false when the page draws its own h1 (legacy hero headers). */
   header?: boolean;
+  /** Full-height work screens (lab workspace): the sidebar is the icon rail and the page has tight padding. */
+  workspace?: boolean;   // the rail then shows only WORK_NAV (UI reference p4/p5) until its chevron opens the rest
+  /** With workspace: an exam screen (lab assessment, UI reference p8). The rail keeps only the current section, so
+   * nothing else in the portal is one click away while the timer runs. */
+  focus?: boolean;
 }
 
-export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = true }) => {
+export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashboard", pageSubtitle, pageActions, header = true, titleInTopBar = true, workspace = false, focus = false }) => {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { language, canUseTamil, toggleLanguage, t } = useLanguage();
@@ -47,6 +52,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   const [navOpen, setNavOpen] = useState(false);
   // desktop sidebar: full (labels) or a narrow icon rail; remembered in this browser
   const [collapsed, setCollapsed] = useState(false);
+  const [railAll, setRailAll] = useState(false);   // workspace rail: show every section
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === "1"); }, []);
@@ -159,6 +165,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   ];
   const currentNav = role === "employer" ? employerNav : role === "admin" ? adminNav : role === "trainer" ? trainerNav : role === "college" ? collegeNav : role === "parent" ? parentNav : studentNav;
   const homes = ["/student", "/trainer", "/college", "/parent", "/admin", "/employer"];
+  /** Sections a workspace rail keeps (UI reference p5): home, the two practice tools and discussions. */
+  const WORK_NAV = new Set(["/student", "/student/coding", "/student/labs", "/student/discussions"]);
+  const shortRail = workspace && !focus;
 
   /** compact = the desktop icon rail; drawer = the phone menu (always full, its logo does not toggle). */
   const sidebar = (compact: boolean, drawer = false) => (
@@ -187,6 +196,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         {currentNav.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (!homes.includes(item.href) && pathname.startsWith(item.href + "/")) || (item.href === "/employer/candidates" && pathname.startsWith("/employer/candidate/"));
+          if (focus && workspace && !drawer && !isActive) return null;
+          if (shortRail && !drawer && !railAll && !isActive && !WORK_NAV.has(item.href)) return null;
           return (
             <Link key={item.href} href={item.href} aria-current={isActive ? "page" : undefined}
               title={compact ? item.label : undefined} aria-label={compact ? item.label : undefined}
@@ -199,7 +210,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
           );
         })}
       </nav>
-      <div className={cn("flex items-center gap-3 py-4 border-t border-white/15 flex-shrink-0", compact ? "justify-center px-2" : "px-5")}
+      {shortRail && !drawer && (
+        <div className="flex justify-center py-3 border-t border-white/15 flex-shrink-0">
+          <button type="button" onClick={() => setRailAll((v) => !v)} aria-expanded={railAll} data-testid="rail-more"
+            aria-label={railAll ? t("shell.fewer_sections") : t("shell.all_sections")} title={railAll ? t("shell.fewer_sections") : t("shell.all_sections")}
+            className="rounded-tile p-2 text-white/80 hover:bg-white/10 hover:text-white">
+            <ChevronRight className={cn("w-4 h-4 transition-transform", railAll && "-rotate-90")} aria-hidden />
+          </button>
+        </div>
+      )}
+      {!(workspace && !drawer) && <div className={cn("flex items-center gap-3 py-4 border-t border-white/15 flex-shrink-0", compact ? "justify-center px-2" : "px-5")}
         data-testid="sidebar-user" title={compact ? `${user?.name || ""} · ${roleLabel[role]}` : undefined}>
         {avatar("w-9 h-9 rounded-full bg-white/15 ring-1 ring-white/20 text-white text-label flex-shrink-0")}
         {!compact && (
@@ -208,16 +228,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
             <div className="text-caption text-white/80 truncate">{roleLabel[role]}{role!=="employer"?" · "+t("shell.college_name"):""}</div>
           </div>
         )}
-      </div>
+      </div>}
     </>
   );
 
   return (
     <div className="irep-app-shell fixed inset-0 flex bg-canvas overflow-hidden">
       {/* Desktop sidebar */}
-      <aside data-testid="desktop-sidebar" data-collapsed={collapsed ? "true" : "false"}
-        className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 my-2 ml-3 rounded-card overflow-hidden shadow-card transition-[width] duration-300 ease-out", collapsed ? "w-[72px]" : "w-[240px]")}>
-        {sidebar(collapsed)}
+      <aside data-testid="desktop-sidebar" data-collapsed={collapsed || workspace ? "true" : "false"}
+        className={cn("hidden lg:flex flex-shrink-0 side-gradient text-white flex-col z-20 my-2 ml-3 rounded-card overflow-hidden shadow-card transition-[width] duration-300 ease-out", collapsed || workspace ? "w-[72px]" : "w-[240px]")}>
+        {sidebar(collapsed || workspace)}
       </aside>
 
       {/* Mobile / tablet drawer */}
@@ -230,7 +250,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
       {/* the whole right side scrolls, so the page passes under the frosted top bar */}
       <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain" data-testid="app-scroll">
-        <header className="sticky top-0 z-30 px-3 pt-2 sm:px-4 lg:px-6">
+        {/* a lab workspace has its own header card on wide screens (UI reference p4); phones keep the bar for the menu */}
+        <header className={cn("sticky top-0 z-30 px-3 pt-2 sm:px-4 lg:px-6", workspace && "lg:hidden")}>
         <div className="glass-bar h-14 rounded-card px-3 sm:px-4 flex items-center justify-between gap-3" data-testid="top-bar">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button onClick={() => setNavOpen(true)} className="lg:hidden p-2 -ml-1 rounded-tile hover:bg-white/70" aria-label={t("shell.open_menu")} data-testid="open-nav">
@@ -293,7 +314,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         </div>
         </header>
 
-        <main className={cn("px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6")}>
+        <main className={cn(workspace ? "px-3 pb-3 pt-3 sm:px-4 lg:px-6 lg:pt-2" : "px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", !workspace && (header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6"))}>
           {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
           {header && titleInTopBar && (pageSubtitle || pageActions) && (
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">

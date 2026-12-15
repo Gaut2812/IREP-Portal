@@ -1,0 +1,47 @@
+Virtual Labs · flow map
+Blue: student screens. Green: trainer Lab board. Click a box to open that screen.
+Student · practice
+Student · assessment
+Trainer · assessments
+Trainer · live
+Trainer · other
+Virtual Labs 
+Practise anytime
+Launch progress 
+Queue, start, ready
+Practice workspace 
+Files, terminals, editor
+Lab stopped 
+Idle, stop, trainer stop
+Virtual Labs 
+Assigned by trainer
+Assessment intro 
+Rules, Start 60 min
+Assessment workspace 
+Tasks, checks, timer
+Submit or time up 
+Confirm, auto-submit
+Result 
+Score, feedback
+Lab board 
+Assessments tab
+Builder 
+Tasks + auto checks
+Test it in a lab 
+Run all checks
+Publish to batch 
+Opens on schedule
+Results 
+Feedback, retry, score
+Lab board 
+Live sessions tab
+View student 
+Read-only terminal
+Help or stop 
+Message, +15 min, stop
+Access requests 
+Approve or deny
+Usage 
+Hours, limits, peaks
+Students see it under Assigned
+Feedback shows on Result

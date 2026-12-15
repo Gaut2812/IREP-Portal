@@ -1,0 +1,89 @@
+iP
+IREP Portal
+Dashboard
+Batches
+Schedule
+Attendance
+Approvals
+Assessments
+Mock Interviews
+Code Reviews
+At-Risk Students
+Lab board
+Reports
+Messages
+Live Classroom
+AK
+Arun Kumar
+Trainer
+27
+AK
+Lab board
+Batch
+Live sessions · 24
+Assessments
+Access requests 3
+Usage
+Assessment
+Environment
+Window
+Submitted
+Average
+Status
+Actions
+Deploy and expose a web app
+4 tasks · 50 pts · 60 min
+Docker & K8s
+Today 10 AM – 5 PM
+9 / 30
+41 / 50
+Open
+Results
+Users, groups and permissions
+5 tasks · 50 pts · 45 min
+Linux
+Sat 13 Dec, 10 AM – 1 PM
+—
+—
+Scheduled
+Edit
+Shell scripting basics
+5 tasks · 50 pts · 45 min
+Linux
+29 Nov
+28 / 30
+38 / 50
+Closed
+Results
+New lab assessment
+Test it in a lab
+Save draft
+Publish to batch
+Title
+Environment
+Linux Sandbox
+Docker & Kubernetes
+Opens
+Closes
+Time limit
+Checks before submit
+Brief for students
+Setup before the student starts (optional)
+Tasks and automatic checks · 50 pts
++ Add task
+1. Create user ravi with home folder
+10 pts
+Check: User exists
+user=ravi home=/home/ravi
+2. Add ravi to group devs
+10 pts
+Check: User in group
+user=ravi group=devs
+3. /srv/project owned by group devs, mode 2770
+15 pts
+Check: File permissions
+path=/srv/project group=devs mode=2770
+4. Only devs can run systemctl restart nginx with sudo
+15 pts
+Check type
+Message shown when it fails

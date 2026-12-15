@@ -1,0 +1,73 @@
+iP
+IREP Portal
+Dashboard
+My Courses
+Coding Lab
+Practice Tests
+Virtual Labs
+Sprint Board
+Mock Interviews
+AI Study Buddy
+My data & consent
+Certificates
+Portfolio
+Live Sessions
+Discussions
+PR
+Priya R
+Student · AI & DS · Sem 5
+39
+PR
+Virtual Labs
+This month: Lab time 689 of 3600 min
+Assigned by your trainer
+1 open
+Docker & Kubernetes
+Open now
+Deploy and expose a web app
+Set by Arun Kumar · 4 tasks · 50 points · 60 
+min once you start
+Closes today, 5:00 PM
+Start assessment
+Linux
+Upcoming
+Users, groups and permissions
+Set by Arun Kumar · 5 tasks · 50 points · 45 min 
+once you start
+Opens Sat 13 Dec, 10:00 AM
+Not open yet
+Linux
+Graded · 42 / 50
+Shell scripting basics
+Submitted 29 Nov · 4 of 5 tasks passed · 
+trainer feedback added
+Closed
+View result
+Practise anytime
+Your own lab, 24×7. No trainer, no assessment, no tasks: practise whatever you like. Your home folder is kept between sessions.
+All labs
+Software Engineering
+Cloud & DevOps
+Linux Sandbox
+A full Ubuntu 24.04 server with sudo and 
+systemd. Commands, scripting, services, 
+users, networking.
+Sem 2+
+Ready
+Home folder 0.4 / 2 GB
+Launch
+Docker & Kubernetes Lab
+Your own Docker engine and a real k3s 
+cluster, with kubectl and helm. Build, run, 
+deploy, break and fix.
+Sem 5+
+Ready
+Last used: today
+Launch
+Cyber Range
+Isolated network with vulnerable targets for 
+legal, safe security practice.
+Cybersecurity
+Track access
+Trainer approval needed
+Request

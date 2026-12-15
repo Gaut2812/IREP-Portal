@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Never commit the filled-in file.
+tenancy_ocid       = "ocid1.tenancy.oc1..xxxx"
+user_ocid          = "ocid1.user.oc1..xxxx"
+fingerprint        = "aa:bb:cc:..."
+private_key_path   = "~/.oci/oci_api_key.pem"
+compartment_ocid   = "ocid1.tenancy.oc1..xxxx"   # the tenancy itself is fine for a single-purpose tenancy
+region             = "ap-mumbai-1"               # or ap-hyderabad-1: must be the home region
+ssh_public_key     = "ssh-ed25519 AAAA... you@laptop"
+admin_cidr         = "203.0.113.7/32"            # your public IP
+# https_cidrs      = [ ...Cloudflare IPv4 ranges... ]   # once the domain is proxied by Cloudflare
+budget_alert_email = "ops@example.in"            # the OPS_ALERT_EMAIL address

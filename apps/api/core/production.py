@@ -41,6 +41,8 @@ def problems(settings) -> List[str]:
         out.append("JUDGE0_ADAPTER must be judge0 with JUDGE0_URL and JUDGE0_AUTH_TOKEN (or add judge0 to ALLOW_DEMO_ADAPTERS).")
     if "labs" not in demo and (settings.LAB_ADAPTER.lower() != "jupyterhub" or not settings.JUPYTERHUB_URL or not settings.JUPYTERHUB_API_TOKEN):
         out.append("LAB_ADAPTER must be jupyterhub with JUPYTERHUB_URL and JUPYTERHUB_API_TOKEN (or add labs to ALLOW_DEMO_ADAPTERS).")
+    if "labs" not in demo and settings.FORGE_ADAPTER.lower() != "forgejo":
+        out.append("FORGE_ADAPTER must be forgejo when the real labs are on (or add labs to ALLOW_DEMO_ADAPTERS).")
     if "study_buddy" not in demo and settings.STUDY_BUDDY_ADAPTER.lower() != "anthropic":
         out.append("STUDY_BUDDY_ADAPTER must be anthropic (or add study_buddy to ALLOW_DEMO_ADAPTERS).")
 

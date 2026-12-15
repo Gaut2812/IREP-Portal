@@ -82,6 +82,8 @@ def _load_handlers() -> None:
     import services.livekit  # noqa: F401  (livekit.end_room, livekit.moderate)
     import services.at_risk  # noqa: F401  (at_risk.parent_call held over quiet hours)
     import services.lab_orchestrator  # noqa: F401  (lab.start, lab.stop)
+    import services.labs_portal  # noqa: F401  (labs.start, labs.stop, labs.reset, labs.notify_ready)
+    import services.lab_tracks  # noqa: F401  (forge.fork_template)
     import services.broadcasts  # noqa: F401  (broadcast.chunk)
     import routers.admin_colleges  # noqa: F401  (identity.invite_user)
     import routers.audit_consent  # noqa: F401  (data_request.build_export)
@@ -141,6 +143,23 @@ _stop = threading.Event()
 _thread: Optional[threading.Thread] = None
 
 
+_ticks: Dict[str, Callable] = {}
+
+
+def on_tick(name: str, fn: Callable) -> None:
+    """Register a periodic sweep (fn(session_factory)) for the development dispatcher loop. In production the
+    same sweeps run as Celery beat tasks (apps/workers)."""
+    _ticks[name] = fn
+
+
+def run_ticks(session_factory: Callable[[], Session]) -> None:
+    for name, fn in list(_ticks.items()):
+        try:
+            fn(session_factory)
+        except Exception:  # noqa: BLE001 - one broken sweep never stops the others
+            log.exception("tick %s failed", name)
+
+
 def start_background_dispatcher(session_factory: Callable[[], Session]) -> None:
     global _thread
     if _thread and _thread.is_alive():
@@ -153,6 +172,7 @@ def start_background_dispatcher(session_factory: Callable[[], Session]) -> None:
                 dispatch_pending(session_factory)
             except Exception:  # noqa: BLE001 - keep the loop alive; the next tick retries
                 log.exception("outbox dispatcher tick failed")
+            run_ticks(session_factory)
 
     _thread = threading.Thread(target=loop, name="outbox-dispatcher", daemon=True)
     _thread.start()

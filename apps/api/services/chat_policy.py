@@ -36,3 +36,12 @@ def can_message(role_a: str, role_b: str) -> Tuple[bool, Optional[str]]:
     if {a, b} == {"parent", "college_admin"}:
         return False, "Parents reach the college through their child's trainer."
     return False, "This conversation is not allowed by the college messaging policy."
+
+
+def can_send_lab_notice(sender_role: str, recipient_role: str) -> Tuple[bool, Optional[str]]:
+    """A one-way notice into a running lab (Lab board, screen 50: "Message", "Message all"). Not a chat: the student
+    cannot reply, nothing is threaded, and it is shown only inside the lab. Only a trainer may send one, only to a
+    student of their own batch (the caller checks the batch); every other pair is refused."""
+    if normalize_role(sender_role) == "trainer" and normalize_role(recipient_role) == "student":
+        return True, None
+    return False, "Only a trainer can send a note into a student's lab."

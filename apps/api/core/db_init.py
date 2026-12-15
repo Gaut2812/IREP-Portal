@@ -47,4 +47,47 @@ def ensure_schema(engine: Engine) -> dict:
                 ddl = f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {coltype}' + _default_clause(column)
                 conn.execute(text(ddl))
                 added["columns"].append(f"{table.name}.{column.name}")
+    for table_name, column_name, coltype in _relaxed_columns(engine, existing_tables):
+        _drop_not_null(engine, table_name, column_name, coltype)
+        added["columns"].append(f"{table_name}.{column_name} (now nullable)")
     return added
+
+
+def _relaxed_columns(engine: Engine, existing_tables: set) -> list:
+    """Columns the models made nullable that an older database still holds NOT NULL (e.g. lab_sessions.student_id,
+    NULL for a trainer's test run). Only this direction is synced: making a column NOT NULL could lose data."""
+    inspector = inspect(engine)
+    out = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in existing_tables:
+            continue
+        for col in inspector.get_columns(table.name):
+            model_col = table.columns.get(col["name"])
+            if model_col is not None and model_col.nullable and not model_col.primary_key and not col["nullable"]:
+                out.append((table.name, col["name"], col["type"]))
+    return out
+
+
+def _drop_not_null(engine: Engine, table_name: str, column_name: str, coltype) -> None:
+    if engine.dialect.name != "sqlite":
+        with engine.begin() as conn:
+            conn.execute(text(f'ALTER TABLE "{table_name}" ALTER COLUMN "{column_name}" DROP NOT NULL'))
+        return
+    # SQLite cannot alter a column: Alembic's batch mode rebuilds the table (rows kept). Foreign keys are off
+    # while the table is swapped, as in alembic/env.py, and checked before the commit.
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    with engine.connect() as conn:
+        conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        conn.commit()                                    # the PRAGMA only works outside a transaction
+        try:
+            with conn.begin():
+                ops = Operations(MigrationContext.configure(conn))
+                with ops.batch_alter_table(table_name, recreate="always") as batch:
+                    batch.alter_column(column_name, existing_type=coltype, nullable=True)
+                bad = conn.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+                if bad:
+                    raise RuntimeError(f"foreign key check failed after rebuilding {table_name}: {bad[:3]}")
+        finally:
+            conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+            conn.commit()

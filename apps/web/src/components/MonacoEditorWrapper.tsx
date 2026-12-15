@@ -10,6 +10,7 @@ const MONACO_LANG_MAP: Record<string, string> = {
   javascript: "javascript",
 };
 
+// Monaco is served by this app (scripts/prepare-browser-assets.mjs), not from cdn.jsdelivr.net: much faster and works offline
 const Editor = dynamic(async () => {
   const { default: MonacoEditor, loader } = await import("@monaco-editor/react");
   loader.config({ paths: { vs: "/monaco/vs" } });

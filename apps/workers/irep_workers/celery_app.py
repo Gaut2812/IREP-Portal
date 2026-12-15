@@ -25,6 +25,7 @@ app.conf.update(
         "teams-due-work": {"task": "irep.teams.queue_due_work", "schedule": 900.0},
         "readiness-nightly": {"task": "irep.readiness.nightly", "schedule": crontab(hour=1, minute=30)},
         "labs-meter": {"task": "irep.labs.meter", "schedule": 300.0},
+        "labs-auto-submit": {"task": "irep.labs.auto_submit", "schedule": 60.0},
     },
 )
 
@@ -81,3 +82,17 @@ def labs_meter() -> dict:
         out = meter(db)
         db.commit()
         return out
+
+
+@app.task(name="irep.labs.auto_submit", ignore_result=True)
+def labs_auto_submit() -> dict:
+    """Every minute: lab assessment attempts past their deadline are submitted (plan v1.6 §11.4), and every live
+    v1.5 lab gets its idle stop, max age and lost-machine check without waiting for a read."""
+    from core.database import SessionLocal
+    from services.labs_portal import auto_submit_due, settle_live
+
+    with SessionLocal() as db:
+        n = auto_submit_due(db)
+        stopped = settle_live(db)
+        db.commit()
+        return {"due": n, "stopped": stopped}

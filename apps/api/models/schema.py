@@ -1,6 +1,6 @@
 import datetime
 from typing import Optional, List
-from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, false
+from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, Index, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from core.database import Base, TenantModel
 
@@ -1430,7 +1430,10 @@ class LabSession(TenantModel):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     lab_id: Mapped[str] = mapped_column(String(64), ForeignKey("virtual_labs.id"), index=True)
-    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), index=True)
+    # NULL only for a trainer's test run of an assessment (mode "preview"), which belongs to trainer_id
+    student_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("students.id"), index=True, nullable=True)
+    trainer_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_lab_sessions_trainer"),
+                                                      index=True, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="running", index=True)   # starting, running, stopped, expired
     provider: Mapped[str] = mapped_column(String(16), default="fake")
     container_ref: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -1596,6 +1599,10 @@ class LabTaskResult(TenantModel):
 class LabView(TenantModel):
     """A trainer's read-only view of a student's lab (rule 6). Only the fact of the view is kept."""
     __tablename__ = "lab_views"
+    # One open "Ask to view" per trainer and lab: two requests sent together both pass the API's check before either
+    # is saved, so the database decides (services/labs_board.create_view_request returns the request that won).
+    __table_args__ = (Index("uq_lab_views_one_pending", "session_id", "trainer_id", unique=True,
+                            sqlite_where=text("status = 'pending'"), postgresql_where=text("status = 'pending'")),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_sessions.id", name="fk_lab_views_session"), index=True)
@@ -1608,6 +1615,37 @@ class LabView(TenantModel):
     accepted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     ended_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class LabSessionEvent(TenantModel):
+    """What happened to a lab session that its events socket tells the student (labs.ws.md §1): trainer messages,
+    extensions, views, broadcasts, submits. The socket reads new rows, so any API process can write them."""
+    __tablename__ = "lab_session_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_sessions.id", name="fk_lab_session_events_session",
+                                                                       ondelete="CASCADE"), index=True)
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, index=True)
+
+
+class LabRequest(TenantModel):
+    """A student's request for more weekly practice time or a multi-node cluster (screen 50, Requests).
+    Cyber Range access stays in lab_approvals (L08)."""
+    __tablename__ = "lab_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_requests_student"), index=True)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)                      # extra_time | multi_node
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    extra_min: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)           # asked for, then granted
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)     # pending, approved, denied
+    requested_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    decided_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
 
 
 class UsageLedger(TenantModel):
@@ -2052,3 +2090,86 @@ class RecruitmentShortlist(TenantModel):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     employer_id: Mapped[str] = mapped_column(String(64), ForeignKey("employer_profiles.id"), index=True)
     candidate_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+
+
+# ------------------------------------------------------------------ Real-world labs: project tracks
+# docs/labs/REAL_WORLD_LABS_SPEC.md (v1.6) F4 and section 0.1. Tracks are seeded per college from
+# seed/tracks/<slug>/track.yaml (R1: no rows shared between colleges). Student-owned rows take students.id (R2).
+
+class LabTrack(TenantModel):
+    __tablename__ = "lab_tracks"
+    __table_args__ = (UniqueConstraint("college_id", "slug", name="uq_lab_tracks_college_slug"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(64), nullable=False)                     # Backend, SysAdmin/SRE, Data Analyst...
+    level: Mapped[str] = mapped_column(String(16), nullable=False)                    # beginner | intermediate | advanced
+    brief_md: Mapped[str] = mapped_column(Text, default="")
+    est_hours: Mapped[int] = mapped_column(Integer, default=8)
+    audience: Mapped[list] = mapped_column(JSON, default=list)                        # Student.track values; empty = everyone
+    min_semester: Mapped[int] = mapped_column(Integer, default=2)
+    requires: Mapped[list] = mapped_column(JSON, default=list)                        # [{"track": slug, "milestone": n?}]
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)     # draft | published | retired
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    source: Mapped[str] = mapped_column(String(16), default="seed")                   # seed | trainer
+    created_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_lab_tracks_created_by_trainers"), nullable=True)
+
+
+class LabTrackMilestone(TenantModel):
+    __tablename__ = "lab_track_milestones"
+    __table_args__ = (UniqueConstraint("track_id", "ordinal", name="uq_lab_track_milestones_ordinal"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    track_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_tracks.id", name="fk_lab_track_milestones_track"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    lab_kind: Mapped[str] = mapped_column(String(16), nullable=False)                 # LabKind (+ fullstack, spec R/C9)
+    brief_md: Mapped[str] = mapped_column(Text, default="")
+    setup_script: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    starter_ref: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)    # template repo path or git ref
+    est_minutes: Mapped[int] = mapped_column(Integer, default=60)
+
+
+class LabMilestoneTask(TenantModel):
+    __tablename__ = "lab_milestone_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    milestone_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_track_milestones.id", name="fk_lab_milestone_tasks_milestone"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer, default=1)
+    text_md: Mapped[str] = mapped_column(Text, nullable=False)
+    points: Mapped[int] = mapped_column(Integer, default=10)
+    check_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    check_params: Mapped[dict] = mapped_column(JSON, default=dict)
+    check_script: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    timeout_sec: Mapped[int] = mapped_column(Integer, default=20)
+    fail_message: Mapped[str] = mapped_column(String(512), default="")
+    hints: Mapped[list] = mapped_column(JSON, default=list)                           # ["hint 1", "hint 2"], revealed in order
+
+
+class LabTrackEnrolment(TenantModel):
+    __tablename__ = "lab_track_enrolments"
+    __table_args__ = (UniqueConstraint("track_id", "student_id", name="uq_lab_track_enrolments_student"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    track_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_tracks.id", name="fk_lab_track_enrolments_track"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_track_enrolments_student"), index=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("batches.id", name="fk_lab_track_enrolments_batch"), nullable=True, index=True)
+    state: Mapped[str] = mapped_column(String(16), default="provisioning")           # provisioning | active | completed
+    repo_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)       # set by the forge.fork_template handler
+    started_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    completed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class LabMilestoneProgress(TenantModel):
+    __tablename__ = "lab_milestone_progress"
+    __table_args__ = (UniqueConstraint("enrolment_id", "milestone_id", name="uq_lab_milestone_progress"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enrolment_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_track_enrolments.id", name="fk_lab_milestone_progress_enrolment"), index=True)
+    milestone_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_track_milestones.id", name="fk_lab_milestone_progress_milestone"), index=True)
+    state: Mapped[str] = mapped_column(String(16), default="locked")                 # locked | available | completed
+    best_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    hints_revealed: Mapped[dict] = mapped_column(JSON, default=dict)                  # {task_id: count}
+    last_checked_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)

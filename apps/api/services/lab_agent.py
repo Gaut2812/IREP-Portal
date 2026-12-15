@@ -37,8 +37,10 @@ class LabAgent(ABC):
     name: str = "agent"
 
     @abstractmethod
-    def start(self, session_id: str, kind: str, home_key: str, setup_script: Optional[str] = None) -> None:
-        """Create the machine. `home_key` names the persistent home (practice) or None-like fresh home (assessment)."""
+    def start(self, session_id: str, kind: str, home_key: str, setup_script: Optional[str] = None,
+              user: str = "student", nodes: int = 1) -> None:
+        """Create the machine. `home_key` names the persistent home (practice) or a `fresh:` home (assessment), which
+        then runs `setup_script` as `user`. `nodes` > 1 (Docker & K8s, trainer-approved) adds worker nodes."""
 
     @abstractmethod
     def stop(self, session_id: str) -> None:
@@ -60,7 +62,73 @@ class LabAgent(ABC):
 
     @abstractmethod
     def run_checks(self, session_id: str, tasks: List[Dict]) -> List[Dict]:
-        """Run each task's check against the machine. Returns [{task_id, status, message}]."""
+        """Run each task's check ({id, check_type, check_params, check_script}) against the machine.
+        Returns [{task_id, status: pass|fail|error, message}]; KeyError when the machine is gone."""
+
+    @abstractmethod
+    def open_terminal(self, session_id: str, name: str, user: str) -> str:
+        """Open a terminal (its shell lives on the machine). Returns the terminal id."""
+
+    @abstractmethod
+    def terminals(self, session_id: str) -> List[Dict]:
+        """[{terminalId, name}] for a running machine, in the order they were opened."""
+
+    @abstractmethod
+    def close_terminal(self, session_id: str, terminal_id: str) -> None:
+        """Close one terminal. Idempotent."""
+
+    # -- files (M4). Paths are relative to the home folder; leaving it raises ValueError. ------
+    @abstractmethod
+    def is_dir(self, session_id: str, path: str) -> bool: ...
+
+    @abstractmethod
+    def read_bytes(self, session_id: str, path: str) -> bytes:
+        """A file's bytes. FileNotFoundError when it is missing or is a folder."""
+
+    @abstractmethod
+    def write_bytes(self, session_id: str, path: str, data: bytes) -> None:
+        """Create or replace a file, making its parent folders. NotADirectoryError when a parent is a file."""
+
+    @abstractmethod
+    def exists(self, session_id: str, path: str) -> bool: ...
+
+    @abstractmethod
+    def home_bytes(self, session_id: str) -> int:
+        """Bytes used by the machine's home folder (for the 2 GB quota)."""
+
+    @abstractmethod
+    def files(self, session_id: str, path: str = "") -> List[Dict]:
+        """Every file under a folder: [{path (home-relative), data, mtime}]; empty folders end in "/"."""
+
+    @abstractmethod
+    def saved_home_files(self, home_key: str, kind: str) -> List[Dict]:
+        """`files()` of a saved practice home, without a running machine."""
+
+    # -- Docker & K8s tabs (M5) ------------------------------------------------------------------
+    @abstractmethod
+    def cluster(self, session_id: str, namespace: Optional[str] = None) -> Optional[Dict]:
+        """The contract's Cluster shape; None when the lab has no cluster (Linux)."""
+
+    @abstractmethod
+    def validate_yaml(self, session_id: str, text: str) -> Dict:
+        """{ok, errors: [{line, message}]}. Never applies anything."""
+
+    @abstractmethod
+    def pod_logs(self, session_id: str, pod: str, tail: int = 200) -> Optional[List[str]]:
+        """The last `tail` lines of a pod's log; None when there is no such pod."""
+
+    def home_used_mb(self, home_key: str) -> float:
+        """Size of a saved practice home in MB (0 when the agent does not know it yet)."""
+        return 0.0
+
+    def resources(self, session_id: str) -> Optional[Dict]:
+        """{cpuPct, memMb, diskMb} for the status bar; None when the agent cannot tell."""
+        return None
+
+    def supports_read_only(self) -> bool:
+        """True only when the agent can serve a terminal view that cannot type (labs.ws.md §4, risk 3). The portal
+        refuses a live view (503 SPECTATE_READONLY_UNAVAILABLE) otherwise; it never falls back to a normal one."""
+        return False
 
 
 class AgentClient(LabAgent):
@@ -72,6 +140,9 @@ class AgentClient(LabAgent):
         raise LabsUnavailable("The lab-agent is not deployed yet.")   # TODO(plan): §11, needs review
 
     start = stop = reset = tree = read_file = write_file = run_checks = _todo
+    open_terminal = terminals = close_terminal = _todo
+    is_dir = read_bytes = write_bytes = exists = home_bytes = files = saved_home_files = _todo
+    cluster = validate_yaml = pod_logs = _todo
 
 
 _fake = None

@@ -1,0 +1,52 @@
+iP
+Assessment
+Deploy and expose a web app
+Docker & Kubernetes · k3s v1.37
+38:12 left
+Work saves automatically
+Submit for grading
+Set by Arun Kumar · AI & DS · Sem 5 Batch · 50 points
+Your team's web app must run on Kubernetes. 
+Use the cluster in this lab. Any method is fine: 
+kubectl commands or YAML files.
+Tasks
+✓
+Create a Deployment named web 
+using nginx:1.27
+Passed in last check
+10 pts
+✓
+Run 3 replicas, all available
+Passed in last check
+10 pts
+✕
+Expose it with a NodePort Service 
+on port 30080
+Not yet: no Service named web found
+15 pts
+Add a readiness probe on path /
+Not checked yet
+15 pts
+Grading runs on the cluster's real state when you submit. 
+If time runs out, your work is submitted automatically.
+Checks left: 2 of 3
+Check my work
+>_ Terminal 1
++
+Files
+YAML
+Cluster
+Logs
+priya@irep-k8s:~$ kubectl create deployment web --image=nginx:1.27 --replicas=3 
+deployment.apps/web created 
+priya@irep-k8s:~$ kubectl get pods 
+NAME                   READY   STATUS    RESTARTS   AGE 
+web-7d4b9c6f8-k2x8p    1/1     Running   0          41s 
+web-7d4b9c6f8-m9q4t    1/1     Running   0          41s 
+web-7d4b9c6f8-x7v2c    1/1     Running   0          41s 
+priya@irep-k8s:~$ docker build -t web:v2 . 
+[+] Building 6.4s (7/7) FINISHED 
+=> naming to docker.io/library/web:v2 
+priya@irep-k8s:~$ kubectl expose deployment web --type=NodePort --port=80
+Connected · 48 ms · CPU 38% · RAM 1.6 / 3 GB · Disk 3.1 / 10 GB
+Ctrl+Shift+Esc leave terminal

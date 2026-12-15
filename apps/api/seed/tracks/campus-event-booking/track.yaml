@@ -1,0 +1,52 @@
+# T1 Campus Event Booking Platform, milestones 1-4 (v1 scope, REAL_WORLD_LABS_SPEC.md 14.2).
+# Milestones 1-3 need the fullstack lab and the git/http/sql/test checks of phase P3; until then they use
+# `script` checks so the track can be enrolled in and test-run. TODO(spec): swap to git_commits, http_check,
+# sql_query, api_test_suite, compose_service when those land.
+slug: campus-event-booking
+title: Campus Event Booking Platform
+role: Backend developer
+level: intermediate
+est_hours: 12
+min_semester: 3
+audience: ["Software Engineering", "Cloud & DevOps"]
+requires: [{track: linux-server-admin, milestone: 2}]
+brief: |
+  Build the booking API for the college's events: events, seats and bookings that never double-book.
+  Work in your own repository with branches, tests and a pull request, then run it with Docker Compose.
+milestones:
+  - title: Events API on a feature branch
+    lab: fullstack
+    est_minutes: 120
+    tasks:
+      - text: Create the branch `feature/events-api` and commit at least 3 times.
+        points: 10
+        check: {type: script, script: "cd ~/campus-event-booking && test $(git rev-list --count --no-merges feature/events-api ^main) -ge 3"}
+        fail: feature/events-api has fewer than 3 commits.
+      - text: "`GET /events` answers 200 on port 8000."
+        points: 15
+        check: {type: http_ok, params: {url: "http://localhost:8000/events"}}
+        fail: http://localhost:8000/events does not answer 200.
+  - title: Postgres schema and safe booking
+    lab: fullstack
+    est_minutes: 150
+    tasks:
+      - text: Add a unique constraint so one student cannot book the same event twice.
+        points: 15
+        check: {type: script, script: "cd ~/campus-event-booking && grep -rqi 'unique' alembic/versions"}
+        fail: No migration adds a unique constraint.
+  - title: Tests and a reviewed pull request
+    lab: fullstack
+    est_minutes: 120
+    tasks:
+      - text: At least 15 tests pass with `pytest -q`.
+        points: 20
+        check: {type: script, script: "cd ~/campus-event-booking && pytest -q | grep -Eq '(1[5-9]|[2-9][0-9]) passed'"}
+        fail: Fewer than 15 tests pass.
+  - title: Run it with Docker Compose
+    lab: docker_k8s
+    est_minutes: 90
+    tasks:
+      - text: "`docker compose up` runs api, db and nginx; nginx answers on port 8080."
+        points: 20
+        check: {type: http_ok, params: {url: "http://localhost:8080/events"}}
+        fail: http://localhost:8080/events does not answer 200.

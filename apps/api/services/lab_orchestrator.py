@@ -248,7 +248,9 @@ def cull(db: Session, college_id: str, now: Optional[datetime.datetime] = None) 
     servers that never came up."""
     now = now or datetime.datetime.now()
     stopped = 0
-    for s in db.execute(select(LabSession).where(LabSession.college_id == college_id,
+    # v1.5 labs (they carry an Idempotency-Key) keep their own clock in services/labs_portal.settle: assessments
+    # never stop for idling, and their minutes go to the ledger once, by the portal
+    for s in db.execute(select(LabSession).where(LabSession.college_id == college_id, LabSession.idempotency_key.is_(None),
                                                  LabSession.status.in_(["running", "starting"]))).scalars().all():
         if s.status == "starting" and now - s.started_at >= datetime.timedelta(minutes=START_TIMEOUT_MIN):
             stop_session(db, s, "start_failed", now)

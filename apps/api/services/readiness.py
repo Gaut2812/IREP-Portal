@@ -1,7 +1,9 @@
 """Readiness score engine (Screen 12 / P09).
 
 score = Σ weight_i × component_i, where the components are the six skill
-scores plus attendance. Weights and band thresholds live in `readiness_config`
+scores plus attendance. Graded lab assessments (Linux, Docker & K8s; screen 29, set on 50) are part of the
+Cloud & DevOps component: one third of it, the course skill the rest (L34, decided 2026-12-12). Practice labs
+never count. Weights and band thresholds live in `readiness_config`
 per college so a college can tune them without a deploy. The nightly job is
 `run_nightly` (Celery beat `irep.readiness.nightly`, 01:30 IST; also
 POST /admin/jobs/readiness).
@@ -89,11 +91,40 @@ def student_skills(db: Session, student: Student) -> Dict[str, int]:
     return {r.skill_key: r.percentage for r in rows}
 
 
+LAB_SKILL = "cloud"            # the component graded lab assessments feed
+LAB_SHARE = 1 / 3              # their share of it; the course skill keeps the rest
+
+
+def lab_assessment_pcts(db: Session, student: Student) -> List[float]:
+    """One percentage per lab assessment: its latest graded submission (a trainer's override included).
+    Interrupted, in-progress and practice labs never count."""
+    from models.schema import LabAssessmentAttempt, LabSubmission
+    rows = db.execute(select(LabAssessmentAttempt.assessment_id, LabSubmission.score, LabSubmission.total_points)
+                      .join(LabSubmission, LabSubmission.attempt_id == LabAssessmentAttempt.id)
+                      .where(LabAssessmentAttempt.student_id == student.id, LabAssessmentAttempt.college_id == student.college_id,
+                             LabAssessmentAttempt.state == "graded")
+                      .order_by(LabSubmission.submitted_at)).all()
+    latest: Dict[str, float] = {}
+    for assessment_id, score, total in rows:          # later submissions replace earlier ones (a retry)
+        if total:
+            latest[assessment_id] = 100.0 * float(score) / float(total)
+    return list(latest.values())
+
+
+def with_lab_assessments(skills: Dict[str, int], pcts: List[float]) -> Dict[str, int]:
+    if not pcts:
+        return skills
+    avg = sum(pcts) / len(pcts)
+    out = dict(skills)
+    out[LAB_SKILL] = int(round((1 - LAB_SHARE) * skills.get(LAB_SKILL, 0) + LAB_SHARE * avg))
+    return out
+
+
 def has_complete_inputs(db: Session, student: Student, cfg: Optional[ReadinessConfig] = None) -> bool:
     """Apply the existing readiness disclosure evidence requirements to new calculations."""
     config = cfg or get_config(db, student.college_id)
     weights = config.weights or DEFAULT_WEIGHTS
-    skills = student_skills(db, student)
+    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))   # what compute_snapshot scores (L34)
     if any(not 0 <= skills.get(key, -1) <= 100 for key in weights if key != "attendance"):
         return False
     return "attendance" not in weights or bool(db.scalar(
@@ -149,7 +180,7 @@ def compute_snapshot(db: Session, student: Student, snapshot_date: Optional[date
     cfg = get_config(db, student.college_id)
     weights = cfg.weights or DEFAULT_WEIGHTS
     day = snapshot_date or datetime.date.today()
-    skills = student_skills(db, student)
+    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))
     breakdown = compute_breakdown(skills, student.attendance_pct, weights)
     score = int(round(sum(r["contribution"] for r in breakdown)))
     before = _month_ago_score(db, student, day)

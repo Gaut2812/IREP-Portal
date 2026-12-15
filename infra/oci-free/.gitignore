@@ -1,0 +1,11 @@
+# OpenTofu state holds instance details and the tenancy OCID; variables hold the API key path and admin IP.
+tofu/.terraform/
+tofu/.terraform.lock.hcl
+tofu/*.tfstate
+tofu/*.tfstate.*
+tofu/terraform.tfvars
+tofu/*.auto.tfvars
+# Ansible inventory names the real host
+ansible/inventory.ini
+# Spike output before it is reviewed and copied into docs/labs
+scripts/out/

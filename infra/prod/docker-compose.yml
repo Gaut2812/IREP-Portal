@@ -151,6 +151,7 @@ services:
       dockerfile: infra/prod/web.Dockerfile
       args:
         NEXT_PUBLIC_API_URL: https://${APP_DOMAIN}/api/v1
+        NEXT_PUBLIC_LABS_V15: ${LABS_V15:-false}        # see .env.example: needs the real lab-agent here
     restart: unless-stopped
     depends_on: [api]
     logging: *logging

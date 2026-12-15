@@ -71,6 +71,8 @@ def test_development_defaults_are_refused_in_production():
     ({"GRAPH_CLIENT_SECRET": ""}, "LIVE_CLASS_ADAPTER=teams needs"),
     ({"LIVE_CLASS_ADAPTER": "fake"}, "LIVE_CLASS_ADAPTER must be teams"),
     ({"KEYCLOAK_URL": "http://id.example.in"}, "KEYCLOAK_URL must be the https"),
+    ({"ALLOW_DEMO_ADAPTERS": "judge0,study_buddy", "LAB_ADAPTER": "jupyterhub", "JUPYTERHUB_URL": "http://hub:8000",
+      "JUPYTERHUB_API_TOKEN": "t"}, "FORGE_ADAPTER must be forgejo"),
 ])
 def test_each_unsafe_setting_is_named(over, needle):
     assert any(needle in p for p in problems(_prod(**over))), problems(_prod(**over))

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect } from "react";
+import React, { createContext, useCallback, useContext, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 import en from "@/locales/en.json";
@@ -56,7 +56,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setLanguage(next);
   };
 
-  const t = (path: string): string => {
+  // Stable while the language is unchanged: pages list `t` in effect dependencies, so a new function on every
+  // provider render (e.g. when the signed-in user loads) made them fetch their data again.
+  const t = useCallback((path: string): string => {
     const keys = path.split(".");
     let current = translations[language];
     for (const k of keys) {
@@ -76,7 +78,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
     return typeof current === "string" ? current : path;
-  };
+  }, [language]);
 
   return (
     <LanguageContext.Provider value={{ language, canUseTamil, setLanguage, toggleLanguage, t }}>

@@ -40,6 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Copied from the installed editor at build time
+# Copied from node_modules before dev and build (scripts/prepare-browser-assets.mjs)
 /public/monaco/
 /public/pglite/

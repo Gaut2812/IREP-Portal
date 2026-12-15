@@ -69,7 +69,7 @@ Screen specs live in `docs/screens/` (one file per screen, written before the sc
 | L31 | 14 At-risk | 18, 15 | One way | A flag creates a parent call and alert; the parent sees it in messages and the overview | Flag action | PDF | active |
 | L32 | 26 Student certificates | 27 Parent certificates | One way | Read-only copy of earned certificates | Certificate verified | Inferred | active |
 | L33 | 11 My courses | 12 Dashboard | One way | Course progress feeds the skill bars | Lesson progress | Inferred | active |
-| L34 | 24, 23, 30, 36 and attendance (09) | 12, 13, 14, 15, 19, 39 | One way | One readiness score and band shown everywhere | Nightly and on events | PDF | active |
+| L34 | 24, 23, 30, 36, graded lab assessments (29) and attendance (09) | 12, 13, 14, 15, 19, 39 | One way | One readiness score and band shown everywhere | Nightly and on events | PDF | active |
 | L35 | All data | 19, 39 College monitoring and 28, 20 IREP reports | One way | Affiliation-scoped readiness and aggregates. No trainer notes, private learning records or chats | On read | PDF | active |
 | L36 | 47 Usage and billing | 29, 25, 08 | One way | Quotas for lab hours, AI calls and recording storage | Every metered use | Gap fix | active |
 | L37 | 46 Content library | 22, 24, 44 | One way | Question bank, problem bank, notification templates | Content published | Gap fix | active |
@@ -83,12 +83,19 @@ L38 is `active` for the audit writer that already records sensitive actions. Scr
 
 The Master Plan reserved L40–L43 for the labs track. `docs/labs/LABS_FRONTEND_PLAN.md` §13 defines them; each turns `active` in the milestone that adds its tagged test (L40 and L41 in M6, L42 in M7, L43 in M9). Screen 50 is the trainer Lab board (`/trainer/labs`).
 
+Labs frontend v1.5 (2026-12-12): the REST and WebSocket contract is `apps/web/contracts/labs.openapi.yaml` and `labs.ws.md`, mounted at `/api/v1/labs`. **L34 extension, decided 2026-12-12:** graded lab assessment scores (29, set on 50) feed the readiness score, weighted like practice tests; practice labs never do. The readiness job reads them: the latest graded submission per assessment makes up a third of the Cloud & DevOps component (`services/readiness.py`, nightly), and `GET /api/v1/labs/students/{id}/lab-readiness-input` serves the inputs.
+
 | ID | From | To | Direction | What moves | Trigger | Basis | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| L40 | 50 Lab board | 29 Virtual labs | One way | A published lab assessment appears under "Assigned by your trainer" (title, tasks, window, time limit) | Trainer publishes; opens on schedule | Labs plan | planned |
-| L41 | 29 Virtual labs | 50 Lab board | Both | Up: submission, task results, auto-submit, interruption. Down: feedback, score change, retry, resolution | Submit, time up, lab lost; trainer saves | Labs plan | planned |
-| L42 | 29 Virtual labs | 50 Lab board | Both | Up: live status (practice or assessment, tasks passed, idle, time left). Down: message, extend, stop with note, read-only view the student can see | Session events; trainer action | Labs plan | planned |
-| L43 | 29 Virtual labs | 47 Usage and billing, 50 Lab board | One way | Practice minutes (quota, billed) and assessment minutes (`lab_minutes_assessment`, not billed); failed launches | Every session end | Labs plan | planned |
+| L40 | 50 Lab board | 29 Virtual labs | One way | A published lab assessment appears under "Assigned by your trainer" (title, tasks, window, time limit) | Trainer publishes; opens on schedule | Labs plan | active |
+| L41 | 29 Virtual labs | 50 Lab board | Both | Up: submission, task results, auto-submit, interruption. Down: feedback, score change, retry, resolution | Submit, time up, lab lost; trainer saves | Labs plan | active |
+| L42 | 29 Virtual labs | 50 Lab board | Both | Up: live status (practice or assessment, tasks passed, idle, time left). Down: message, extend, stop with note, read-only view the student can see | Session events; trainer action | Labs plan | active |
+| L43 | 29 Virtual labs | 47 Usage and billing, 50 Lab board | One way | Practice minutes (quota, billed) and assessment minutes (`lab_minutes_assessment`, not billed); failed launches | Every session end | Labs plan | active |
+| L45 | 50 Lab board (track published) | 29 Virtual labs (track catalogue) | One way | A published project track and its milestones appear in the catalogue, with lock reasons from L48 | Track published (seed or trainer) | Real-world labs spec v1.6 | planned |
+| L46 | 29 Virtual labs (milestone check) | 50 Lab board | One way | Milestone task results, best score, completion per student and batch | Check button; milestone completed | Real-world labs spec v1.6 | planned |
+| L47 | 29 Virtual labs (graded milestones) | 39 Placement readiness (L34) | One way | Graded milestone scores join lab assessment scores in the readiness input | Nightly readiness job | Real-world labs spec v1.6 | planned |
+| L48 | Trainer batch settings (Labs, Calendar) | 29 Virtual labs (track catalogue) | One way | Batch semester, term dates, early unlocks and GitHub publish setting decide what a student can start | Trainer saves; batch promoted | Real-world labs spec v1.6 | planned |
+| L49 | 29 Virtual labs (completed track) | Student portfolio, GitHub | One way | A completed track's repo is published to the student's own GitHub after a secret scan | Student clicks Publish | Real-world labs spec v1.6 | planned |
 
 Extended by the labs plan: L08 also carries extra lab time and multi-node lab requests; L34 adds lab assessment scores (practice never counts); L35 adds lab assessment averages and lab hours as aggregates.
 

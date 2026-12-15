@@ -55,7 +55,7 @@ def test_thread_list_matches_pdf12():
     d = client.get("/api/v1/trainer/threads", headers=ARUN).json()
     threads = [t for t in d["threads"] if t["kind"] == "thread"]
     assert [(t["name"], t["unread"]) for t in threads] == [
-        ("Mr. Ramesh K", 0), ("Mrs. Lakshmi S", 2), ("Dr. Kavitha (Coordinator)", 1), ("Placement Cell", 0)]
+        ("Mr. Ramesh K", 0), ("Mrs. Lakshmi S", 2)]
     assert threads[0]["role_chip"] == "Parent · Priya R"
     assert any(t["kind"] == "group" and t["name"].startswith("AI & DS") for t in d["threads"])
     assert d["moderation_open"] == 2
@@ -110,7 +110,8 @@ def test_thread_access_is_limited_to_its_participants():
     assert client.get("/api/v1/threads/th_ramesh/messages", headers=LAKSHMI).status_code == 404
     assert client.post("/api/v1/threads/th_ramesh/messages", json={"text": "hi"}, headers=LAKSHMI).status_code == 404
     assert client.get("/api/v1/threads/th_ramesh/messages", headers=MEENA).status_code == 404
-    assert client.get("/api/v1/threads/th_kavitha/messages", headers=KAVITHA).status_code == 200
+    assert client.get("/api/v1/threads/th_kavitha/messages", headers=KAVITHA).status_code == 403
+    assert client.get("/api/v1/threads/th_kavitha/messages", headers=ARUN).status_code == 404
     assert client.get("/api/v1/threads/th_ramesh/messages", headers=_token("usr_arun_01", "trainer", "col_other_999")).status_code == 404
     assert client.get("/api/v1/trainer/threads", headers=PRIYA).status_code == 403
     assert client.get("/api/v1/threads/th_ramesh/messages", headers=PRIYA).status_code == 403

@@ -7,8 +7,9 @@ from sqlalchemy import select
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, get_password_hash
 from models.schema import (
-    Batch, BatchTrainer, Branch, College, Course, DiscussionGroup, GroupMember, GroupMessage, Lesson,
-    Notification, ProgramBatch, SessionItem, Student, Trainer, TrainingProgram, User,
+    Batch, BatchTrainer, Branch, College, Course, DiscussionGroup, EmployerProfile, GroupMember, GroupMessage, Lesson,
+    Notification, ProgramBatch, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, SessionItem, Student,
+    Trainer, TrainingProgram, User,
 )
 from routers.training_administration import PROGRAM_BRANCH
 from seed.repair_demo_profiles import DEMO_COLLEGE, local_demo_database
@@ -39,6 +40,15 @@ def seed_native_training(db):
                   code="DEMOHARB", status="active")
     if college.code != "DEMOHARB":
         raise RuntimeError("The fictional college identifier is already in use")
+    coordinator_id = "usr_fictional_harbour_coordinator"
+    coordinator_email = "admin.harbour@demo.invalid"
+    coordinator = db.get(User, coordinator_id)
+    if coordinator is None:
+        coordinator = add(User, coordinator_id, college_id=college_id, name="Fictional Harbour Coordinator",
+                          email=coordinator_email, role="college_admin", hashed_password=get_password_hash("password123"))
+    if (coordinator.email, coordinator.college_id, coordinator.role) != (coordinator_email, college_id, "college_admin"):
+        raise RuntimeError("The fictional coordinator identifier is already in use")
+    employer = db.get(EmployerProfile, "emp_demo_001")
     program_branch = add(Branch, PROGRAM_BRANCH, college_id=PLATFORM_TENANT, name="IREP training", code="IREP")
     if program_branch.college_id != PLATFORM_TENANT:
         raise RuntimeError("The platform branch identifier is already in use")
@@ -83,6 +93,20 @@ def seed_native_training(db):
             add(Notification, f"ntf_fictional_training_{suffix}", college_id=affiliation, user_id=user_id,
                 kind="learning", title_en="Fictional learning course published", channel="in_app",
                 delivery_status="delivered", link="/student/courses/course_fictional_foundations")
+        profile = db.scalar(select(RecruitmentProfile).where(RecruitmentProfile.student_id == learner.id))
+        if profile is None and employer and employer.status == "verified" and employer.user_id == "usr_demo_employer":
+            now = datetime.datetime.utcnow()
+            candidate_id = f"cand_fictional_{suffix}"
+            add(RecruitmentProfile, f"rp_fictional_{suffix}", college_id=affiliation, student_id=learner.id,
+                candidate_id=candidate_id, skills="Python, SQL and testing (fictional demo)",
+                share_readiness=False, shared_at=now)
+            add(RecruitmentShortlist, f"saved_fictional_{suffix}", college_id=PLATFORM_TENANT,
+                employer_id=employer.id, candidate_id=candidate_id)
+            forwarded = suffix == "harbour"
+            add(RecruitmentRequest, f"rq_fictional_{suffix}", college_id=affiliation, employer_id=employer.id,
+                student_id=learner.id, candidate_id=candidate_id, job_title="Fictional Engineering Internship",
+                message="Sample opportunity for the fictional training cohort.", status="forwarded" if forwarded else "requested",
+                forwarded_at=now if forwarded else None)
 
     for suffix, title, status in (("foundations", "Engineering problem solving", "published"),
                                   ("draft", "Planning a prototype", "draft")):

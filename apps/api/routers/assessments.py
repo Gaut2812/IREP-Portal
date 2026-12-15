@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.security import PLATFORM_TENANT, TokenPayload, require_role
-from core.tenant import get_trainer_batch_ids, get_trainer_for_user, get_user_name
+from core.tenant import get_trainer_for_user, get_user_name
 from models.schema import (Batch, CodingHintUsage, CodingProblem, CodingSubmission, DriveRound, PracticeQuestion, PracticeTest, ProctorEvent, Student,
                            TestAttempt, TestCase, User)
 from services.audit import record_audit
+from services.assessments import trainer_items
 from services.notifications import notify_user
+from services.training_scope import assigned_batches, batch_students
 
 router = APIRouter(tags=["Assessments"])
 TRAINER = require_role(["trainer"])
@@ -155,15 +157,15 @@ def _row(kind: str, item, batch_names: dict) -> dict:
 # ------------------------------------------------------------------ Screen 22 (trainer)
 
 def _mine(db: Session, user: TokenPayload) -> List[str]:
-    return get_trainer_batch_ids(get_trainer_for_user(user, db), db)
+    trainer = get_trainer_for_user(user, db)
+    return list(db.scalars(assigned_batches(trainer).with_only_columns(Batch.id)))
 
 
 def _item(db: Session, kind: str, item_id: str, user: TokenPayload):
     model = KINDS.get(kind)
     if model is None:
         raise HTTPException(status_code=404, detail="Not found")
-    item = db.execute(select(model).where(model.id == item_id, model.college_id == user.college_id,
-                                          model.status != DELETED)).scalar_one_or_none()
+    item = db.scalar(trainer_items(model, user).where(model.id == item_id))
     if item is None:
         raise HTTPException(status_code=404, detail="Not found")
     return item
@@ -177,11 +179,9 @@ DELETED = "deleted"
 @router.get("/trainer/assessments")
 def list_assessments(current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     mine = _mine(db, current_user)
-    names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == current_user.college_id)).all())
-    probs = db.execute(select(CodingProblem).where(CodingProblem.college_id == current_user.college_id, CodingProblem.status != DELETED)
-                       .order_by(CodingProblem.title)).scalars().all()
-    tests = db.execute(select(PracticeTest).where(PracticeTest.college_id == current_user.college_id, PracticeTest.status != DELETED)
-                       .order_by(PracticeTest.title)).scalars().all()
+    names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.id.in_(mine))).all())
+    probs = db.scalars(trainer_items(CodingProblem, current_user).order_by(CodingProblem.title)).all()
+    tests = db.scalars(trainer_items(PracticeTest, current_user).order_by(PracticeTest.title)).all()
     return {"batches": [{"id": b, "name": names.get(b, b)} for b in mine],
             "problems": [_row("problem", p, names) for p in probs], "tests": [_row("test", t, names) for t in tests]}
 
@@ -244,18 +244,18 @@ def publish(kind: str, item_id: str, req: PublishIn, current_user: TokenPayload 
     item.published_at = item.published_at or datetime.datetime.utcnow()
     if due_at:
         item.due_at = due_at
-    students = db.execute(select(Student.user_id).where(Student.college_id == current_user.college_id,
-                                                         Student.batch_id.in_(sorted(new_targets) or ["_"]))).scalars().all()
+    students = db.scalars(batch_students().with_only_columns(Student.user_id)
+                          .where(Student.batch_id.in_(new_targets))).all()
     link = f"/student/coding/{item.id}" if kind == "problem" else f"/student/tests/{item.id}"
     due = f" · due {item.due_at.strftime('%d %b %H:%M')}" if item.due_at else ""
     for uid in students:
         if uid:
             notify_user(db, uid, f"New {'coding problem' if kind == 'problem' else 'practice test'}: {item.title}", f"From your trainer{due}",
                         title_ta=f"புதிய {'கோடிங் கணக்கு' if kind == 'problem' else 'பயிற்சித் தேர்வு'}: {item.title}",
-                        kind="assessment", link=link, college_id=current_user.college_id)
+                        kind="assessment", link=link)
     record_audit(db, current_user, "assessment.published", kind, item.id, {"batches": sorted(chosen), "notified": len(students)})
     db.commit()
-    names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == current_user.college_id)).all())
+    names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.id.in_(mine))).all())
     return {**_row(kind, item, names), "notified": len(students)}
 
 
@@ -318,9 +318,10 @@ def results(kind: str, item_id: str, current_user: TokenPayload = Depends(TRAINE
     item = _item(db, kind, item_id, current_user)
     mine = _mine(db, current_user)
     reach = mine if item.batch_ids is None else [b for b in mine if b in item.batch_ids]
-    rows = db.execute(select(Student, User.name).join(User, User.id == Student.user_id)
-                      .where(Student.college_id == current_user.college_id, Student.batch_id.in_(reach or ["_"]))
-                      .order_by(User.name)).all()
+    roster = batch_students().add_columns(User.name).where(Student.batch_id.in_(reach))
+    if item.batch_ids is None:
+        roster = roster.where(Student.college_id == item.college_id)
+    rows = db.execute(roster.order_by(User.name, Student.id)).all()
     ids = [s.id for s, _ in rows]
     out = []
     if kind == "problem":
@@ -424,10 +425,9 @@ def bank_add_test(req: TestIn, current_user: TokenPayload = Depends(STAFF), db: 
 @router.get("/student/tests")
 def student_tests(current_user: TokenPayload = Depends(require_role(["student"])), db: Session = Depends(get_db)):
     """Practice tests published to the student's batch (L13), with the best submitted attempt."""
-    from services.assessments import caller_student, visible_to
+    from services.assessments import caller_student, student_items
     me = caller_student(db, current_user)
-    tests = [t for t in db.execute(select(PracticeTest).where(PracticeTest.college_id == current_user.college_id)
-                                   .order_by(PracticeTest.title)).scalars() if visible_to(t, me)]
+    tests = student_items(db, PracticeTest, me)
     best = {}
     if me is not None:
         for a in db.execute(select(TestAttempt).where(TestAttempt.student_id == me.id, TestAttempt.status == "submitted",

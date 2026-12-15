@@ -9,7 +9,7 @@ from starlette.requests import Request
 from core.database import Base
 from core.security import PLATFORM_TENANT, TokenPayload
 from models.schema import Batch, BatchTrainer, Branch, College, Notification, Student, StudentApplication, Trainer, User
-from routers import admin_colleges, assessments, content_library, discussions, live, placement_readiness, schedule
+from routers import admin_colleges, assessments, content_library, discussions, live, placement_readiness, projects, schedule
 from routers import student as student_routes
 from routers import student_onboarding, trainer_batches, trainer_courses, training_administration
 from services.courses import visible_courses
@@ -96,6 +96,23 @@ def test_cross_college_onboarding_courses_and_discussions():
 
         target = students[1]
         learner = TokenPayload(sub=target.user_id, college_id=target.college_id, role="student")
+        assessment_id = assessments.create_test(assessments.TestIn(
+            title="Shared cohort assessment", duration_min=10, questions=[assessments.QuestionIn(
+                question_text="Which integer is even?", option_a="2", option_b="3", option_c="5",
+                option_d="7", correct_option="A",
+            )],
+        ), trainer, db)["id"]
+        assessments.publish("test", assessment_id, assessments.PublishIn(batch_ids=[batch_id]), trainer, db)
+        assert [item["id"] for item in assessments.student_tests(learner, db)["tests"]] == [assessment_id]
+        attempt_id = student_routes.start_or_resume_attempt(assessment_id, learner, db)["attempt_id"]
+        result = student_routes.submit_practice_test(
+            attempt_id, student_routes.SubmitTestRequest(answers={"1": "A"}), learner, db,
+        )
+        assert result["score"] == 1 and result["questions_review"] == []
+        assert assessments.results("test", assessment_id, trainer, db)["summary"]["done"] == 1
+        with pytest.raises(HTTPException) as error:
+            assessments.results("test", assessment_id, outsider, db)
+        assert error.value.status_code == 404
         draft = trainer_courses.create(trainer_courses.CourseIn(
             batch_id=batch_id, title="Structured problem solving", description="Engineering practice", skill_key="dsa",
         ), trainer, db)
@@ -149,6 +166,7 @@ def test_cross_college_onboarding_courses_and_discussions():
         with pytest.raises(HTTPException) as error:
             live._session_for_user(session_id, learner, db)
         assert error.value.status_code == 404
+        assert assessments.student_tests(learner, db)["tests"] == []
     engine.dispose()
 
 
@@ -201,4 +219,27 @@ def test_directory_can_open_without_mou_and_assessment_has_a_single_attempt():
         with pytest.raises(HTTPException) as error:
             student_routes.start_or_resume_attempt(test_id, learner, db)
         assert error.value.status_code == 409
+        db.rollback()
+
+        team = projects.create_project(projects.ProjectIn(
+            name="Fictional project team", project_title="Prototype a service", member_ids=["st"]
+        ), teacher, db)
+        task_id = projects.add_task(team["id"], projects.TaskIn(
+            title="Write a prototype", due_on=datetime.date.today(), assignee_student_id="st"
+        ), teacher, db)["task_id"]
+        projects.move(task_id, projects.MoveRequest(column="in_progress"), learner, db)
+        with pytest.raises(HTTPException) as error:
+            projects.move(task_id, projects.MoveRequest(column="code_review"), learner, db)
+        assert error.value.status_code == 422
+        db.rollback()
+        projects.move(task_id, projects.MoveRequest(column="code_review", submission="Implemented the prototype."), learner, db)
+        with pytest.raises(HTTPException) as error:
+            projects.move(task_id, projects.MoveRequest(column="done"), learner, db)
+        assert error.value.status_code == 409
+        db.rollback()
+        projects.move(task_id, projects.MoveRequest(column="done", feedback="The prototype meets the requirements."), teacher, db)
+        board = projects.get_board(team["id"], learner, db)
+        task = next(column for column in board["columns"] if column["key"] == "done")["tasks"][0]
+        assert task["due_on"] == datetime.date.today().isoformat()
+        assert task["work_submissions"][0]["feedback"] == "The prototype meets the requirements."
     engine.dispose()

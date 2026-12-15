@@ -7126,6 +7126,10 @@ export interface components {
             column: string;
             /** Position */
             position?: number | null;
+            /** Submission */
+            submission?: string | null;
+            /** Feedback */
+            feedback?: string | null;
         };
         /** NextSprintIn */
         NextSprintIn: {
@@ -7710,6 +7714,8 @@ export interface components {
              * @default false
              */
             unassign: boolean;
+            /** Due On */
+            due_on?: string | null;
         };
         /** TaskIn */
         TaskIn: {
@@ -7727,6 +7733,8 @@ export interface components {
             story_points: number;
             /** Assignee Student Id */
             assignee_student_id?: string | null;
+            /** Due On */
+            due_on?: string | null;
         };
         /** TemplateIn */
         TemplateIn: {

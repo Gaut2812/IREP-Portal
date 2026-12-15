@@ -6,9 +6,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from core.security import TokenPayload
-from models.schema import (
-    Batch, BatchTrainer, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer,
-)
+from models.schema import Batch, Student, SessionItem, SessionAttendance, PullRequest, AtRiskFlag, User, Trainer
 from services.at_risk import ACTION_LABEL, get_rules
 from services.training_scope import assigned_batches, batch_students
 
@@ -68,8 +66,11 @@ def build_trainer_dashboard(db: Session, trainer: Trainer, current_user: TokenPa
     last_week_pct, _ = _attendance_for_day(db, batch_ids, att_day - datetime.timedelta(days=7))
     delta = (att_pct - last_week_pct) if (att_pct is not None and last_week_pct is not None) else None
 
-    # Pending reviews (college-wide queue) and ageing
-    pending = db.execute(select(PullRequest).where(PullRequest.college_id == college_id, PullRequest.status == "pending")).scalars().all()
+    # An unrelated learner's pending work should never affect a trainer's counters.
+    pending = db.scalars(select(PullRequest).where(
+        PullRequest.college_id == college_id, PullRequest.status == "pending",
+        PullRequest.author_id.in_(select(roster.c.id)),
+    )).all()
     older = len([p for p in pending if p.created_at and (now - p.created_at) > datetime.timedelta(days=2)])
 
     # At-risk flags in the trainer's batches

@@ -388,6 +388,8 @@ class SprintTask(TenantModel):
     position: Mapped[int] = mapped_column(Integer, default=0)
     assignee_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_by_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # None: the trainer or the seed
+    due_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    work_submissions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 # Screen 36: Mock Interviews
 class MockInterview(TenantModel):

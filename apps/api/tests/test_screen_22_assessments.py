@@ -109,7 +109,7 @@ def test_test_goes_down_and_the_score_comes_back():
 
 def test_publishing_guards():
     pid = client.post("/api/v1/trainer/assessments/problems", json=PROBLEM, headers=ARUN).json()["id"]
-    assert client.post(f"/api/v1/trainer/assessments/problem/{pid}/publish", json={"batch_ids": [PRIYA_BATCH]}, headers=MEENA).status_code == 403
+    assert client.post(f"/api/v1/trainer/assessments/problem/{pid}/publish", json={"batch_ids": [PRIYA_BATCH]}, headers=MEENA).status_code == 404
     past = (datetime.datetime.now() - datetime.timedelta(hours=1)).isoformat()
     assert client.post(f"/api/v1/trainer/assessments/problem/{pid}/publish", json={"batch_ids": [PRIYA_BATCH], "due_at": past}, headers=ARUN).status_code == 422
     assert client.get(f"/api/v1/trainer/assessments/problem/{pid}/results", headers=_h("usr_arun_01", "trainer", "col_other_test")).status_code in (403, 404)

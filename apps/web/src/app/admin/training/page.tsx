@@ -163,7 +163,7 @@ function Training() {
         });
       }}>
         <fieldset disabled={busy || !selectedBatch.active} className="flex flex-wrap items-end gap-3">
-          <Field label="Trainer"><Select name="trainer" required defaultValue="">
+          <Field label="Trainer"><Select name="trainer" aria-label="Trainer" required defaultValue="">
             <option value="">Select a trainer</option>
             {trainers.filter((trainer) => !selectedBatch.trainers.some((assigned) => assigned.id === trainer.id))
               .map((trainer) => <option key={trainer.id} value={trainer.id}>{trainer.name}</option>)}

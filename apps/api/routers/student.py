@@ -26,7 +26,7 @@ from schemas.coding import (
     CodingSubmissionPublic, SubmissionResultPublic
 )
 
-from services.assessments import caller_student, get_for_caller, visible_to
+from services.assessments import caller_student, get_for_caller, student_items, trainer_items
 from core.security import normalize_role
 
 router = APIRouter(prefix="/student", tags=["Student Screens"])
@@ -104,10 +104,11 @@ CURRICULUM_ORDER = [
     "prob_course_schedule"
 ]
 
-def _get_ordered_problems(db: Session, college_id: str):
-    all_probs = db.execute(
-        select(CodingProblem).where(CodingProblem.college_id == college_id, CodingProblem.status != "deleted")
-    ).scalars().all()
+def _get_ordered_problems(db: Session, user: TokenPayload):
+    if normalize_role(user.role) == "student":
+        all_probs = student_items(db, CodingProblem, caller_student(db, user))
+    else:
+        all_probs = db.scalars(trainer_items(CodingProblem, user)).all()
     order_map = {pid: i for i, pid in enumerate(CURRICULUM_ORDER)}
     return sorted(all_probs, key=lambda p: order_map.get(p.id, 999))
 
@@ -126,10 +127,7 @@ def list_coding_problems(
     current_user: TokenPayload = Depends(require_role(["student", "trainer", "college_admin"])),
     db: Session = Depends(get_db)
 ):
-    ordered_probs = _get_ordered_problems(db, current_user.college_id)
-    if normalize_role(current_user.role) == "student":           # screen 22 publishing (L13)
-        me = caller_student(db, current_user)
-        ordered_probs = [p for p in ordered_probs if visible_to(p, me)]
+    ordered_probs = _get_ordered_problems(db, current_user)
 
     # Query solved problems for this student
     accepted_submissions = db.execute(
@@ -168,7 +166,7 @@ def resume_coding_problem(
     me = caller_student(db, current_user)
     if me is None:
         raise HTTPException(status_code=404, detail="Student profile not found")
-    problems = [p for p in _get_ordered_problems(db, current_user.college_id) if visible_to(p, me)]
+    problems = _get_ordered_problems(db, current_user)
     if not problems:
         return {"problem_id": None}
     ids = {p.id for p in problems}
@@ -200,7 +198,7 @@ def get_coding_problem(
             detail=f"Coding problem '{problem_id}' not found for tenant '{current_user.college_id}'"
         )
     
-    ordered_all = _get_ordered_problems(db, current_user.college_id)
+    ordered_all = _get_ordered_problems(db, current_user)
     curr_idx = next((i for i, p in enumerate(ordered_all) if p.id == prob.id), -1)
     prev_prob = ordered_all[curr_idx - 1] if curr_idx > 0 else None
     next_prob = ordered_all[curr_idx + 1] if 0 <= curr_idx < len(ordered_all) - 1 else None
@@ -406,7 +404,7 @@ def run_code_sample(
     sample_cases = db.execute(
         select(TestCase).filter_by(
             problem_id=prob.id,
-            college_id=current_user.college_id,
+            college_id=prob.college_id,
             is_hidden=False
         ).order_by(TestCase.test_order)
     ).scalars().all()
@@ -521,7 +519,7 @@ def submit_code(
     all_cases = db.execute(
         select(TestCase).filter_by(
             problem_id=prob.id,
-            college_id=current_user.college_id
+            college_id=prob.college_id
         ).order_by(TestCase.test_order)
     ).scalars().all()
 
@@ -612,7 +610,7 @@ def submit_code(
     msg = f"{execution.tests_passed} / {execution.tests_total} hidden tests passed" if execution.status == "Accepted" else f"{execution.tests_passed} / {execution.tests_total} tests passed"
 
     # Next problem in sequence
-    ordered_all = _get_ordered_problems(db, current_user.college_id)
+    ordered_all = _get_ordered_problems(db, current_user)
     curr_idx = next((i for i, p in enumerate(ordered_all) if p.id == prob.id), -1)
     next_prob = ordered_all[curr_idx + 1] if 0 <= curr_idx < len(ordered_all) - 1 else None
 

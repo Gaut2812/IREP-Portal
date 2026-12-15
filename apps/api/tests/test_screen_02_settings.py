@@ -155,23 +155,10 @@ def test_student_search_is_tenant_scoped(college):
     assert any(s["id"] == "std_priya_01" for s in demo)
 
 
-@pytest.mark.link("L27")
-def test_data_request_round_trip_02_to_48_and_back(college):
-    h, tag = college["h"], college["code"].lower()
-    br = client.post("/api/v1/college/branches", json={"name": "Computer Science", "code": "CSE"}, headers=h).json()["id"]
-    client.post("/api/v1/college/batches", json={"branch_id": br, "short_name": "CSE-A", "semester": 4, "academic_year": "2026-27"}, headers=h)
-    csv = ("register_no,name,email,phone,branch_code,batch,semester,parent_name,parent_phone\n"
-           f"R{tag}1,Nila V,nila.{tag}@stu.example,,CSE,CSE-A,4,,\n")
-    client.post("/api/v1/college/students/import?dry_run=false", files={"file": ("s.csv", csv.encode(), "text/csv")}, headers=h)
-    sid = client.get(f"/api/v1/college/students?search=R{tag}1", headers=h).json()["students"][0]["id"]
-
-    rid = client.post("/api/v1/college/data-requests", json={"student_id": sid, "kind": "export",
-                                                             "reason": "Student requested a copy of their data"}, headers=h).json()["id"]
-    assert client.post(f"/api/v1/admin/data-requests/{rid}/complete", headers=STAFF).json()["status"] == "in_progress"
-    outbox.dispatch_pending(SessionLocal, limit=100_000)
-    mine = next(i for i in client.get("/api/v1/college/data-requests", headers=h).json()["items"] if i["id"] == rid)
-    assert mine["status"] == "completed" and mine["has_export"]
-    assert client.get(f"/api/v1/college/data-requests/{rid}/export", headers=h).json()["profile"]["name"] == "Nila V"
+def test_college_cannot_create_or_read_private_data_requests(college):
+    assert client.post("/api/v1/college/data-requests", json={"student_id": "std_priya_01", "kind": "export",
+                        "reason": "Student requested a copy of their data"}, headers=college["h"]).status_code == 403
+    assert client.get("/api/v1/college/data-requests", headers=college["h"]).status_code == 403
 
 
 @pytest.mark.parametrize("headers", [

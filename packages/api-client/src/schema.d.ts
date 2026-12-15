@@ -1420,7 +1420,7 @@ export interface paths {
         };
         /**
          * My Mentees
-         * @description Students I mentor (open flags where I am the mentor), any batch of my college.
+         * @description Students I mentor with a valid current membership.
          */
         get: operations["my_mentees_api_v1_trainer_mentees_get"];
         put?: never;

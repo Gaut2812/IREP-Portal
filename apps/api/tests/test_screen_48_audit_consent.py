@@ -170,13 +170,14 @@ def test_consent_only_for_own_child_or_self(support_session):
 
 # ---- data requests (L27 return path to 02 is planned until 02 exists) ------
 
+@pytest.mark.link("L27")
 def test_export_request_end_to_end(throwaway_student):
-    r = client.post("/api/v1/college/data-requests", json={"student_id": throwaway_student, "kind": "export",
-                                                           "reason": "Student asked for a copy of their data"}, headers=KAVITHA)
-    assert r.status_code == 201 and r.json()["status"] == "received" and r.json()["days_left"] == 30
+    r = client.post("/api/v1/me/data-requests", json={"student_id": throwaway_student, "kind": "export",
+                                                           "reason": "Student asked for a copy of their data"}, headers=RAMESH)
+    assert r.status_code == 201 and r.json()["status"] == "received" and r.json()["due_on"] == (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
     rid = r.json()["id"]
-    assert client.post("/api/v1/college/data-requests", json={"student_id": throwaway_student, "kind": "export",
-                                                              "reason": "Duplicate of the same request"}, headers=KAVITHA).status_code == 409
+    assert client.post("/api/v1/me/data-requests", json={"student_id": throwaway_student, "kind": "export",
+                                                              "reason": "Duplicate of the same request"}, headers=RAMESH).status_code == 409
     queue = client.get("/api/v1/admin/data-requests", headers=STAFF).json()["items"]
     assert queue[0]["status"] in ("received", "in_progress") and any(i["id"] == rid for i in queue)
     db = SessionLocal()
@@ -186,29 +187,29 @@ def test_export_request_end_to_end(throwaway_student):
         db.close()
 
     assert client.post(f"/api/v1/admin/data-requests/{rid}/complete", headers=STAFF).json()["status"] == "in_progress"
-    assert client.get(f"/api/v1/college/data-requests/{rid}/export", headers=KAVITHA).status_code == 409   # not built yet
+    assert client.get(f"/api/v1/me/data-requests/{rid}/export", headers=RAMESH).status_code == 409   # not built yet
     _drain()                                                       # the outbox builds the file after commit
-    mine = next(i for i in client.get("/api/v1/college/data-requests", headers=KAVITHA).json()["items"] if i["id"] == rid)
+    mine = next(i for i in client.get("/api/v1/me/data-requests", headers=RAMESH).json()["items"] if i["id"] == rid)
     assert mine["status"] == "completed" and mine["has_export"] is True
-    dl = client.get(f"/api/v1/college/data-requests/{rid}/export", headers=KAVITHA)
+    dl = client.get(f"/api/v1/me/data-requests/{rid}/export", headers=RAMESH)
     assert dl.status_code == 200 and dl.json()["profile"]["register_no"].startswith("TMP")
-    assert client.get(f"/api/v1/college/data-requests/{rid}/export", headers=OTHER_COLLEGE_ADMIN).status_code == 404
+    assert client.get(f"/api/v1/me/data-requests/{rid}/export", headers=LAKSHMI).status_code == 404
     assert client.post(f"/api/v1/admin/data-requests/{rid}/complete", headers=STAFF).status_code == 409
     db = SessionLocal()
     try:
-        assert db.execute(select(Notification).where(Notification.user_id == "usr_kavitha_01", Notification.title_en == "Data export ready")).first()
+        assert db.execute(select(Notification).where(Notification.user_id == "usr_ramesh_01", Notification.title_en == "Data export ready", Notification.link == "/parent/consent")).first()
     finally:
         db.close()
 
 
 def test_deletion_anonymises_and_rejection_needs_a_reason(throwaway_student):
-    other = client.post("/api/v1/college/data-requests", json={"student_id": throwaway_student, "kind": "export",
-                                                               "reason": "Wrong student selected by mistake"}, headers=KAVITHA).json()["id"]
+    other = client.post("/api/v1/me/data-requests", json={"student_id": throwaway_student, "kind": "export",
+                                                               "reason": "Wrong student selected by mistake"}, headers=RAMESH).json()["id"]
     assert client.post(f"/api/v1/admin/data-requests/{other}/reject", json={"reason": ""}, headers=STAFF).status_code == 422
     assert client.post(f"/api/v1/admin/data-requests/{other}/reject", json={"reason": "Raised for the wrong student"}, headers=STAFF).json()["status"] == "rejected"
 
-    rid = client.post("/api/v1/college/data-requests", json={"student_id": throwaway_student, "kind": "deletion",
-                                                             "reason": "Student left the programme and asked for deletion"}, headers=KAVITHA).json()["id"]
+    rid = client.post("/api/v1/me/data-requests", json={"student_id": throwaway_student, "kind": "deletion",
+                                                             "reason": "Student left the programme and asked for deletion"}, headers=RAMESH).json()["id"]
     # deletions are decided by the super admin only (docs/PERMISSIONS.md)
     assert client.post(f"/api/v1/admin/data-requests/{rid}/complete", headers=STAFF).status_code == 403
     assert client.post(f"/api/v1/admin/data-requests/{rid}/reject", json={"reason": "Not ours to decide"}, headers=STAFF).status_code == 403
@@ -228,10 +229,10 @@ def test_deletion_anonymises_and_rejection_needs_a_reason(throwaway_student):
         db.close()
 
 
-def test_college_admin_only_for_own_students():
+def test_college_cannot_request_private_exports():
     assert client.post("/api/v1/college/data-requests", json={"student_id": "std_priya_01", "kind": "export",
-                                                              "reason": "Not my college's student"}, headers=OTHER_COLLEGE_ADMIN).status_code == 404
+                                                              "reason": "Not my college's student"}, headers=OTHER_COLLEGE_ADMIN).status_code == 403
     assert client.post("/api/v1/college/data-requests", json={"student_id": "std_priya_01", "kind": "export", "reason": "short"},
-                       headers=KAVITHA).status_code == 422
+                       headers=KAVITHA).status_code == 403
     assert client.post("/api/v1/college/data-requests", json={"student_id": "std_priya_01", "kind": "export",
                                                               "reason": "A parent may not raise this"}, headers=RAMESH).status_code == 403

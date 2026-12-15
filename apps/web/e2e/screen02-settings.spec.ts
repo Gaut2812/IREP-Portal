@@ -67,32 +67,12 @@ test.describe("Screen 02: College settings (/college/settings)", () => {
     await expect(page.getByTestId("set-password-lang")).toHaveCount(0);
   });
 
-  test("a data request raised here is completed on 48 and downloaded here", { tag: "@L27" }, async ({ page, browser }) => {
-    await loginAs(page, "college");
+  test("college cannot open the former privacy administration page", async ({ page }) => {
+    const { token } = await loginAs(page, "college");
     await page.goto("/college/settings");
-    await page.getByTestId("request-student").fill("Priya");
-    await page.getByTestId("student-hit").first().click();
-    await page.getByTestId("request-reason").fill("Priya asked for a copy of her portal data");
-    await page.getByTestId("request-save").click();
-    const row = page.getByTestId("college-request").filter({ hasText: "Priya R" }).first();
-    await expect(row).toContainText("Received");
-
-    // IREP staff complete it on screen 48
-    const staffCtx = await browser.newContext();
-    const sp = await staffCtx.newPage();
-    const { token } = await loginAs(sp, "admin");
-    const queue = await (await sp.request.get(`${API}/admin/data-requests?status=received`, { headers: { Authorization: `Bearer ${token}` } })).json();
-    const mine = queue.items.find((i: { student_id: string; kind: string }) => i.student_id === "std_priya_01" && i.kind === "export");
-    await sp.request.post(`${API}/admin/data-requests/${mine.id}/complete`, { headers: { Authorization: `Bearer ${token}` } });
-    await staffCtx.close();
-
-    await expect(async () => {
-      await page.reload();
-      await expect(page.getByTestId("college-request").filter({ hasText: "Priya R" }).first().getByTestId("college-request-download")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 20000 });
-    const download = page.waitForEvent("download");
-    await page.getByTestId("college-request").filter({ hasText: "Priya R" }).first().getByTestId("college-request-download").click();
-    expect((await download).suggestedFilename()).toBe("irep-export-std_priya_01.json");
+    await expect(page).toHaveURL(/\/college\/?$/);
+    const denied = await page.request.get(`${API}/college/data-requests`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(denied.status()).toBe(403);
   });
 
   test("college settings remain English", async ({ page }) => {

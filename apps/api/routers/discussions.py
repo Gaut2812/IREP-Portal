@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func, delete, update
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db, SessionLocal
 from core.security import require_role, TokenPayload, decode_access_token, websocket_user, normalize_role
 from core.tenant import get_trainer_for_user, get_trainer_batch_ids
@@ -490,14 +491,14 @@ class TermIn(BaseModel):
 
 
 @router.get("/college/moderation/terms")
-def list_terms(current_user: TokenPayload = Depends(require_role(["college_admin"])), db: Session = Depends(get_db)):
+def list_terms(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     from models.schema import ModerationTerm
     rows = db.execute(select(ModerationTerm).where(ModerationTerm.college_id == current_user.college_id).order_by(ModerationTerm.term)).scalars().all()
     return {"terms": [{"id": t.id, "term": t.term, "action": t.action} for t in rows]}
 
 
 @router.post("/college/moderation/terms", status_code=201)
-def add_term(req: TermIn, current_user: TokenPayload = Depends(require_role(["college_admin"])), db: Session = Depends(get_db)):
+def add_term(req: TermIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     from models.schema import ModerationTerm
     if req.action not in ("block", "flag"):
         raise HTTPException(status_code=422, detail="action must be block or flag")
@@ -512,7 +513,7 @@ def add_term(req: TermIn, current_user: TokenPayload = Depends(require_role(["co
 
 
 @router.delete("/college/moderation/terms/{term_id}")
-def delete_term(term_id: str, current_user: TokenPayload = Depends(require_role(["college_admin"])), db: Session = Depends(get_db)):
+def delete_term(term_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     from models.schema import ModerationTerm
     t = db.execute(select(ModerationTerm).where(ModerationTerm.id == term_id, ModerationTerm.college_id == current_user.college_id)).scalar_one_or_none()
     if t is None:

@@ -8,7 +8,8 @@ from sqlalchemy import and_, or_, select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from core.database import get_db
-from core.security import TokenPayload, require_role, is_staff, PLATFORM_TENANT, oauth2_scheme
+from core.security import TokenPayload, PLATFORM_TENANT
+from core.staff_scope import staff_only
 from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, ProgramBatch, Trainer, User, Student, AuditLog
 from services.audit import record_audit
 from services.discussion_access import add_allocated_student
@@ -17,16 +18,6 @@ from services.quotas import active_mou
 from services.training_scope import reserve_program_seat
 
 router=APIRouter(tags=["Student onboarding"])
-STAFF=require_role(["irep_admin"])
-
-def staff_only(user:TokenPayload=Depends(STAFF),db:Session=Depends(get_db),
-               token:str|None=Depends(oauth2_scheme)):
-    # No anonymous development-role fallback for application PII or approvals.
-    actual=db.get(User,user.sub)
-    if not token or not actual or not actual.is_active or not is_staff(actual.role) or actual.college_id!=PLATFORM_TENANT:
-        raise HTTPException(403,"Authenticated IREP staff account required")
-    return user
-
 class Input(BaseModel):
     model_config=ConfigDict(extra="forbid")
 

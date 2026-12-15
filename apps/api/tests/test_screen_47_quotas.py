@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import LabApproval, LabSession, MouTerm, Recording, ReportRun
 from services.quotas import can_store_recording
@@ -93,9 +94,9 @@ def test_staff_see_every_college_and_colleges_cannot_access_usage():
 
 @pytest.mark.link("L23")
 def test_mou_report_carries_usage_figures():
-    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=KAVITHA).json()["report"]["id"]
+    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=management()).json()["report"]["id"]
     try:
-        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=KAVITHA).content
+        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=management()).content
         assert b"Usage this month" in pdf and b"Lab minutes:" in pdf and b"AI Study Buddy calls:" in pdf
     finally:
         db = SessionLocal()

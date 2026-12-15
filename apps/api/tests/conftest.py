@@ -89,3 +89,33 @@ def pytest_sessionfinish(session, exitstatus):
             merged[r["test"]] = r
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"source": "pytest", "results": list(merged.values())}, f, indent=1)
+
+
+@pytest.fixture
+def authorize_records():
+    """Open real, short-lived support sessions and close only those opened by this test."""
+    from fastapi.testclient import TestClient
+    from core.security import PLATFORM_TENANT, create_access_token
+    from main import app
+    from tests.staff_helpers import management
+
+    client = TestClient(app)
+    token = create_access_token({"sub": "usr_irep_super_01", "role": "super_admin", "college_id": PLATFORM_TENANT})
+    headers = {"Authorization": f"Bearer {token}"}
+    sessions = []
+
+    def authorize(college_id="col_demo_001"):
+        result = client.post("/api/v1/admin/support-sessions", headers=headers, json={
+            "staff_user_id": "usr_irep_staff_01", "college_id": college_id, "reason": "Verify student records in test"})
+        assert result.status_code == 201, result.text
+        sessions.append(result.json()["id"])
+        return management(college_id)
+
+    yield authorize
+    for sid in sessions:
+        assert client.post(f"/api/v1/admin/support-sessions/{sid}/end", headers=headers).status_code == 200
+
+
+@pytest.fixture
+def demo_records(authorize_records):
+    return authorize_records()

@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import (Invitation, AuditLog, Batch, BatchTrainer, Branch, College, ConsentRecord, DataRequest, MouTerm, Notification, OutboxEvent,
                            ParentStudent, Student, Trainer, User)
@@ -29,14 +30,14 @@ def _login(email, password, role="college"):
 
 
 @pytest.fixture
-def college():
+def college(authorize_records):
     code = "G" + uuid.uuid4().hex[:7].upper()
     cid = client.post("/api/v1/admin/colleges", json={"name": "Settings Test College", "code": code, "city": "Salem",
                                                       "state": "Tamil Nadu"}, headers=STAFF).json()["id"]
     email = f"admin.{code.lower()}@college.example"
     r = client.post(f"/api/v1/admin/colleges/{cid}/admins", json={"name": "Dr. Admin", "email": email}, headers=STAFF).json()
     tok = _login(email, set_password(r)).json()["access_token"]
-    yield {"id": cid, "code": code, "admin_id": r["id"], "h": {"Authorization": f"Bearer {tok}"}}
+    yield {"id": cid, "code": code, "admin_id": r["id"], "h": authorize_records(cid), "monitor": {"Authorization": f"Bearer {tok}"}}
     db = SessionLocal()
     try:
         sids = list(db.execute(select(Student.id).where(Student.college_id == cid)).scalars())
@@ -77,7 +78,7 @@ def test_add_a_placement_officer_who_signs_in_to_the_college_ui(college):
                                                       "role": "irep_admin"}, headers=college["h"]).status_code == 422
     users = {u["email"]: u for u in client.get("/api/v1/college/settings", headers=college["h"]).json()["users"]}
     assert users[f"placement.{tag}@college.example"]["role"] == "placement_officer"
-    assert users[f"admin.{tag}@college.example"]["is_me"] is True
+    assert not any(u["is_me"] for u in users.values())
 
 
 def test_invite_trainer_and_map_to_batch(college):
@@ -89,7 +90,7 @@ def test_invite_trainer_and_map_to_batch(college):
     trainers = client.get("/api/v1/college/trainers", headers=headers).json()["trainers"]
     trainer_id = next(trainer["id"] for trainer in trainers if trainer["email"] == email)
     assert all(trainer["id"] != trainer_id for trainer in
-               client.get("/api/v1/college/trainers", headers=KAVITHA).json()["trainers"])
+               client.get("/api/v1/college/trainers", headers=management()).json()["trainers"])
     password = set_password(created.json())
     login = _login(email, password, role="trainer")
     assert login.status_code == 200 and login.json()["user"]["role"] == "trainer"
@@ -109,7 +110,7 @@ def test_invite_trainer_and_map_to_batch(college):
 def test_deactivation_rules_and_sign_in(college):
     tag = college["code"].lower()
     me = college["admin_id"]
-    assert client.post(f"/api/v1/college/users/{me}/deactivate", headers=college["h"]).status_code == 409   # not yourself
+    assert client.post(f"/api/v1/college/users/{me}/deactivate", headers=college["h"]).status_code == 409   # last active admin
     second = client.post("/api/v1/college/users", json={"name": "Second Admin", "email": f"second.{tag}@college.example",
                                                         "role": "college_admin"}, headers=college["h"]).json()
     set_password(second)                                        # they accepted the invitation first
@@ -134,9 +135,10 @@ def test_last_admin_cannot_be_deactivated(college):
     other = client.post("/api/v1/college/users", json={"name": "Other Admin", "email": f"other.{tag}@college.example",
                                                        "role": "college_admin"}, headers=college["h"]).json()
     other_h = {"Authorization": "Bearer " + _login(f"other.{tag}@college.example", set_password(other)).json()["access_token"]}
-    assert client.post(f"/api/v1/college/users/{college['admin_id']}/deactivate", headers=other_h).status_code == 200
+    assert client.post(f"/api/v1/college/users/{college['admin_id']}/deactivate", headers=other_h).status_code == 403
+    assert client.post(f"/api/v1/college/users/{college['admin_id']}/deactivate", headers=college["h"]).status_code == 200
     # now 'other' is the only active admin; the first admin (inactive) can't be used, and other can't remove themselves
-    assert client.post(f"/api/v1/college/users/{other['id']}/deactivate", headers=other_h).status_code == 409
+    assert client.post(f"/api/v1/college/users/{other['id']}/deactivate", headers=college["h"]).status_code == 409
 
 
 def test_branding_validation(college):
@@ -149,16 +151,16 @@ def test_branding_validation(college):
                       headers=college["h"]).status_code == 422
 
 
-def test_student_search_is_tenant_scoped(college):
+def test_student_search_is_tenant_scoped(college, demo_records):
     assert client.get("/api/v1/college/students?search=Priya", headers=college["h"]).json()["students"] == []
-    demo = client.get("/api/v1/college/students?search=Priya", headers=KAVITHA).json()["students"]
+    demo = client.get("/api/v1/college/students?search=Priya", headers=demo_records).json()["students"]
     assert any(s["id"] == "std_priya_01" for s in demo)
 
 
 def test_college_cannot_create_or_read_private_data_requests(college):
     assert client.post("/api/v1/college/data-requests", json={"student_id": "std_priya_01", "kind": "export",
-                        "reason": "Student requested a copy of their data"}, headers=college["h"]).status_code == 403
-    assert client.get("/api/v1/college/data-requests", headers=college["h"]).status_code == 403
+                        "reason": "Student requested a copy of their data"}, headers=college["monitor"]).status_code == 403
+    assert client.get("/api/v1/college/data-requests", headers=college["monitor"]).status_code == 403
 
 
 @pytest.mark.parametrize("headers", [
@@ -166,7 +168,7 @@ def test_college_cannot_create_or_read_private_data_requests(college):
     {"Authorization": "Bearer " + create_access_token({"sub": "usr_ramesh_01", "role": "parent", "college_id": "col_demo_001"})},
     STAFF,
 ])
-def test_only_college_admins(headers):
+def test_management_requires_scoped_staff(headers):
     assert client.get("/api/v1/college/settings", headers=headers).status_code == 403
     assert client.get("/api/v1/college/students?search=Priya", headers=headers).status_code == 403
 
@@ -186,3 +188,24 @@ def test_inactive_parent_gets_no_otp_login():
         u.is_active = True
         db.commit()
         db.close()
+
+
+def test_scoped_student_access_requires_current_support_session(authorize_records):
+    from tests.staff_helpers import management
+    path = "/api/v1/college/students/std_priya_01/access"
+    demo = management()
+    denied = [demo, {**KAVITHA, "X-IREP-College": "col_demo_001"},
+              {"X-Demo-Role": "admin", "X-IREP-College": "col_demo_001"}]
+    for headers in denied:
+        assert client.put(path, headers=headers, json={"active": False}).status_code == 403
+    other = authorize_records("col_fictional_harbour")
+    assert client.put(path, headers=other, json={"active": False}).status_code == 404
+    token = _login("priya.r@demo.edu", "password123", "student").json()["access_token"]
+    student = {"Authorization": f"Bearer {token}"}
+    authorize_records()
+    try:
+        assert client.put(path, headers=demo, json={"active": False}).json() == {"is_active": False}
+        assert client.get("/api/v1/auth/me", headers=student).status_code == 401
+    finally:
+        assert client.put(path, headers=demo, json={"active": True}).json() == {"is_active": True}
+    assert client.get("/api/v1/auth/me", headers=student).status_code == 200

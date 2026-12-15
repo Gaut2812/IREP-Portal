@@ -166,3 +166,24 @@ def test_keycloak_mode_keeps_keycloaks_link(monkeypatch):
     monkeypatch.setattr(settings, "AUTH_PROVIDER", "keycloak")
     assert client.post("/api/v1/auth/invitations/lookup", json={"token": "x" * 40}).status_code == 410
     assert client.post("/api/v1/auth/invitations/accept", json={"token": "x" * 40, "password": GOOD}).status_code == 410
+
+
+@pytest.mark.parametrize("path", ["/api/v1/admin/colleges/col_demo_001/invitations", "/api/v1/college/invitations"])
+def test_student_invitation_requires_support_session(path, invited, authorize_records):
+    from tests.staff_helpers import management
+    iid = invited["invitation"]["id"]
+    with SessionLocal() as db:
+        db.get(User, invited["id"]).role = "student"
+        db.get(Invitation, iid).role = "student"
+        db.commit()
+    headers = management()
+    assert all(row["id"] != iid for row in client.get(path, headers=headers).json()["items"])
+    for action in ("revoke", "resend"):
+        assert client.post(f"{path}/{iid}/{action}", headers=headers).status_code == 403
+    with SessionLocal() as db:
+        assert db.get(User, invited["id"]).is_active
+        assert db.get(Invitation, iid).token_hash == inv_svc.hash_token(_token(invited))
+    authorize_records()
+    assert any(row["id"] == iid for row in client.get(path, headers=headers).json()["items"])
+    assert client.post(f"{path}/{iid}/resend", headers=headers).status_code == 200
+    assert client.post(f"{path}/{iid}/revoke", headers=headers).status_code == 200

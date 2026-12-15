@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import student_records
 from core.database import get_db
 from core.security import TokenPayload, is_super_admin, normalize_role, require_role
 from core.tenant import get_child_for_parent, get_student_for_user
@@ -231,8 +232,8 @@ class DobIn(BaseModel):
 
 
 @router.put("/college/students/{student_id}/dob")
-def set_dob(student_id: str, req: DobIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
-    """S16 DPDP: the college records the date of birth (it decides who is a minor)."""
+def set_dob(student_id: str, req: DobIn, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
+    """S16 DPDP: IREP staff record the date of birth (it decides who is a minor)."""
     s = db.execute(select(Student).where(Student.id == student_id, Student.college_id == current_user.college_id)).scalar_one_or_none()
     if s is None:
         raise HTTPException(status_code=404, detail="Student not found in your college")

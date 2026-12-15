@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db
 from core.security import get_current_user, require_role, TokenPayload, normalize_role
 from models.schema import ReportRun
@@ -67,7 +68,7 @@ def get_college_dashboard_legacy(
 @router.get("/reports")
 def list_reports(
     lang: str = "en",
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     rows = db.execute(
@@ -84,7 +85,7 @@ def list_reports(
 @router.post("/reports/generate")
 def generate_report(
     req: GenerateReportRequest,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     titles = {
@@ -130,7 +131,7 @@ def generate_report(
 @router.delete("/reports/{report_id}")
 def delete_report(
     report_id: str,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     """Remove a generated report and its PDF (the audit log keeps that it existed and who made it)."""
@@ -148,7 +149,7 @@ def delete_report(
 @router.get("/reports/{report_id}/download")
 def download_report(
     report_id: str,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     run = db.execute(select(ReportRun).filter_by(id=report_id, college_id=current_user.college_id)).scalar_one_or_none()

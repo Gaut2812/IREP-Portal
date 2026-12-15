@@ -15,6 +15,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
+from core.staff_scope import staff_only
 from core.security import PLATFORM_TENANT, SUPER, TokenPayload, get_password_hash, is_super_admin, keycloak_mode, require_role
 from models.schema import Batch, Branch, College, Invoice, MouTerm, Student, User
 from services.audit import record_audit
@@ -326,23 +327,23 @@ def create_college_admin(college_id: str, req: AdminIn, current_user: TokenPaylo
 
 
 @router.get("/{college_id}/invitations")
-def college_invitations_for_staff(college_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def college_invitations_for_staff(college_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    return {"items": list_invitations(db, c.id), "valid_hours": INVITE_HOURS}
+    return {"items": list_invitations(db, c.id, current_user), "valid_hours": INVITE_HOURS}
 
 
 @router.post("/{college_id}/invitations/{invitation_id}/resend")
-def staff_resend_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def staff_resend_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    out = resend_invitation(db, get_invitation(db, c.id, invitation_id), current_user)
+    out = resend_invitation(db, get_invitation(db, c.id, invitation_id, current_user), current_user)
     db.commit()
     return out
 
 
 @router.post("/{college_id}/invitations/{invitation_id}/revoke")
-def staff_revoke_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def staff_revoke_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    out = revoke_invitation(db, get_invitation(db, c.id, invitation_id), current_user)
+    out = revoke_invitation(db, get_invitation(db, c.id, invitation_id, current_user), current_user)
     db.commit()
     return out
 

@@ -65,7 +65,7 @@ def start_broadcast(db: Session, *, college_id: str, author_user_id: str, author
             if batch_ids and g.batch_id and g.batch_id not in batch_ids:
                 continue
             db.add(GroupMessage(id=f"gm_bc_{uuid.uuid4().hex[:14]}", college_id=college_id, group_id=g.id, sender_name=author_name,
-                                sender_role="College" if author_role == "college" else "Trainer", sender_initials="IR",
+                                sender_role={"college": "College", "irep_admin": "IREP"}.get(author_role, "Trainer"), sender_initials="IR",
                                 sender_user_id=author_user_id, message_text=f"{title}\n{body}",
                                 timestamp_str=datetime.datetime.now().strftime("%I:%M %p").lstrip("0")))
     db.flush()

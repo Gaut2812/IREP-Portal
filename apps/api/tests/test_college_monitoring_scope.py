@@ -25,3 +25,30 @@ def test_college_scope_allowed(method,path):
 ])
 def test_college_scope_denied(method,path):
     assert not college_route_allowed(method,settings.API_V1_PREFIX+path)
+
+
+@pytest.mark.parametrize("role", ["college_admin", "placement_officer"])
+def test_management_header_cannot_delegate_staff_authority(role):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select
+    from core.database import SessionLocal
+    from core.security import create_access_token
+    from main import app
+    from models.schema import Branch, Event, ReportRun, User
+    client = TestClient(app)
+    token = create_access_token({"sub": "usr_kavitha_01", "role": role, "college_id": "col_demo_001"})
+    headers = {"Authorization": f"Bearer {token}", "X-IREP-College": "col_fictional_harbour"}
+
+    def snapshot():
+        with SessionLocal() as db:
+            return [set(db.scalars(select(model.id))) for model in (Branch, Event, ReportRun, User)]
+
+    before = snapshot()
+    for path, body in [
+        ("branches", {"name": "Restricted", "code": "DENY"}),
+        ("users", {"name": "Restricted", "email": "denied@example.invalid", "role": "trainer"}),
+        ("events", {"title_en": "Restricted", "starts_at": "2040-01-01T10:00:00", "audience": "parents"}),
+        ("reports/generate", {"report_type": "progress"}),
+    ]:
+        assert client.post("/api/v1/college/" + path, headers=headers, json=body).status_code == 403
+    assert snapshot() == before

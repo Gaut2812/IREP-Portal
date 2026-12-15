@@ -77,7 +77,8 @@ def test_inside_a_session_reads_work_and_each_read_is_audited_with_the_session()
     sid = _open()
     assert client.get(CONSENT, headers=STAFF).status_code == 200
     assert client.get(HISTORY, headers=STAFF).status_code == 200
-    reads = _audits("support.read", t0)
+    reads = [a for a in _audits("support.read", t0) if a.detail.get("support_session_id") == sid]
+    assert {a.detail["view"] for a in reads} == {"consent", "consent_history"}
     assert len(reads) == 2 and all(a.detail["support_session_id"] == sid and a.college_id == "col_demo_001" for a in reads)
     # ending the session closes access at once
     client.post(f"/api/v1/admin/support-sessions/{sid}/end", headers=SUPER)

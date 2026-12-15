@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_child_for_parent, get_user_name
@@ -18,7 +19,6 @@ from services.drives import ensure_for_event as ensure_drive_for_event
 from services.notifications import notify_user
 
 router = APIRouter(tags=["Events"])
-COLLEGE = require_role(["college_admin", "placement_officer"])
 PARENT = require_role(["parent"])
 
 KINDS = ("event", "guest", "demo_day", "meeting", "drive", "placement_update")
@@ -104,7 +104,7 @@ def _validate(db: Session, req: EventIn, user: TokenPayload) -> None:
 # ---------------------------------------------------------------- Screen 42
 
 @router.get("/college/events")
-def list_college_events(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def list_college_events(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     since = datetime.datetime.utcnow() - datetime.timedelta(days=60)
     events = db.execute(select(Event).where(Event.college_id == current_user.college_id, Event.student_id.is_(None),
                                             Event.starts_at >= since).order_by(Event.starts_at)).scalars().all()
@@ -115,7 +115,7 @@ def list_college_events(current_user: TokenPayload = Depends(COLLEGE), db: Sessi
 
 
 @router.post("/college/events", status_code=status.HTTP_201_CREATED)
-def create_event(req: EventIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def create_event(req: EventIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     _validate(db, req, current_user)
     e = Event(id=f"evt_{uuid.uuid4().hex[:16]}", college_id=current_user.college_id, status="draft", created_by=current_user.sub,
               **req.model_dump())
@@ -130,7 +130,7 @@ def create_event(req: EventIn, current_user: TokenPayload = Depends(COLLEGE), db
 
 
 @router.get("/college/events/{event_id}")
-def get_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def get_event(event_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     e = _college_event(db, event_id, current_user)
     row = _college_row(e, _counts(db, [e.id]))
     # why parents can't come, without names (aggregates only, rule 8)
@@ -141,7 +141,7 @@ def get_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), db: 
 
 
 @router.put("/college/events/{event_id}")
-def update_event(event_id: str, req: EventIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def update_event(event_id: str, req: EventIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     e = _college_event(db, event_id, current_user)
     if e.status != "draft":
         raise HTTPException(status_code=409, detail="Only drafts can be edited; cancel the event and create a new one")
@@ -166,7 +166,7 @@ def _audience_users(db: Session, e: Event):
 
 
 @router.delete("/college/events/{event_id}")
-def delete_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def delete_event(event_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """Delete a draft for good (nobody was told about it). A published event is cancelled instead, so the
     people who replied are told and the RSVPs stay on record."""
     e = _college_event(db, event_id, current_user)
@@ -188,7 +188,7 @@ def delete_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), d
 
 
 @router.post("/college/events/{event_id}/publish")
-def publish_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def publish_event(event_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     e = _college_event(db, event_id, current_user)
     if e.status != "draft":
         raise HTTPException(status_code=409, detail="This event is already published or cancelled")
@@ -226,7 +226,7 @@ def publish_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.post("/college/events/{event_id}/cancel")
-def cancel_event(event_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def cancel_event(event_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     e = _college_event(db, event_id, current_user)
     if e.status == "cancelled":
         raise HTTPException(status_code=409, detail="This event is already cancelled")

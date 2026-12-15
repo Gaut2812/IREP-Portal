@@ -15,6 +15,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import create_access_token
+from tests.staff_helpers import management, OTHER_SCOPE
 from main import app
 from models.schema import AuditLog, ConsentRecord, DataRequest, Notification, Student, StudyBuddyMessage
 from seed.seed_s16_dpdp import MINOR, PARENT, seed_s16_dpdp
@@ -130,12 +131,13 @@ def test_parent_consent_overview_guards():
     assert r.status_code == 404
 
 
-def test_college_records_date_of_birth():
-    r = client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2010-01-15"}, headers=KAVITHA)
+def test_staff_records_date_of_birth(demo_records, authorize_records):
+    authorize_records("col_fictional_harbour")
+    r = client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2010-01-15"}, headers=management())
     assert r.status_code == 200 and r.json()["is_minor"] is True
-    assert client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2024-01-01"}, headers=KAVITHA).status_code == 422
+    assert client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2024-01-01"}, headers=management()).status_code == 422
     assert client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2004-01-01"}, headers=PRIYA).status_code == 403
-    assert client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2004-01-01"}, headers=OTHER_ADMIN).status_code == 404
+    assert client.put("/api/v1/college/students/std_priya_01/dob", json={"date_of_birth": "2004-01-01"}, headers=OTHER_SCOPE).status_code == 404
     db = SessionLocal()
     try:
         assert db.execute(select(AuditLog).where(AuditLog.action == "student.dob_set", AuditLog.entity_id == "std_priya_01")).first()
@@ -143,12 +145,12 @@ def test_college_records_date_of_birth():
         db.close()
 
 
-def test_import_validates_the_dob_column():
+def test_import_validates_the_dob_column(demo_records):
     head = "register_no,name,email,phone,branch_code,batch,semester,parent_name,parent_phone,parent_email,parent_consent,parent_consent_ref,dob\n"
     row = "910021AI0001,Vinoth S,vinoth.s@demo.edu,9662901948,AIDS,AIDS-S2,2,,,,,,{}\n"
 
     def dry(dob):
-        return client.post("/api/v1/college/students/import?dry_run=true", headers=KAVITHA,
+        return client.post("/api/v1/college/students/import?dry_run=true", headers=management(),
                            files={"file": ("s.csv", (head + row.format(dob)).encode(), "text/csv")}).json()
     assert dry("2009-06-21")["summary"]["errors"] == 0
     bad = dry("21/06/2009")

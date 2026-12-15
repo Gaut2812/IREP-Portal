@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import PLATFORM_TENANT
 from models.schema import Batch, BatchTrainer, Branch, College, EmployerProfile, ProgramBatch, Student, StudentApplication, Trainer, TrainingProgram, User
-from routers.student_onboarding import department, staff_only
+from routers.student_onboarding import department
+from core.staff_scope import staff_only
 from services.audit import record_audit
 from services.discussion_access import add_allocated_student
 from services.notifications import notify_user

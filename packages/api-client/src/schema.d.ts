@@ -3429,7 +3429,7 @@ export interface paths {
         get?: never;
         /**
          * Set Dob
-         * @description S16 DPDP: the college records the date of birth (it decides who is a minor).
+         * @description S16 DPDP: IREP staff record the date of birth (it decides who is a minor).
          */
         put: operations["set_dob_api_v1_college_students__student_id__dob_put"];
         post?: never;
@@ -3899,6 +3899,23 @@ export interface paths {
         /** Search Students */
         get: operations["search_students_api_v1_college_students_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/college/students/{student_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Student Access */
+        put: operations["student_access_api_v1_college_students__student_id__access_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -7645,6 +7662,11 @@ export interface components {
             /** Trainer User Id */
             trainer_user_id: string;
         };
+        /** StudentAccessIn */
+        StudentAccessIn: {
+            /** Active */
+            active: boolean;
+        };
         /** SubmitScores */
         SubmitScores: {
             /** Scores */
@@ -11265,6 +11287,7 @@ export interface operations {
                 lang?: string;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -11296,6 +11319,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -11331,6 +11355,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -11364,6 +11389,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -14030,6 +14056,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -14061,6 +14088,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -14096,6 +14124,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -15203,6 +15232,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -15643,6 +15673,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15674,6 +15705,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15709,6 +15741,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15744,6 +15777,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15775,6 +15809,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -15812,6 +15847,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -15846,6 +15882,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -15881,6 +15918,7 @@ export interface operations {
                 dry_run?: boolean;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15916,6 +15954,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15947,6 +15986,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -15982,6 +16022,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -16017,6 +16058,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -16048,6 +16090,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -16081,6 +16124,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -16114,6 +16158,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -16147,6 +16192,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -16182,12 +16228,51 @@ export interface operations {
                 search: string;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    student_access_api_v1_college_students__student_id__access_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-IREP-College"?: string | null;
+                "X-Demo-Role"?: string | null;
+            };
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentAccessIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -16415,6 +16500,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -16446,6 +16532,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -16479,6 +16566,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -17653,6 +17741,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -17684,6 +17773,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -17719,6 +17809,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -17752,6 +17843,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -17789,6 +17881,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -17822,6 +17915,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -17855,6 +17949,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -19865,6 +19960,7 @@ export interface operations {
                 page?: number;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -19898,6 +19994,7 @@ export interface operations {
                 months?: number;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20127,6 +20224,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20158,6 +20256,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20193,6 +20292,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20226,6 +20326,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20257,6 +20358,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20292,6 +20394,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20323,6 +20426,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20358,6 +20462,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20395,6 +20500,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20428,6 +20534,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20461,6 +20568,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20834,6 +20942,7 @@ export interface operations {
                 lang?: string;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
@@ -20867,6 +20976,7 @@ export interface operations {
                 lang?: string;
             };
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20900,6 +21010,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20937,6 +21048,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -20974,6 +21086,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -21008,6 +21121,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -21041,6 +21155,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {
@@ -21074,6 +21189,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "X-IREP-College"?: string | null;
                 "X-Demo-Role"?: string | null;
             };
             path: {

@@ -14,6 +14,7 @@ from models.schema import Batch, BatchTrainer, Branch, College, EmployerProfile,
 from routers.student_onboarding import department
 from core.staff_scope import staff_only
 from services.audit import record_audit
+from services.cohort_naming import AUTO_COHORT, cohort_name, cohort_number, cohort_reference, next_cohort_name, YEAR, DEMO_NAMES
 from services.discussion_access import add_allocated_student
 from services.notifications import notify_user
 from services.training_scope import active_batch_trainers, reserve_program_seat
@@ -103,6 +104,7 @@ def batches(program_id: str, db: Session = Depends(get_db)):
     )
     return {"batches": [{
         "id": b.id, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
+        "cohort_reference": cohort_reference(b.short_name, b.academic_year),
         "capacity": pb.capacity, "enrolled": enrolled, "active": b.is_active,
         "trainers": [{"id": trainer.id, "name": account.name} for trainer, account in db.execute(active_batch_trainers(b))],
     } for pb, b, enrolled in rows]}
@@ -114,11 +116,6 @@ def create_batch(program_id: str, req: BatchIn, user=Depends(staff_only), db: Se
     program = db.get(TrainingProgram, program_id)
     if program is None:
         raise HTTPException(404, "Program not found")
-    if db.scalar(select(Batch.id).join(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
-        ProgramBatch.program_id == program_id, Batch.academic_year == req.academic_year,
-        func.lower(Batch.short_name) == req.short_name.lower(),
-    )):
-        raise HTTPException(409, "A batch with that short name and academic year already exists")
     branch = db.get(Branch, PROGRAM_BRANCH)
     if branch is None:
         # Different programs can be created concurrently. The reserved branch has a unique key.
@@ -131,8 +128,30 @@ def create_batch(program_id: str, req: BatchIn, user=Depends(staff_only), db: Se
             branch = db.get(Branch, PROGRAM_BRANCH)
     if branch is None or branch.college_id != PLATFORM_TENANT:
         raise HTTPException(409, "The reserved training branch identifier is already in use")
+    # Serialize sequence allocation across programs on both database engines.
+    db.execute(update(Branch).where(Branch.id == PROGRAM_BRANCH).values(id=Branch.id))
+    name, short_name = req.name, req.short_name
+    if name == AUTO_COHORT and short_name == AUTO_COHORT:
+        name = short_name = next_cohort_name(db, req.academic_year)
+    elif AUTO_COHORT in (name, short_name):
+        raise HTTPException(422, "Use IREP Cohort in both fields for automatic naming, or enter both custom names")
+    else:
+        number = cohort_number(short_name)
+        if number is not None:
+            if req.academic_year == YEAR and number <= len(DEMO_NAMES):
+                raise HTTPException(409, "This cohort number is reserved for an existing demo cohort")
+            name = short_name = cohort_name(number)
+    if db.scalar(select(Batch.id).join(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
+        ProgramBatch.program_id == program_id, Batch.academic_year == req.academic_year,
+        func.lower(Batch.short_name) == short_name.lower(),
+    )):
+        raise HTTPException(409, "A batch with that short name and academic year already exists")
+    if cohort_number(short_name) is not None and db.scalar(select(Batch.id).where(
+        Batch.academic_year == req.academic_year, func.lower(Batch.short_name) == short_name.lower(),
+    )):
+        raise HTTPException(409, "This IREP cohort reference already exists")
     batch = Batch(id=uid("batch"), college_id=PLATFORM_TENANT, branch_id=PROGRAM_BRANCH,
-                  name=req.name, short_name=req.short_name, semester=req.semester,
+                  name=name, short_name=short_name, semester=req.semester,
                   academic_year=req.academic_year, track=program.track, is_active=True)
     db.add(batch)
     db.flush()

@@ -10,7 +10,7 @@ import { ApiError, fetchApi } from "@/lib/api";
 type Program = { id: string; name: string; track: string };
 type Trainer = { id: string; name: string };
 type Batch = { id: string; name: string; semester: number; academic_year: string;
-  capacity: number; enrolled: number; active: boolean; trainers: Trainer[] };
+  capacity: number; enrolled: number; active: boolean; trainers: Trainer[]; cohort_reference?: string | null };
 type Student = { id: string; name: string; college: string; register_no: string;
   semester: number; batch_id: string | null; batch: string };
 
@@ -89,7 +89,7 @@ function Training() {
       await refreshBatches(programId);
       setBatchId(id);
       form.reset();
-      setNotice("Batch created.");
+      setNotice("Cohort created.");
     });
   }
 
@@ -122,30 +122,31 @@ function Training() {
       </div>
     </Card>
     {programId && <Card>
-      <h2 className="mb-3 font-semibold">Program batches</h2>
+      <h2 className="mb-3 font-semibold">Program cohorts</h2>
       <form onSubmit={createBatch}>
         <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Batch name"><Input name="name" required minLength={2} maxLength={128} /></Field>
-          <Field label="Short name"><Input name="short_name" required minLength={2} maxLength={32} /></Field>
+          <Field label="Cohort name" hint="Leave as IREP Cohort to generate the next number automatically."><Input name="name" defaultValue="IREP Cohort" required minLength={2} maxLength={128} /></Field>
+          <Field label="Short name" hint="Keep IREP Cohort for automatic naming."><Input name="short_name" defaultValue="IREP Cohort" required minLength={2} maxLength={32} /></Field>
           <Field label="Semester"><Input name="semester" type="number" min={2} max={7} required /></Field>
           <Field label="Academic year" hint="Use the format 2026-27"><Input name="academic_year" required pattern="[0-9]{4}-[0-9]{2}" /></Field>
           <Field label="Capacity"><Input name="capacity" type="number" min={1} max={1000} required /></Field>
-          <Button type="submit">Create batch</Button>
+          <Button type="submit">Create cohort</Button>
         </fieldset>
       </form>
       <div className="mt-4">
-        <Field label="Manage batch"><Select value={batchId} disabled={busy} onChange={(event) => {
+        <Field label="Manage cohort"><Select value={batchId} disabled={busy} onChange={(event) => {
           setBatchId(event.target.value);
           setStudents(undefined);
         }}>
-          <option value="">Select a batch</option>
-          {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name} · {batch.enrolled}/{batch.capacity} seats</option>)}
+          <option value="">Select a cohort</option>
+          {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}{batch.cohort_reference ? ` · ${batch.cohort_reference}` : ""} · {batch.enrolled}/{batch.capacity} seats</option>)}
         </Select></Field>
       </div>
     </Card>}
     {selectedBatch && <Card className="space-y-4">
       <div>
         <h2 className="font-semibold">{selectedBatch.name}</h2>
+        {selectedBatch.cohort_reference && <p className="text-caption text-muted">{selectedBatch.cohort_reference}</p>}
         <p className="text-body text-muted">{selectedBatch.enrolled} of {selectedBatch.capacity} seats allocated · Semester {selectedBatch.semester}</p>
         <p className="text-body">{selectedBatch.trainers.length
           ? `Assigned trainers: ${selectedBatch.trainers.map((trainer) => trainer.name).join(", ")}`
@@ -211,6 +212,6 @@ function Training() {
 
 export default function TrainingAdministration() {
   return <RoleGuard allowedRoles={["admin"]}>
-    <AppShell pageTitle="Programs and batches"><Training /></AppShell>
+    <AppShell pageTitle="Programs and cohorts"><Training /></AppShell>
   </RoleGuard>;
 }

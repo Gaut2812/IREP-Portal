@@ -64,13 +64,14 @@ test("IREP staff creates a program and assigns a trainer in the native workspace
   await page.getByLabel("Training track").fill("Software Engineering");
   await page.getByRole("button", { name: "Create program" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Program created." })).toBeVisible();
-  await page.getByLabel("Batch name", { exact: true }).fill(`Fictional batch ${id}`);
-  await page.getByLabel("Short name").fill(`E2E-${id}`);
+  await expect(page.getByLabel("Cohort name", { exact: true })).toHaveValue("IREP Cohort");
+  await expect(page.getByLabel("Short name")).toHaveValue("IREP Cohort");
   await page.getByLabel("Semester").fill("5");
   await page.getByLabel("Academic year").fill("2026-27");
   await page.getByLabel("Capacity").fill("3");
-  await page.getByRole("button", { name: "Create batch" }).click();
+  await page.getByRole("button", { name: "Create cohort" }).click();
   await expect(page.getByText("0 of 3 seats allocated", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^IREP Cohort \d+$/ })).toBeVisible();
   await page.getByRole("combobox", { name: "Trainer", exact: true }).selectOption({ label: "Arun Kumar" });
   await page.getByRole("button", { name: "Assign trainer" }).click();
   await expect(page.getByText("Assigned trainers: Arun Kumar")).toBeVisible();

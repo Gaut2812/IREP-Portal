@@ -248,7 +248,7 @@ def test_drive_in_tamil():
 def test_readiness_drills_down_branch_batch_student_with_aggregates_only():
     top = client.get("/api/v1/college/readiness", headers=KAVITHA).json()
     s = top["summary"]
-    assert s["students"] > 0 and sum(s["bands"].values()) == s["students"] and top["groups"][0]["level"] == "branch"
+    assert s["students"] > 0 and sum(s["bands"].values()) + s["not_evaluated"] == s["students"] and top["groups"][0]["level"] == "branch"
     aids = next(g for g in top["groups"] if g["id"] == "br_aids")
     batches = client.get("/api/v1/college/readiness?branch_id=br_aids", headers=KAVITHA).json()
     assert batches["groups"][0]["level"] == "batch" and sum(g["students"] for g in batches["groups"]) == aids["students"]

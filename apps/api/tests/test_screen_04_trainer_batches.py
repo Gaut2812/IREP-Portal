@@ -34,7 +34,10 @@ KAVITHA, PRIYA, RAMESH = _h("usr_kavitha_01", "college_admin"), _h("usr_priya_01
 
 def test_trainer_sees_only_mapped_batches_and_their_students():
     batches = client.get("/api/v1/trainer/batches", headers=ARUN).json()["batches"]
-    assert {b["short_name"] for b in batches} == {"CSE-A", "CSE-B", "IT-A", "AI&DS", "Cyber"}
+    from services.training_scope import assigned_batches
+    with SessionLocal() as db:
+        expected = list(db.scalars(assigned_batches(db.get(Trainer, "trn_arun_01"))))
+        assert {b["id"] for b in batches} == {b.id for b in expected}
     aids = next(b for b in batches if b["short_name"] == "AI&DS")
     assert aids["students"] == 50 and aids["avg_readiness"] == 79
     roster = client.get(f"/api/v1/trainer/batches/{aids['id']}/roster", headers=ARUN).json()

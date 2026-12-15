@@ -21,14 +21,14 @@ interface Overview {
   };
   readiness_distribution: { band: string; label: string; count: number; percentage: number; color: string }[];
   readiness_total: number;
-  branch_readiness: { branch_id: string; branch: string; students: number; attendance: number; avg_score: number; trend: number }[];
+  branch_readiness: { branch_id: string; branch: string; students: number; attendance: number; avg_score: number | null; trend: number | null }[];
   cumulative_certifications: { month: string; year: number; count: number; new: number }[];
   upcoming_events: { id: string; title: string; kind: string; date: string }[];
   mou_reports: { id: string; title: string; type: string; period: string; generated_at: string | null; data_as_of: string | null; size_kb: number; download_url: string }[];
 }
 
 // chart colours match the status fills in globals.css (recharts needs literal values)
-const BAND_HEX: Record<string, string> = { green: "#1F9D6B", amber: "#E6A23C", red: "#E05252" };
+const BAND_HEX: Record<string, string> = { green: "#1F9D6B", amber: "#E6A23C", red: "#E05252", neutral: "#94A3B8" };
 const BAND_TONE: Record<string, Tone> = { green: "success", amber: "warning", red: "danger" };
 
 function fill(template: string, vars: Record<string, string | number>) {
@@ -145,8 +145,8 @@ export default function CollegeDashboardPage() {
                           <Td className="font-medium">{b.branch}</Td>
                           <Td align="right">{b.students}</Td>
                           <Td align="right">{b.attendance}%</Td>
-                          <Td align="right" className="font-medium">{b.avg_score}</Td>
-                          <Td align="right" className={`font-medium ${b.trend >= 0 ? "text-success" : "text-danger"}`}>{b.trend >= 0 ? "▲" : "▼"} {Math.abs(b.trend)}</Td>
+                          <Td align="right" className="font-medium">{b.avg_score ?? "Not evaluated"}</Td>
+                          <Td align="right" className={`font-medium ${b.trend === null ? "text-muted" : b.trend >= 0 ? "text-success" : "text-danger"}`}>{b.trend === null ? "—" : `${b.trend >= 0 ? "▲" : "▼"} ${Math.abs(b.trend)}`}</Td>
                         </Tr>
                       ))}
                     </tbody>

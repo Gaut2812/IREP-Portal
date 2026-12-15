@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import get_current_user, require_role, TokenPayload, normalize_role
 from models.schema import ReportRun
-from services.college_overview import build_college_overview
+from services.college_overview import build_college_overview, build_college_monitoring
 from services.reports import ensure_report_file
 from services.storage import get_storage
 from services.audit import record_audit
@@ -48,8 +48,9 @@ def get_college_overview(
 ):
     if semester is not None and not (2 <= semester <= 8):
         raise HTTPException(status_code=422, detail="semester must be between 2 and 8")
-    result = build_college_overview(db, current_user.college_id, semester, lang)
-    return _monitoring_view(result, current_user)
+    if normalize_role(current_user.role) in {"college_admin", "placement_officer"}:
+        return build_college_monitoring(db, current_user.college_id, semester, lang)
+    return build_college_overview(db, current_user.college_id, semester, lang)
 
 
 @router.get("/dashboard", include_in_schema=False)
@@ -58,7 +59,9 @@ def get_college_dashboard_legacy(
     db: Session = Depends(get_db),
 ):
     """Backward-compatible alias for the first-generation endpoint."""
-    return _monitoring_view(build_college_overview(db, current_user.college_id, None, "en"), current_user)
+    if normalize_role(current_user.role) in {"college_admin", "placement_officer"}:
+        return build_college_monitoring(db, current_user.college_id)
+    return build_college_overview(db, current_user.college_id)
 
 
 @router.get("/reports")

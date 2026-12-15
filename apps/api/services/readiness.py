@@ -124,7 +124,7 @@ def has_complete_inputs(db: Session, student: Student, cfg: Optional[ReadinessCo
     """Apply the existing readiness disclosure evidence requirements to new calculations."""
     config = cfg or get_config(db, student.college_id)
     weights = config.weights or DEFAULT_WEIGHTS
-    skills = student_skills(db, student)
+    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))   # what compute_snapshot scores (L34)
     if any(not 0 <= skills.get(key, -1) <= 100 for key in weights if key != "attendance"):
         return False
     return "attendance" not in weights or bool(db.scalar(

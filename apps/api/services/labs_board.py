@@ -16,6 +16,7 @@ import uuid
 from typing import Dict, List, Optional
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.config import settings
@@ -230,6 +231,16 @@ def _expire(v: LabView) -> None:
         v.status = "expired"
 
 
+def _open_view_request(db: Session, s: LabSession, trainer: Trainer) -> Optional[LabView]:
+    """The trainer's pending request for this lab, if any (requests past their time are marked expired on the way)."""
+    for v in db.execute(select(LabView).where(LabView.session_id == s.id, LabView.trainer_id == trainer.id,
+                                              LabView.status == "pending")).scalars().all():
+        _expire(v)
+        if v.status == "pending":
+            return v
+    return None
+
+
 def create_view_request(db: Session, trainer: Trainer, user, session_id: str, note: Optional[str]) -> dict:
     s = trainer_session(db, trainer, session_id)
     lp.settle(db, s)
@@ -237,16 +248,23 @@ def create_view_request(db: Session, trainer: Trainer, user, session_id: str, no
         raise LabsError(409, "CONFLICT", "The lab is not running.")
     if not _read_only_ok():
         raise _unavailable()
-    for old in db.execute(select(LabView).where(LabView.session_id == s.id, LabView.trainer_id == trainer.id,
-                                                LabView.status == "pending")).scalars().all():
-        _expire(old)
-        if old.status == "pending":
-            return {"requestId": old.id, "status": "pending"}
+    open_request = _open_view_request(db, s, trainer)
+    if open_request is not None:
+        return {"requestId": open_request.id, "status": "pending"}
+    db.flush()                                              # requests that just expired leave the unique index first
     t = now()
     note = (note or "").strip() or None
     v = LabView(id=f"lv_{uuid.uuid4().hex[:16]}", college_id=s.college_id, session_id=s.id, trainer_id=trainer.id,
                 student_id=s.student_id, mode="requested", status="pending", note=note, requested_at=t)
-    db.add(v)
+    try:
+        with db.begin_nested():
+            db.add(v)
+            db.flush()
+    except IntegrityError:                                  # a request sent at the same moment was saved first: reuse it
+        winner = _open_view_request(db, s, trainer)
+        if winner is None:
+            raise
+        return {"requestId": winner.id, "status": "pending"}
     payload = {"requestId": v.id, "trainerName": trainer_name(db, trainer),
                "expiresAt": iso(t + datetime.timedelta(seconds=VIEW_REQUEST_SEC))}
     if note:

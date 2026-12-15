@@ -1,6 +1,6 @@
 import datetime
 from typing import Optional, List
-from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, false
+from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, Index, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from core.database import Base, TenantModel
 
@@ -1599,6 +1599,10 @@ class LabTaskResult(TenantModel):
 class LabView(TenantModel):
     """A trainer's read-only view of a student's lab (rule 6). Only the fact of the view is kept."""
     __tablename__ = "lab_views"
+    # One open "Ask to view" per trainer and lab: two requests sent together both pass the API's check before either
+    # is saved, so the database decides (services/labs_board.create_view_request returns the request that won).
+    __table_args__ = (Index("uq_lab_views_one_pending", "session_id", "trainer_id", unique=True,
+                            sqlite_where=text("status = 'pending'"), postgresql_where=text("status = 'pending'")),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_sessions.id", name="fk_lab_views_session"), index=True)

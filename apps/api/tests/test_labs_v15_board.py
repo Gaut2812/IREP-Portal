@@ -286,6 +286,49 @@ def test_a_practice_lab_is_viewed_only_after_the_student_allows_it():
 
 
 @pytest.mark.link("L42")
+def test_two_view_requests_at_the_same_moment_share_one_row(monkeypatch):
+    """The API's check runs before either request is saved, so both can miss each other: the partial unique index
+    (uq_lab_views_one_pending) decides and the loser returns the winner's request."""
+    sid = _practice()
+    first = client.post(f"{BASE}/lab-sessions/{sid}/view-requests", json={}, headers=ARUN).json()["requestId"]
+
+    real, calls = lb._open_view_request, []
+    def missed_the_first(db, s, trainer):              # the second request's check ran before the first was saved
+        calls.append(1)
+        return None if len(calls) == 1 else real(db, s, trainer)
+    monkeypatch.setattr(lb, "_open_view_request", missed_the_first)
+
+    r = client.post(f"{BASE}/lab-sessions/{sid}/view-requests", json={}, headers=ARUN)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"requestId": first, "status": "pending"} and len(calls) == 2
+    db = SessionLocal()
+    try:
+        assert db.scalars(select(LabView.id).where(LabView.session_id == sid, LabView.status == "pending")).all() == [first]
+    finally:
+        db.close()
+    assert client.post(f"{BASE}/view-requests/{first}/respond", json={"accept": True}, headers=PRIYA).status_code == 204
+    assert client.get(f"{BASE}/lab-sessions/{sid}/view-requests/{first}", headers=ARUN).json()["status"] == "accepted"
+
+
+def test_a_new_view_request_replaces_one_that_ran_out_of_time():
+    """An unanswered request past its minute is still 'pending' in the table until read; asking again expires it
+    before the new row is saved, so the unique index does not refuse the new one."""
+    sid = _practice()
+    old = client.post(f"{BASE}/lab-sessions/{sid}/view-requests", json={}, headers=ARUN).json()["requestId"]
+    db = SessionLocal()
+    db.get(LabView, old).requested_at -= datetime.timedelta(minutes=2)
+    db.commit()
+    db.close()
+    new = client.post(f"{BASE}/lab-sessions/{sid}/view-requests", json={}, headers=ARUN).json()["requestId"]
+    assert new != old
+    db = SessionLocal()
+    try:
+        assert (db.get(LabView, old).status, db.get(LabView, new).status) == ("expired", "pending")
+    finally:
+        db.close()
+
+
+@pytest.mark.link("L42")
 def test_assessment_view_broadcast_and_stop(assessment):  # noqa: F811
     sid = _running_assessment(assessment)
     try:

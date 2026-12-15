@@ -1,7 +1,7 @@
 /**
  * Kubernetes completion, hover and schema hints for the YAML tab (monaco-yaml), on the Monaco this app serves from
  * /monaco/vs. Imported on demand when the YAML editor mounts, so neither the schema nor the language client is in any
- * route's first load. The YAML language worker is served from /monaco/yaml.worker.js (built by scripts/copy-monaco.mjs).
+ * route's first load. The YAML language worker is served from /monaco/yaml.worker.js (built by scripts/prepare-browser-assets.mjs).
  *
  * Monaco 0.55 takes the worker in `createWebWorker({ worker })` and no longer hands `createData` to it, while
  * monaco-yaml's worker manager (monaco-worker-manager 2) still passes only `label`/`createData` and its worker reads the
@@ -17,7 +17,7 @@ type WorkerOptions = Parameters<Monaco["editor"]["createWebWorker"]>[0] & { crea
 let yaml: MonacoYaml | null = null;
 
 function yamlWorker(createData: unknown): Worker {
-  // Bundled by scripts/copy-monaco.mjs: Turbopack would copy monaco-yaml's worker unbundled (bare imports).
+  // Bundled by scripts/prepare-browser-assets.mjs: Turbopack would copy monaco-yaml's worker unbundled (bare imports).
   const worker = new Worker("/monaco/yaml.worker.js", { type: "module", name: "yaml" });
   worker.postMessage("start");
   worker.postMessage(createData);

@@ -11,7 +11,7 @@ const apiApp = isolatedServers ? "tests.playwright_app" : "main";
 export default defineConfig({
   testDir: "./e2e",
   // labs-visual needs a mocks-on build (playwright.labs.config.ts); labs-v15-api needs the v1.5 screens on (playwright.labs-api.config.ts)
-  testIgnore: ["**/labs-visual.spec.ts", "**/labs-v15-api.spec.ts"],
+  testIgnore: ["**/labs-visual.spec.ts", "**/labs-notebook.spec.ts", "**/labs-cloud.spec.ts", "**/labs-v15-api.spec.ts"],   // mocks or labs-api configs
   globalSetup: "./playwright.global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

@@ -149,7 +149,7 @@ test.describe("student screens (p2–p9)", () => {
   });
 
   test("p05c YAML tab: the Kubernetes schema worker runs and flags a wrong type", async ({ page }) => {
-    // monaco-yaml's worker is pre-bundled into /monaco/yaml.worker.js (scripts/copy-monaco.mjs); Turbopack would
+    // monaco-yaml's worker is pre-bundled into /monaco/yaml.worker.js (scripts/prepare-browser-assets.mjs); Turbopack would
     // ship it unbundled and it would fail to start.
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));

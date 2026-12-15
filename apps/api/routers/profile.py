@@ -1,5 +1,5 @@
 """Student settings · My profile: the student's photo (changed directly) and change requests for email,
-college name and department, which apply only after a college admin approves them (link L44).
+college name and department, which IREP staff reviews against college records.
 
 Why requests, not edits: email is the sign-in identity (Keycloak in production), the college is the tenant
 (rule 1; a student can never move themselves) and the department decides batches and class lists."""
@@ -10,13 +10,14 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import TokenPayload, keycloak_mode, require_role
+from core.security import PLATFORM_TENANT, STAFF_ROLES, TokenPayload, keycloak_mode, require_role
 from core.tenant import get_student_for_user
 from models.schema import Branch, College, ProfileChangeRequest, Student, User
+from routers.student_onboarding import staff_only
 from services.antivirus import check_upload
 from services.audit import record_audit
 from services.file_cleanup import delete_file_later
@@ -26,7 +27,6 @@ from services.storage import get_storage
 
 router = APIRouter(tags=["Student profile"])
 STUDENT = require_role(["student"])
-COLLEGE = require_role(["college_admin"])
 
 PHOTO_MAX_BYTES = 2 * 1024 * 1024
 FIELDS = ("email", "college_name", "department")
@@ -165,12 +165,11 @@ def request_change(req: ChangeRequestIn, current_user: TokenPayload = Depends(ST
     db.add(r)
     db.flush()
     record_audit(db, current_user, "profile_change.requested", "profile_change_request", r.id, {"field": r.field, "student_id": st.id})
-    admins = db.execute(select(User.id).where(User.college_id == st.college_id, User.role == "college_admin",
-                                              User.is_active.is_(True))).scalars().all()
+    admins = db.scalars(select(User.id).where(User.college_id == PLATFORM_TENANT,
+                                              User.role.in_(STAFF_ROLES), User.is_active.is_(True)))
     for uid in admins:
-        notify_user(db, uid, f"Profile change to approve: {user.name}", f"New {FIELD_EN[r.field]} requested",
-                    title_ta=f"ஒப்புதலுக்கான சுயவிவர மாற்றம்: {user.name}", body_ta=f"புதிய {FIELD_TA[r.field]} கோரப்பட்டது",
-                    kind="approval", link="/college/settings#profile-requests", college_id=st.college_id)
+        notify_user(db, uid, "Student profile change to review", kind="approval",
+                    link=f"/admin/colleges/{st.college_id}#profile-requests")
     db.commit()
     return _request_out(db, r)
 
@@ -192,9 +191,12 @@ def cancel_request(request_id: str, current_user: TokenPayload = Depends(STUDENT
 
 # ------------------------------------------------------------------ college admin
 
-def _college_request(db: Session, current_user: TokenPayload, request_id: str) -> ProfileChangeRequest:
+def _college_request(db: Session, college_id: str, request_id: str) -> ProfileChangeRequest:
+    db.execute(update(ProfileChangeRequest).where(ProfileChangeRequest.id == request_id,
+                                                  ProfileChangeRequest.college_id == college_id)
+               .values(id=ProfileChangeRequest.id))
     r = db.execute(select(ProfileChangeRequest).where(ProfileChangeRequest.id == request_id,
-                                                      ProfileChangeRequest.college_id == current_user.college_id)).scalar_one_or_none()
+                                                      ProfileChangeRequest.college_id == college_id)).scalar_one_or_none()
     if r is None:
         raise HTTPException(status_code=404, detail="Request not found")
     if r.status != "pending":
@@ -202,25 +204,25 @@ def _college_request(db: Session, current_user: TokenPayload, request_id: str) -
     return r
 
 
-@router.get("/college/profile-requests")
-def college_profile_requests(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+@router.get("/admin/colleges/{college_id}/profile-requests")
+def college_profile_requests(college_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     rows = db.execute(select(ProfileChangeRequest, Student.register_no, User.name)
                       .join(Student, Student.id == ProfileChangeRequest.student_id)
                       .join(User, User.id == Student.user_id)
-                      .where(ProfileChangeRequest.college_id == current_user.college_id, Student.college_id == current_user.college_id)
+                      .where(ProfileChangeRequest.college_id == college_id, Student.college_id == college_id)
                       .order_by((ProfileChangeRequest.status == "pending").desc(), ProfileChangeRequest.created_at.desc())
                       .limit(100)).all()
     return {"items": [{**_request_out(db, r), "student_name": name, "register_no": reg} for r, reg, name in rows]}
 
 
-@router.post("/college/profile-requests/{request_id}/approve")
-def approve_profile_request(request_id: str, body: DecisionIn = DecisionIn(), current_user: TokenPayload = Depends(COLLEGE),
+@router.post("/admin/colleges/{college_id}/profile-requests/{request_id}/approve")
+def approve_profile_request(college_id: str, request_id: str, body: DecisionIn = DecisionIn(), current_user: TokenPayload = Depends(staff_only),
                             db: Session = Depends(get_db)):
     """Apply the change. Email: sign-in changes to the new address (Keycloak updated through the outbox).
     Department: the student's branch changes; moving them to a batch of that branch stays on screen 03.
     College name: a student cannot change tenant, so approving records the decision for IREP support."""
-    r = _college_request(db, current_user, request_id)
-    st = db.execute(select(Student).where(Student.id == r.student_id, Student.college_id == current_user.college_id)).scalar_one()
+    r = _college_request(db, college_id, request_id)
+    st = db.execute(select(Student).where(Student.id == r.student_id, Student.college_id == college_id)).scalar_one()
     user = db.execute(select(User).where(User.id == st.user_id, User.college_id == st.college_id)).scalar_one()
     applied = True
     if r.field == "email":
@@ -241,7 +243,7 @@ def approve_profile_request(request_id: str, body: DecisionIn = DecisionIn(), cu
     r.status, r.decided_by, r.decided_at = "approved", current_user.sub, datetime.datetime.utcnow()
     r.decision_note = (body.note or "").strip() or None
     record_audit(db, current_user, "profile_change.approved", "profile_change_request", r.id,
-                 {"field": r.field, "student_id": st.id, "applied": applied})
+                 {"field": r.field, "student_id": st.id, "applied": applied}, college_id=college_id)
     notify_user(db, user.id, f"Your {FIELD_EN[r.field]} change was approved", r.decision_note,
                 title_ta=f"உங்கள் {FIELD_TA[r.field]} மாற்றம் ஒப்புதல் பெற்றது", kind="info", link="/student/profile",
                 channels=("in_app", "email"), college_id=st.college_id)
@@ -249,14 +251,14 @@ def approve_profile_request(request_id: str, body: DecisionIn = DecisionIn(), cu
     return {**_request_out(db, r), "applied": applied}
 
 
-@router.post("/college/profile-requests/{request_id}/reject")
-def reject_profile_request(request_id: str, body: DecisionIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
-    r = _college_request(db, current_user, request_id)
+@router.post("/admin/colleges/{college_id}/profile-requests/{request_id}/reject")
+def reject_profile_request(college_id: str, request_id: str, body: DecisionIn, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
+    r = _college_request(db, college_id, request_id)
     if not (body.note or "").strip():
         raise HTTPException(status_code=422, detail="Give the student a reason")
-    st = db.execute(select(Student).where(Student.id == r.student_id, Student.college_id == current_user.college_id)).scalar_one()
+    st = db.execute(select(Student).where(Student.id == r.student_id, Student.college_id == college_id)).scalar_one()
     r.status, r.decided_by, r.decided_at, r.decision_note = "rejected", current_user.sub, datetime.datetime.utcnow(), body.note.strip()
-    record_audit(db, current_user, "profile_change.rejected", "profile_change_request", r.id, {"field": r.field, "student_id": st.id})
+    record_audit(db, current_user, "profile_change.rejected", "profile_change_request", r.id, {"field": r.field, "student_id": st.id}, college_id=college_id)
     notify_user(db, st.user_id, f"Your {FIELD_EN[r.field]} change was not approved", r.decision_note,
                 title_ta=f"உங்கள் {FIELD_TA[r.field]} மாற்றம் ஏற்கப்படவில்லை", kind="info", link="/student/profile",
                 college_id=st.college_id)

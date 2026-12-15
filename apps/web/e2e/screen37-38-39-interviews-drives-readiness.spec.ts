@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers/records";
 import { loginAs } from "./helpers/auth";
 
 /** S15: screens 37 (trainer mock interviews), 38 (mock drives), 39 (placement readiness).
@@ -67,10 +68,11 @@ test.describe("Screen 37: trainer mock interviews (/trainer/interviews)", () => 
 });
 
 test.describe("Screen 38: mock drives (/college/drives)", () => {
-  test("a drive event on 42 becomes a drive; publishing puts interview slots on the trainer's 37", { tag: ["@L29", "@L17"] }, async ({ page, browser }) => {
+  test("a drive event on 42 becomes a drive; publishing puts interview slots on the trainer's 37", { tag: ["@L29", "@L17"] }, async ({ records, page, browser }) => {
     const title = `Mock drive ${Date.now().toString(36).slice(-5)}`;
-    await loginAs(page, "college");
-    await page.goto("/college/events");
+    await records();
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/events");
     await page.getByTestId("event-title-en").fill(title);
     await page.getByTestId("event-title-ta").fill("மாதிரி முகாம் சோதனை");
     await page.getByTestId("event-kind").selectOption("drive");
@@ -80,7 +82,7 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
     await page.getByTestId("event-save").click();
     await expect(page.getByTestId("event-row").filter({ hasText: title })).toBeVisible();
 
-    await page.goto("/college/drives");                                                    // L29
+    await page.goto("/admin/colleges/col_demo_001/drives");                                                    // L29
     const item = page.locator("[data-testid^='drive-drv_']").filter({ hasText: title });
     await expect(item).toContainText("Draft");
     await item.click();
@@ -109,9 +111,10 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
     await ctx.close();
   });
 
-  test("results show scores only and the shortlist is published", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/drives");
+  test("results show scores only and the shortlist is published", async ({ records, page }) => {
+    await records();
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/drives");
     await page.getByTestId("drive-drv_demo_service").click();
     // 2 from the seed, 3 if the screen 37 test above has just scored Meena: the summary matches the rows
     await expect(page.getByTestId("result-row").filter({ hasText: "Sneha N" })).toBeVisible();      // results rendered
@@ -126,9 +129,10 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
     await expect(page.getByTestId("drive-drv_demo_service")).toContainText("Shortlist published");
   });
 
-  test("remains English with a legacy Tamil preference", async ({ page }) => {
-    await loginAs(page, "college", { lang: "ta" });
-    await page.goto("/college/drives");
+  test("remains English with a legacy Tamil preference", async ({ records, page }) => {
+    await records();
+    await loginAs(page, "admin", { lang: "ta" });
+    await page.goto("/admin/colleges/col_demo_001/drives");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { level: 1, name: "Mock drives" })).toBeVisible();
     await expect(page.getByTestId("drive-drv_demo_product")).toContainText("Mock drive: product-company pattern");
@@ -136,7 +140,7 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
 
   test("blocks the trainer role", async ({ page }) => {
     await loginAs(page, "trainer");
-    await page.goto("/college/drives");
+    await page.goto("/admin/colleges/col_demo_001/drives");
     await expect(page.getByTestId("drive-list")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });

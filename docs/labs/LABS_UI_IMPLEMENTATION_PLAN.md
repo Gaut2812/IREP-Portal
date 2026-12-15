@@ -414,7 +414,7 @@ placeholder interrupted attempt), `POST /trainer/attempts/{id}/resolve` (`retry`
 storage). Only trainers of the assessment's batches (or its author) see it; others get 404. Tests:
 `tests/test_labs_v15_trainer.py`.
 
-API slice 7 (2026-12-13, M7–M9; `services/labs_board.py`, migration `0041_lab_board`): the session events socket
+API slice 7 (2026-12-13, M7–M9; `services/labs_board.py`, migration `0047_lab_board`): the session events socket
 `/lab-sessions/{id}/events` (hello with the session's `eventsTicket`, 5 min; events are rows in `lab_session_events`
 written in the change's transaction, so any API process can serve the socket; the socket also applies the lab's clock,
 sends `resources` every 5 s, `idle_warning` at 15 min idle, `auto_submit_warning` at 300 and 60 s, and closes after the

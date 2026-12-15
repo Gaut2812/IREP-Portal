@@ -21,7 +21,7 @@ from sqlalchemy import delete, select
 
 from core.config import settings
 from core.database import SessionLocal
-from core.security import create_access_token
+from core.security import PLATFORM_TENANT, create_access_token
 from main import app
 from models.schema import (AuditLog, JoinEvent, LiveMeeting, OutboxEvent, SessionAttendance, SessionItem, Student,
                            Trainer)
@@ -308,7 +308,11 @@ def test_due_work_creates_upcoming_meetings_once(graph):
         db.close()
     assert first["create_queued"] >= 1 and second["create_queued"] == 0
     assert len(creates) == 1
-    assert client.post("/api/v1/admin/jobs/teams", headers=_h("usr_kavitha_01", "college_admin")).json()["success"] is True
+    staff = {"Authorization": "Bearer " + create_access_token({"sub": "usr_irep_staff_01", "role": "irep_admin", "college_id": PLATFORM_TENANT})}
+    response = client.post("/api/v1/admin/jobs/teams", headers=staff)
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+    assert client.post("/api/v1/admin/jobs/teams", headers=_h("usr_kavitha_01", "college_admin")).status_code == 403
     assert client.post("/api/v1/admin/jobs/teams", headers=PRIYA).status_code == 403
 
 

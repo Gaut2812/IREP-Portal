@@ -113,7 +113,7 @@ def initials(name: str) -> str:
 
 def can_delete_task(task: SprintTask, has_pr: bool, viewer_student_id: Optional[str], is_trainer: bool) -> bool:
     """Only trainers may delete open tasks without review history."""
-    return bool(is_trainer and not has_pr and task.column_name in ("todo", "in_progress"))
+    return bool(is_trainer and not has_pr and not task.work_submissions and task.column_name in ("todo", "in_progress"))
 
 
 def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None,
@@ -135,6 +135,9 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
             "assignee_initials": t.assignee_initials, "assignee_name": t.assignee_name, "story_points": t.story_points,
             "pr_number": t.pr_number, "pr_status": pr.status if pr else None, "pr_id": pr.id if pr else None, "position": t.position,
             "assignee_student_id": t.assignee_student_id, "created_by_student_id": t.created_by_student_id,
+            "due_on": t.due_on.isoformat() if t.due_on else None,
+            "work_submissions": [entry for entry in (t.work_submissions or ())
+                                 if is_trainer or entry["student_id"] == viewer_student_id],
             "can_delete": bool(active and t.id not in change_tasks and can_delete_task(t, bool(pr or t.pr_number), viewer_student_id, is_trainer)),
             **task_permissions(t, viewer_student_id, is_trainer, active, bool(pr or t.pr_number)),
         })

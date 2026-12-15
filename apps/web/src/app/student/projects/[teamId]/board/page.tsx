@@ -20,7 +20,10 @@ interface Task {
   story_points: number; pr_number: string | null; pr_status: string | null; position: number;
   assignee_student_id: string | null; can_delete: boolean;
   can_edit: boolean; can_assign: boolean; can_estimate: boolean; allowed_columns: ColKey[];
+  due_on: string | null;
+  work_submissions: { note: string; submitted_at: string; feedback?: string; reviewed_at?: string }[];
 }
+type WorkNote = { submission?: string; feedback?: string };
 interface Member { student_id: string; name: string; initials: string; role: string; batch: string | null }
 interface Board {
   team: { id: string; name: string; project_title: string; client: string; repo: string | null; members: number; description: string | null; goals: string[] };
@@ -50,8 +53,14 @@ function fill(template: string, vars: Record<string, string | number>) {
 }
 
 function Card({ task, col, canManage, viewerId, onMove, onEdit, onDelete, t }: {
-  task: Task; col: ColKey; canManage: boolean; viewerId: string | null; onMove: (id: string, to: ColKey) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
+  task: Task; col: ColKey; canManage: boolean; viewerId: string | null; onMove: (id: string, to: ColKey, note?: WorkNote) => void; onEdit: (t: Task) => void; onDelete: (t: Task) => void; t: (k: string) => string;
 }) {
+  const [workNote, setWorkNote] = useState("");
+  const history = task.work_submissions ?? [];
+  const canSubmit = !canManage && col === "in_progress" && task.allowed_columns.includes("code_review");
+  const requiresFeedback = canManage && col === "code_review" && history.length > 0;
+  const feedback = requiresFeedback ? { feedback: workNote.trim() } : undefined;
+  const canReview = !requiresFeedback || workNote.trim().length >= 3;
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: task.id, data: { col }, disabled: task.allowed_columns.length <= 1 });
   const style = { transform: CSS.Translate.toString(transform), zIndex: isDragging ? 50 : undefined };
   const prLabel = task.pr_number ? (task.pr_status === "approved" ? "pr_approved" : task.pr_status === "changes_requested" ? "pr_changes" : "pr_pending") : null;
@@ -78,17 +87,33 @@ function Card({ task, col, canManage, viewerId, onMove, onEdit, onDelete, t }: {
         <span className={`w-6 h-6 rounded-full ${AVATAR[col]} text-white text-caption font-semibold flex items-center justify-center flex-shrink-0`} title={task.assignee_name}>{task.assignee_initials}</span>
       </div>
       <p className="text-caption text-muted">Assigned to: {task.assignee_name}{viewerId && task.assignee_student_id === viewerId ? " (You)" : ""}</p>
+      {task.due_on && <p className="text-caption text-muted">Due <time dateTime={task.due_on}>{task.due_on}</time></p>}
+      {history.length > 0 && <details className="rounded-tile border border-line p-2 text-caption">
+        <summary className="cursor-pointer">Submitted work</summary>
+        {history.map((entry) => <div key={entry.submitted_at} className="mt-2 space-y-1 break-words">
+          <p className="whitespace-pre-wrap">{entry.note}</p>
+          {entry.feedback && <p className="whitespace-pre-wrap text-brand">Trainer feedback. {entry.feedback}</p>}
+        </div>)}
+      </details>}
+      {(canSubmit || requiresFeedback) && <label className="block text-caption font-medium">
+        {requiresFeedback ? "Review feedback" : "Submission note or link"}
+        <textarea value={workNote} onChange={(event) => setWorkNote(event.target.value)}
+          maxLength={requiresFeedback ? 4000 : 8000} rows={2}
+          className="mt-1 w-full rounded-tile border border-line p-2" />
+      </label>}
       {canManage ? <>
       <label className="sr-only" htmlFor={`move-${task.id}`}>{t("board.move_to")}</label>
-      <select id={`move-${task.id}`} value={col} disabled={task.allowed_columns.length <= 1} onChange={(e) => onMove(task.id, e.target.value as ColKey)}
+      <select id={`move-${task.id}`} value={col} disabled={task.allowed_columns.length <= 1 || !canReview} onChange={(e) => onMove(task.id, e.target.value as ColKey, feedback)}
         className="w-full text-caption text-muted bg-surface-2 border border-line rounded px-1 py-0.5 focus:outline-none focus:border-brand" data-testid={`move-${task.id}`}>
         {task.allowed_columns.map((c) => <option key={c} value={c}>{t("board.move_to")}: {t(`board.col_${c}`)}</option>)}
       </select>
-      {col === "code_review" && task.allowed_columns.includes("done") && <button type="button" onClick={() => onMove(task.id, "done")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`approve-${task.id}`}>Approve task</button>}
-      {col === "code_review" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile border border-line text-xs font-semibold" data-testid={`request-changes-${task.id}`}>Request changes</button>}
+      {col === "code_review" && task.allowed_columns.includes("done") && <button type="button" disabled={!canReview} onClick={() => onMove(task.id, "done", feedback)} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold disabled:opacity-50" data-testid={`approve-${task.id}`}>Approve task</button>}
+      {col === "code_review" && task.allowed_columns.includes("in_progress") && <button type="button" disabled={!canReview} onClick={() => onMove(task.id, "in_progress", feedback)} className="w-full py-1.5 rounded-tile border border-line text-xs font-semibold disabled:opacity-50" data-testid={`request-changes-${task.id}`}>Request changes</button>}
       </> : <>
         {col === "todo" && task.allowed_columns.includes("in_progress") && <button type="button" onClick={() => onMove(task.id, "in_progress")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`start-${task.id}`}>Start task</button>}
-        {col === "in_progress" && task.allowed_columns.includes("code_review") && <button type="button" onClick={() => onMove(task.id, "code_review")} className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold" data-testid={`submit-${task.id}`}>Submit for review</button>}
+        {canSubmit && <button type="button" disabled={!!task.due_on && !task.pr_number && workNote.trim().length < 3}
+          onClick={() => onMove(task.id, "code_review", workNote.trim() ? { submission: workNote.trim() } : undefined)}
+          className="w-full py-1.5 rounded-tile bg-brand text-white text-xs font-semibold disabled:opacity-50" data-testid={`submit-${task.id}`}>Submit for review</button>}
         {col === "code_review" && <p className="text-caption text-muted">Awaiting trainer review{task.pr_status === "approved" ? " / GitHub merge" : ""}</p>}
       </>}
     </div>
@@ -125,7 +150,7 @@ export default function SprintBoardPage() {
   const [savingStandup, setSavingStandup] = useState(false);
   const [standupRows, setStandupRows] = useState<StandupRow[] | null>(null);
   const [standupLoading, setStandupLoading] = useState(false);
-  const [taskForm, setTaskForm] = useState<{ id: string | null; title: string; tag_type: string; story_points: number; assignee: string; canAssign: boolean; canEstimate: boolean } | null>(null);
+  const [taskForm, setTaskForm] = useState<{ id: string | null; title: string; tag_type: string; story_points: number; assignee: string; dueOn: string; canAssign: boolean; canEstimate: boolean } | null>(null);
   const [savingTask, setSavingTask] = useState(false);
   const [delTask, setDelTask] = useState<Task | null>(null);
 
@@ -164,7 +189,7 @@ export default function SprintBoardPage() {
     return () => clearTimeout(id);
   }, [toast]);
 
-  const move = useCallback(async (taskId: string, to: ColKey, position?: number) => {
+  const move = useCallback(async (taskId: string, to: ColKey, position?: number, note?: WorkNote) => {
     if (!board) return;
     const from = board.columns.find((c) => c.tasks.some((x) => x.id === taskId));
     if (!from) return;
@@ -190,7 +215,7 @@ export default function SprintBoardPage() {
     };
     setBoard(next);
     try {
-      await fetchApi(`/tasks/${taskId}/move`, { method: "PATCH", body: JSON.stringify({ column: to, position }) });
+      await fetchApi(`/tasks/${taskId}/move`, { method: "PATCH", body: JSON.stringify({ column: to, position, ...note }) });
       setToast({ text: fill(t("board.moved"), { c: t(`board.col_${to}`) }), ok: true });
       load();
     } catch (err: any) {
@@ -237,18 +262,19 @@ export default function SprintBoardPage() {
 
   const openNewTask = () => {
     if (!board?.can_manage || board.sprint?.status !== "active") return;
-    setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3, assignee: "", canAssign: true, canEstimate: true });
+    setTaskForm({ id: null, title: "", tag_type: "feature", story_points: 3, assignee: "", dueOn: "", canAssign: true, canEstimate: true });
   };
   const openEditTask = (task: Task) => {
     if (!board?.can_manage || !task.can_edit) return;
     setTaskForm({ id: task.id, title: task.title, tag_type: task.tag_type, story_points: task.story_points,
-      assignee: task.assignee_student_id || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
+      assignee: task.assignee_student_id || "", dueOn: task.due_on || "", canAssign: task.can_assign, canEstimate: task.can_estimate });
   };
   const saveTask = async () => {
     if (!board?.can_manage || !taskForm || taskForm.title.trim().length < 3) return;
     setSavingTask(true);
     try {
-      const body = { title: taskForm.title.trim(), tag_type: taskForm.tag_type, ...(taskForm.canEstimate || !taskForm.id ? { story_points: taskForm.story_points } : {}) };
+      const body = { title: taskForm.title.trim(), tag_type: taskForm.tag_type, due_on: taskForm.dueOn || null,
+        ...(taskForm.canEstimate || !taskForm.id ? { story_points: taskForm.story_points } : {}) };
       if (taskForm.id) {
         await fetchApi(`/tasks/${taskForm.id}`, { method: "PATCH", body: JSON.stringify({ ...body, ...(taskForm.canAssign ? (taskForm.assignee ? { assignee_student_id: taskForm.assignee } : { unassign: true }) : {}) }) });
       } else {
@@ -347,7 +373,7 @@ export default function SprintBoardPage() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   {board.columns.map((c) => (
                     <Column key={c.key} col={c.key} tasks={c.tasks} t={t}>
-                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} canManage={board.can_manage} viewerId={board.viewer_student_id} onMove={(id, to) => move(id, to)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
+                      {c.tasks.map((task) => <Card key={task.id} task={task} col={c.key} canManage={board.can_manage} viewerId={board.viewer_student_id} onMove={(id, to, note) => move(id, to, undefined, note)} onEdit={openEditTask} onDelete={setDelTask} t={t} />)}
                     </Column>
                   ))}
                 </div>
@@ -454,6 +480,10 @@ export default function SprintBoardPage() {
                   <option value="">{t("board.unassigned")}</option>
                   {board.member_list.map((mm) => <option key={mm.student_id} value={mm.student_id}>{mm.name}{mm.student_id === board.viewer_student_id ? " (You)" : ""}</option>)}
                 </select>
+              </label>
+              <label className="block text-xs font-semibold text-ink">Due date
+                <input type="date" value={taskForm.dueOn} onChange={(e) => setTaskForm({ ...taskForm, dueOn: e.target.value })}
+                  className="mt-1 w-full rounded-tile border border-line bg-surface-2 px-2 py-2 font-normal" />
               </label>
               <div className="flex gap-2 pt-1">
                 <button onClick={() => setTaskForm(null)} className="flex-1 py-2 bg-line-soft text-ink font-semibold text-xs rounded-card">{t("board.cancel")}</button>

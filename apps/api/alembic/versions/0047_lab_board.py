@@ -1,7 +1,7 @@
 """Labs v1.5 Lab board: session events (socket), extra-time and multi-node requests, trainer test runs (preview sessions)
 
-Revision ID: 0041_lab_board
-Revises: 0040_lab_assessments
+Revision ID: 0047_lab_board
+Revises: 0046_project_task_submissions
 Create Date: 2026-12-13 21:15:34.979931
 
 """
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0041_lab_board'
-down_revision: Union[str, None] = '0040_lab_assessments'
+revision: str = '0047_lab_board'
+down_revision: Union[str, None] = '0046_project_task_submissions'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -130,7 +130,7 @@ def test_trainer_sets_preset_for_own_college_only(fake_agent):
     ok = client.post("/api/v1/dev/labs/preset", json={"preset": "queue", "student_id": "std_priya_01"}, headers=ARUN)
     assert ok.status_code == 200
     other = client.post("/api/v1/dev/labs/preset", json={"preset": "queue", "student_id": "std_priya_01"}, headers=OTHER_ADMIN)
-    assert other.status_code == 404                                     # another college's student is not found
+    assert other.status_code == 403                                     # college monitoring accounts cannot set lab presets
     fake_agent.presets.clear()
 
 

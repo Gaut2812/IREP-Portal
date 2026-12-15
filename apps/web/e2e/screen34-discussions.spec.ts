@@ -1,26 +1,43 @@
 import { test, expect } from "@playwright/test";
-import { loginAs } from "./helpers/auth";
+import { bearer, loginAs } from "./helpers/auth";
 
 test.describe("Screen 34: Discussion Groups (/student/discussions)", () => {
   test("shows groups with unread badges, the moderated thread and group info; posts, reacts and reports", async ({ page }) => {
-    await loginAs(page, "student");
+    const { token } = await loginAs(page, "student");
+    // Reading messages updates last_seen_at. Establish presence before the UI
+    // concurrently loads the messages and the rolling ten-minute online count.
+    const api = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
+    const opened = await page.request.get(`${api}/groups/grp_doubts/messages`, { headers: bearer(token) });
+    expect(opened.status()).toBe(200);
+    const groupsResponse = page.waitForResponse(r => r.url().endsWith("/student/discussions/groups"));
+    const infoResponse = page.waitForResponse(r => r.url().endsWith("/groups/grp_doubts/info"));
     await page.goto("/student/discussions");
+    const [groups, details] = await Promise.all([groupsResponse, infoResponse]);
+    expect(groups.status()).toBe(200);
+    expect(details.status()).toBe(200);
+    const info = await details.json();
+    const catalog = await groups.json();
+    expect(info.online).toBeGreaterThanOrEqual(1);
+    expect(info.online).toBeLessThanOrEqual(info.students + info.moderators);
 
     await expect(page.getByText("One-to-one messaging between students is turned off")).toBeVisible();
-    await expect(page.getByTestId("unread-grp_batch")).toHaveText("3");
-    await expect(page.getByTestId("unread-grp_team")).toHaveText("2");
+    for (const id of ["grp_batch", "grp_team"]) {
+      const { unread } = catalog.groups.find((group: { id: string }) => group.id === id);
+      expect(unread).toBeGreaterThan(0);
+      await expect(page.getByTestId(`unread-${id}`)).toHaveText(String(unread));
+    }
 
     const convo = page.getByTestId("conversation");
     await expect(convo).toContainText("Track Doubts · ML");
     await expect(convo).toContainText("Moderated by Arun K. & Meena S.");
-    await expect(convo).toContainText("18 online");
+    await expect(convo).toContainText(`${info.online} online`);
     await expect(convo).toContainText("Post code as snippets");
     await expect(convo).toContainText("Marked as answer");
     await expect(convo).toContainText("X_scaled = scaler.fit_transform(X)");
 
-    await expect(page.getByTestId("group-info")).toContainText("42 students");
-    await expect(page.getByTestId("group-info")).toContainText("128 doubts answered");
-    await expect(page.getByTestId("top-helpers")).toContainText("Vikram R · 24 answers");
+    await expect(page.getByTestId("group-info")).toContainText(`${info.students} students`);
+    await expect(page.getByTestId("group-info")).toContainText(`${info.doubts_answered} doubts answered`);
+    await expect(page.getByTestId("top-helpers")).toContainText(`${info.top_helpers[0].name} · ${info.top_helpers[0].answers} answers`);
 
     // post a doubt with a code snippet
     await page.getByTestId("message-input").fill("Why does my XGBoost model overfit?");

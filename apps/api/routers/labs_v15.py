@@ -257,9 +257,10 @@ def get_my_result(assessment_id: str, current_user: TokenPayload = Depends(stude
 
 
 @router.get("/students/{student_id}/lab-readiness-input")
-def get_lab_readiness_input(student_id: str, current_user: TokenPayload = Depends(require_role(["student", "trainer", "college_admin"])),
+def get_lab_readiness_input(student_id: str, current_user: TokenPayload = Depends(require_role(["student", "trainer"])),
                             db: Session = Depends(get_db)):
-    """L34: graded lab assessments feed readiness. The student (own), the trainers of their batch and their college."""
+    """L34: graded lab assessments feed readiness. The student (own) and the trainers of their batch. College accounts
+    see readiness on their own screens only (core/security.college_route_allowed)."""
     from core.tenant import get_trainer_batch_ids, get_trainer_for_user
     from models.schema import Student
     st = db.execute(select(Student).where(Student.id == student_id, Student.college_id == current_user.college_id)).scalar_one_or_none()

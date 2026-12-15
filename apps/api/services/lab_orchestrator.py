@@ -303,6 +303,16 @@ def lock_reason(db: Session, student: Student, lab: VirtualLabItem, now: datetim
     if used >= quota:
         unit = "cloud credits" if lab.meter == "cloud_credits" else f"{int(quota)} lab minutes"
         return "quota", f"You have used all your {unit} for this month. The quota resets on the 1st."
+    if (lab.runtime or "server") == "server":
+        adapter = (settings.LAB_ADAPTER or "fake").lower()
+        if adapter == "jupyterhub":
+            available = (settings.CYBER_RANGE_HUB_URL and settings.CYBER_RANGE_API_TOKEN
+                         if lab.network == "isolated" else settings.JUPYTERHUB_URL and settings.JUPYTERHUB_API_TOKEN)
+        else:
+            gpu_profile = "gpu" in (lab.profile or "").lower()
+            available = adapter == "docker" and not gpu_profile and shutil.which("docker")
+        if not available:
+            return "provider_unavailable", "This lab requires a configured workspace provider."
     return None
 
 
@@ -311,7 +321,7 @@ def launch(db: Session, student: Student, lab: VirtualLabItem, now: Optional[dat
     cull(db, student.college_id, now)
     locked = lock_reason(db, student, lab, now)
     if locked:
-        raise LabLaunchError(locked[0], locked[1])
+        raise LabLaunchError(locked[0], locked[1], status=503 if locked[0] == "provider_unavailable" else 403)
     running = db.execute(select(LabSession).where(LabSession.student_id == student.id,
                                                   LabSession.status.in_(["running", "starting"]))).scalars().first()
     if running:

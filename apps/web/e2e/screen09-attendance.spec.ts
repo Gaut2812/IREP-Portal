@@ -2,30 +2,15 @@ import { test, expect } from "@playwright/test";
 import { loginAs } from "./helpers/auth";
 
 /** Screen 09 · Attendance (trainer) and student check-in. Spec: docs/screens/09-trainer-attendance.md */
-const API = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
-
-function localIso(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00`;
-}
-
 test.describe("Screen 09: Attendance (/trainer/attendance)", () => {
   test("the trainer shows the check-in code and a student checks in with it", async ({ page, browser }) => {
-    const { token: trainerToken } = await loginAs(page, "trainer");
-    const title = `Lab check-in ${Date.now().toString(36)}`;
-    const start = new Date(Date.now() + 5 * 60000);
-    const end = new Date(start.getTime() + 60 * 60000);
-    const proposed = await (await page.request.post(`${API}/trainer/schedule/requests`, {
-      headers: { Authorization: `Bearer ${trainerToken}` },
-      data: { kind: "new", batch_id: "bat_aids_s5_aids", title, start: localIso(start), end: localIso(end), room: "Lab 2", reason: "In-lab practical with check-in" },
-    })).json();
-    const collegeCtx = await browser.newContext();
-    const cp = await collegeCtx.newPage();
-    const { token: collegeToken } = await loginAs(cp, "college");
-    await cp.request.post(`${API}/college/schedule-requests/${proposed.id}/approve?override=true`, { headers: { Authorization: `Bearer ${collegeToken}` } });
-    await collegeCtx.close();
-
+    await loginAs(page, "trainer");
+    const title = "Playwright check-in workshop";
+    const sessions = page.waitForResponse((r) => r.url().includes("/trainer/attendance/sessions"));
     await page.goto("/trainer/attendance");
+    const response = await sessions;
+    expect(response.ok()).toBeTruthy();
+    expect((await response.json()).sessions).toContainEqual(expect.objectContaining({ title, checkin_open: true }));
     await page.getByTestId("att-session").filter({ hasText: title }).click();
     await expect(page.getByTestId("att-title")).toHaveText(title);
     await page.getByTestId("checkin-show").click();

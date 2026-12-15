@@ -19,6 +19,7 @@ from models.schema import (
     DiscussionGroup, GroupMessage, GroupMember, MessageReport, ModerationAction, Broadcast,
 )
 from services.audit import record_audit
+from services.discussion_access import eligible_recipients, group_memberships
 from services.chat_policy import can_message, MATRIX
 from services.notifications import notify_user
 from services.readiness import latest_snapshot
@@ -27,7 +28,7 @@ from services.translation import translate, detect_lang
 
 router = APIRouter(tags=["Trainer Message Hub"])
 THREAD_ROLES = ["trainer", "parent", "college_admin"]
-CATEGORIES = ("All", "Parents", "College", "Groups")
+CATEGORIES = ("All", "Parents", "Groups")
 
 
 class SendIn(BaseModel):
@@ -83,7 +84,7 @@ def _ago(dt: datetime.datetime) -> str:
 def _thread_for(db: Session, thread_id: str, user: TokenPayload) -> TrainerDirectThread:
     """Only the trainer and the contact of a thread may see it; anyone else gets 404."""
     t = db.execute(select(TrainerDirectThread).filter_by(id=thread_id, college_id=user.college_id)).scalar_one_or_none()
-    if not t or user.sub not in (t.trainer_user_id, t.contact_user_id):
+    if not t or t.contact_category == "College" or user.sub not in (t.trainer_user_id, t.contact_user_id):
         raise HTTPException(status_code=404, detail="Thread not found")
     return t
 
@@ -135,17 +136,23 @@ def trainer_threads(category: str = "All", current_user: TokenPayload = Depends(
         raise HTTPException(status_code=422, detail="Unknown category")
     threads = db.execute(select(TrainerDirectThread).filter_by(trainer_user_id=current_user.sub, college_id=current_user.college_id)).scalars().all()
     unread = _unread(db, [t.id for t in threads], current_user.sub)
-    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads if category in ("All", t.contact_category)]
+    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads
+            if t.contact_category != "College" and category in ("All", t.contact_category)]
     rows.sort(key=lambda r: r["sort"], reverse=True)
 
     groups = []
     if category in ("All", "Groups"):
-        gids = db.execute(select(GroupMember.group_id).filter_by(user_id=current_user.sub, role="moderator")).scalars().all()
-        for g in db.execute(select(DiscussionGroup).where(DiscussionGroup.id.in_(gids or ["_"]), DiscussionGroup.college_id == current_user.college_id)).scalars().all():
-            last = db.execute(select(GroupMessage).filter_by(group_id=g.id).order_by(GroupMessage.created_at.desc())).scalars().first()
-            members = db.execute(select(func.count(GroupMember.id)).filter_by(group_id=g.id, role="member")).scalar_one()
+        for g, member in db.execute(group_memberships(db, current_user).where(GroupMember.role == "moderator")):
+            last = db.execute(select(GroupMessage).where(GroupMessage.group_id == g.id, GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
+            members = sum(role == "student" for _, role in eligible_recipients(db, g))
+            unseen = select(func.count(GroupMessage.id)).where(
+                GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub,
+                GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None),
+            )
+            if member.last_read_at:
+                unseen = unseen.where(GroupMessage.created_at > member.last_read_at)
             groups.append({"id": g.id, "kind": "group", "name": g.name, "category": "Groups", "role_chip": f"Group · {members}", "avatar": g.name[:2].upper(),
-                           "unread": 0, "last_message": (last.message_text if last and not last.is_removed else "") or "", "time": _when(last.created_at if last else None),
+                           "unread": db.scalar(unseen), "last_message": (last.message_text if last and not last.is_removed and not last.deleted_at else "") or "", "time": _when(last.created_at if last else None),
                            "sort": (last.created_at if last else g.created_at).isoformat()})
         groups.sort(key=lambda r: r["sort"], reverse=True)
     return {"threads": rows + groups, "permission_matrix": MATRIX, "moderation_open": len(_open_reports(db, current_user))}
@@ -301,9 +308,12 @@ def translate_message(message_id: str, to: str = "ta", current_user: TokenPayloa
 
 # ---- moderation queue (reports from Screen 34 groups) ----
 def _open_reports(db: Session, user: TokenPayload) -> list:
-    gids = db.execute(select(GroupMember.group_id).filter_by(user_id=user.sub, role="moderator")).scalars().all()
-    return db.execute(select(MessageReport).where(MessageReport.group_id.in_(gids or ["_"]), MessageReport.status == "open",
-                                                  MessageReport.college_id == user.college_id).order_by(MessageReport.created_at.desc())).scalars().all()
+    groups = group_memberships(db, user).where(GroupMember.role == "moderator").with_only_columns(
+        DiscussionGroup.id, DiscussionGroup.college_id
+    ).subquery()
+    return db.scalars(select(MessageReport).join(
+        groups, (groups.c.id == MessageReport.group_id) & (groups.c.college_id == MessageReport.college_id)
+    ).where(MessageReport.status == "open").order_by(MessageReport.created_at.desc())).all()
 
 
 @router.get("/trainer/moderation")
@@ -339,7 +349,7 @@ def moderate(report_id: str, req: ModerateIn, current_user: TokenPayload = Depen
                             target_user_id=msg.sender_user_id, action=req.action, reason=reason or None, actor_user_id=current_user.sub))
     if req.action != "keep" and msg.sender_user_id:
         notify_user(db, msg.sender_user_id, "A moderator removed your message", reason, title_ta="கண்காணிப்பாளர் உங்கள் செய்தியை நீக்கினார்",
-                    kind="info", link="/student/discussions", college_id=report.college_id)
+                    kind="info", link="/student/discussions")
     record_audit(db, current_user, f"moderation.{req.action}", "message", msg.id, {"report_id": report.id, "reason": reason})
     db.commit()
     publish_sync(f"group:{report.group_id}", {"type": "moderation", "message_id": msg.id})

@@ -6,6 +6,2384 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/v1/admin/training/overview": {
+      "get": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Overview",
+        "operationId": "overview_api_v1_admin_training_overview_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/programs": {
+      "get": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Programs",
+        "operationId": "programs_api_v1_admin_training_programs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Create Program",
+        "operationId": "create_program_api_v1_admin_training_programs_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgramIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/programs/{program_id}/batches": {
+      "get": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Batches",
+        "operationId": "batches_api_v1_admin_training_programs__program_id__batches_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Program Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Create Batch",
+        "operationId": "create_batch_api_v1_admin_training_programs__program_id__batches_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "program_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Program Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__training_administration__BatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/trainers": {
+      "get": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Trainers",
+        "operationId": "trainers_api_v1_admin_training_trainers_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/batches/{batch_id}/trainers/{trainer_id}": {
+      "put": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Assign Trainer",
+        "operationId": "assign_trainer_api_v1_admin_training_batches__batch_id__trainers__trainer_id__put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "trainer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Trainer Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/students": {
+      "get": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Students",
+        "operationId": "students_api_v1_admin_training_students_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100,
+              "title": "Search"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/training/batches/{batch_id}/students/{student_id}": {
+      "put": {
+        "tags": [
+          "Training administration"
+        ],
+        "summary": "Allocate Student",
+        "operationId": "allocate_student_api_v1_admin_training_batches__batch_id__students__student_id__put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          },
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Student Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trainer/courses": {
+      "get": {
+        "tags": [
+          "Trainer courses"
+        ],
+        "summary": "Listing",
+        "operationId": "listing_api_v1_trainer_courses_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Trainer courses"
+        ],
+        "summary": "Create",
+        "operationId": "create_api_v1_trainer_courses_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__trainer_courses__CourseIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trainer/courses/{cid}": {
+      "get": {
+        "tags": [
+          "Trainer courses"
+        ],
+        "summary": "Detail",
+        "operationId": "detail_api_v1_trainer_courses__cid__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trainer/courses/{cid}/lessons": {
+      "post": {
+        "tags": [
+          "Trainer courses"
+        ],
+        "summary": "Add",
+        "operationId": "add_api_v1_trainer_courses__cid__lessons_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__trainer_courses__LessonIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trainer/courses/{cid}/publish": {
+      "post": {
+        "tags": [
+          "Trainer courses"
+        ],
+        "summary": "Publish",
+        "operationId": "publish_api_v1_trainer_courses__cid__publish_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/registration/employers": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Register",
+        "operationId": "register_api_v1_registration_employers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompanyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/employers": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Admin List",
+        "operationId": "admin_list_api_v1_admin_employers_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/employers/{eid}/review": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Review",
+        "operationId": "review_api_v1_admin_employers__eid__review_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "eid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Eid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__recruitment__ReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/profile": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Company",
+        "operationId": "company_api_v1_recruitment_employer_profile_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Update Company",
+        "operationId": "update_company_api_v1_recruitment_employer_profile_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepresentativeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/dashboard": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Dashboard",
+        "operationId": "dashboard_api_v1_recruitment_employer_dashboard_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/candidates": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Candidates",
+        "operationId": "candidates_api_v1_recruitment_employer_candidates_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "saved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Saved"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "college",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160,
+              "default": "",
+              "title": "College"
+            }
+          },
+          {
+            "name": "program",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Program"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/candidates/{cid}": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Candidate",
+        "operationId": "candidate_api_v1_recruitment_employer_candidates__cid__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/candidates/{cid}/save": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Save",
+        "operationId": "save_api_v1_recruitment_employer_candidates__cid__save_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Cid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/requests": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Employer Requests",
+        "operationId": "employer_requests_api_v1_recruitment_employer_requests_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(requested|forwarded|accepted|declined|rejected|withdrawn)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Create",
+        "operationId": "create_api_v1_recruitment_employer_requests_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/employer/requests/{rid}/withdraw": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Withdraw",
+        "operationId": "withdraw_api_v1_recruitment_employer_requests__rid__withdraw_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/student/profile": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Profile",
+        "operationId": "profile_api_v1_recruitment_student_profile_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/student/share": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Share",
+        "operationId": "share_api_v1_recruitment_student_share_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/student/revoke": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Revoke",
+        "operationId": "revoke_api_v1_recruitment_student_revoke_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/student/requests": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Student Requests",
+        "operationId": "student_requests_api_v1_recruitment_student_requests_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/student/requests/{rid}/decision": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "Student Decision",
+        "operationId": "student_decision_api_v1_recruitment_student_requests__rid__decision_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__recruitment__DecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/college/requests": {
+      "get": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "College Requests",
+        "operationId": "college_requests_api_v1_recruitment_college_requests_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruitment/college/requests/{rid}/decision": {
+      "post": {
+        "tags": [
+          "Recruitment"
+        ],
+        "summary": "College Decision",
+        "operationId": "college_decision_api_v1_recruitment_college_requests__rid__decision_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__recruitment__DecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/registration/directory": {
+      "get": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Directory",
+        "operationId": "directory_api_v1_registration_directory_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/registration/applications": {
+      "post": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Apply",
+        "operationId": "apply_api_v1_registration_applications_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/student-applications": {
+      "get": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Applications",
+        "operationId": "applications_api_v1_admin_student_applications_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/student-applications/{aid}/review": {
+      "post": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Review",
+        "operationId": "review_api_v1_admin_student_applications__aid__review_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Aid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routers__student_onboarding__ReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/student-applications/{aid}/batches": {
+      "get": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Batches",
+        "operationId": "batches_api_v1_admin_student_applications__aid__batches_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Aid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/student-applications/{aid}/allocate": {
+      "post": {
+        "tags": [
+          "Student onboarding"
+        ],
+        "summary": "Allocate",
+        "operationId": "allocate_api_v1_admin_student_applications__aid__allocate_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "aid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Aid"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -2774,7 +5152,7 @@
           "Trainer Screens"
         ],
         "summary": "My Mentees",
-        "description": "Students I mentor (open flags where I am the mentor), any batch of my college.",
+        "description": "Students I mentor with a valid current membership.",
         "operationId": "my_mentees_api_v1_trainer_mentees_get",
         "security": [
           {
@@ -3500,6 +5878,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -3551,6 +5946,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -3624,6 +6036,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -3682,6 +6111,23 @@
             "schema": {
               "type": "string",
               "title": "Report Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -8728,6 +11174,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -8777,6 +11240,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -8846,6 +11326,23 @@
             "schema": {
               "type": "string",
               "title": "Term Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -9801,6 +12298,207 @@
         ],
         "responses": {
           "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/colleges/{college_id}/directory": {
+      "get": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "College Directory",
+        "operationId": "college_directory_api_v1_admin_colleges__college_id__directory_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "Set Directory",
+        "operationId": "set_directory_api_v1_admin_colleges__college_id__directory_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectoryIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/colleges/{college_id}/directory/departments": {
+      "post": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "Create Department",
+        "operationId": "create_department_api_v1_admin_colleges__college_id__directory_departments_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -10907,7 +13605,7 @@
           "Screen 48 · Audit and consent"
         ],
         "summary": "Set Dob",
-        "description": "S16 DPDP: the college records the date of birth (it decides who is a minor).",
+        "description": "S16 DPDP: IREP staff record the date of birth (it decides who is a minor).",
         "operationId": "set_dob_api_v1_college_students__student_id__dob_put",
         "security": [
           {
@@ -10922,6 +13620,23 @@
             "schema": {
               "type": "string",
               "title": "Student Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -11756,6 +14471,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -11807,6 +14539,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -11870,6 +14619,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -11891,7 +14657,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BatchIn"
+                "$ref": "#/components/schemas/routers__college_structure__BatchIn"
               }
             }
           }
@@ -11931,6 +14697,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -11990,6 +14773,23 @@
             "schema": {
               "type": "string",
               "title": "Batch Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -12073,6 +14873,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12131,6 +14948,23 @@
             "schema": {
               "type": "string",
               "title": "Batch Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -12196,6 +15030,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12258,6 +15109,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12309,6 +15177,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -12371,6 +15256,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -12435,6 +15337,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12493,6 +15412,23 @@
             "schema": {
               "type": "string",
               "title": "Invitation Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -12557,6 +15493,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12618,6 +15571,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12676,6 +15646,23 @@
             "schema": {
               "type": "string",
               "title": "User Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -12742,6 +15729,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -12758,6 +15762,94 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/college/students/{student_id}/access": {
+      "put": {
+        "tags": [
+          "Screen 02 · College settings"
+        ],
+        "summary": "Student Access",
+        "operationId": "student_access_api_v1_college_students__student_id__access_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Student Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentAccessIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -13162,6 +16254,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -13223,6 +16332,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -13281,6 +16407,23 @@
             "schema": {
               "type": "string",
               "title": "Request Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -14368,7 +17511,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CourseIn"
+                "$ref": "#/components/schemas/routers__content_library__CourseIn"
               }
             }
           }
@@ -14498,7 +17641,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CourseIn"
+                "$ref": "#/components/schemas/routers__content_library__CourseIn"
               }
             }
           }
@@ -14629,7 +17772,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LessonIn"
+                "$ref": "#/components/schemas/routers__content_library__LessonIn"
               }
             }
           }
@@ -14700,7 +17843,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LessonIn"
+                "$ref": "#/components/schemas/routers__content_library__LessonIn"
               }
             }
           }
@@ -15518,6 +18661,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -15567,6 +18727,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -15639,6 +18816,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -15695,6 +18889,23 @@
             "schema": {
               "type": "string",
               "title": "Event Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -15768,6 +18979,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -15829,6 +19057,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -15887,6 +19132,23 @@
             "schema": {
               "type": "string",
               "title": "Event Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -19642,7 +22904,7 @@
           "Labs v1.5"
         ],
         "summary": "Get Lab Readiness Input",
-        "description": "L34: graded lab assessments feed readiness. The student (own), the trainers of their batch and their college.",
+        "description": "L34: graded lab assessments feed readiness. The student (own) and the trainers of their batch. College accounts\nsee readiness on their own screens only (core/security.college_route_allowed).",
         "operationId": "get_lab_readiness_input_api_v1_labs_students__student_id__lab_readiness_input_get",
         "security": [
           {
@@ -24299,6 +27561,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -24361,6 +27640,23 @@
               "minimum": 1,
               "default": 6,
               "title": "Months"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -24797,6 +28093,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -24846,6 +28159,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -24918,6 +28248,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -24970,6 +28317,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -25031,6 +28395,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -25083,6 +28464,23 @@
         ],
         "parameters": [
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -25132,6 +28530,23 @@
           }
         ],
         "parameters": [
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -25201,6 +28616,23 @@
             "schema": {
               "type": "string",
               "title": "Survey Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -25276,6 +28708,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -25334,6 +28783,23 @@
             "schema": {
               "type": "string",
               "title": "Survey Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -25396,6 +28862,23 @@
             "schema": {
               "type": "string",
               "title": "Survey Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -26072,6 +29555,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -26143,6 +29643,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -26199,6 +29716,23 @@
             "schema": {
               "type": "string",
               "title": "Drive Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -26270,6 +29804,23 @@
             "schema": {
               "type": "string",
               "title": "Drive Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -26353,6 +29904,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -26412,6 +29980,23 @@
             "schema": {
               "type": "string",
               "title": "Drive Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -26476,6 +30061,23 @@
             }
           },
           {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
+            }
+          },
+          {
             "name": "X-Demo-Role",
             "in": "header",
             "required": false,
@@ -26534,6 +30136,23 @@
             "schema": {
               "type": "string",
               "title": "Drive Id"
+            }
+          },
+          {
+            "name": "X-IREP-College",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Irep-College"
             }
           },
           {
@@ -27685,19 +31304,28 @@
         }
       }
     },
-    "/api/v1/college/profile-requests": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests": {
       "get": {
         "tags": [
           "Student profile"
         ],
         "summary": "College Profile Requests",
-        "operationId": "college_profile_requests_api_v1_college_profile_requests_get",
+        "operationId": "college_profile_requests_api_v1_admin_colleges__college_id__profile_requests_get",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -27737,20 +31365,29 @@
         }
       }
     },
-    "/api/v1/college/profile-requests/{request_id}/approve": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests/{request_id}/approve": {
       "post": {
         "tags": [
           "Student profile"
         ],
         "summary": "Approve Profile Request",
         "description": "Apply the change. Email: sign-in changes to the new address (Keycloak updated through the outbox).\nDepartment: the student's branch changes; moving them to a batch of that branch stays on screen 03.\nCollege name: a student cannot change tenant, so approving records the decision for IREP support.",
-        "operationId": "approve_profile_request_api_v1_college_profile_requests__request_id__approve_post",
+        "operationId": "approve_profile_request_api_v1_admin_colleges__college_id__profile_requests__request_id__approve_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "request_id",
             "in": "path",
@@ -27809,19 +31446,28 @@
         }
       }
     },
-    "/api/v1/college/profile-requests/{request_id}/reject": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests/{request_id}/reject": {
       "post": {
         "tags": [
           "Student profile"
         ],
         "summary": "Reject Profile Request",
-        "operationId": "reject_profile_request_api_v1_college_profile_requests__request_id__reject_post",
+        "operationId": "reject_profile_request_api_v1_admin_colleges__college_id__profile_requests__request_id__reject_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "request_id",
             "in": "path",
@@ -27950,6 +31596,22 @@
         ],
         "title": "AdminIn"
       },
+      "AllocateIn": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "batch_id"
+        ],
+        "title": "AllocateIn"
+      },
       "AnnouncementIn": {
         "properties": {
           "title": {
@@ -28028,6 +31690,63 @@
           "answers"
         ],
         "title": "AnswersIn"
+      },
+      "ApplicationIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Email"
+          },
+          "register_no": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Register No"
+          },
+          "college_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "College Id"
+          },
+          "branch_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Branch Id"
+          },
+          "semester": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 2.0,
+            "title": "Semester"
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Birth"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "register_no",
+          "college_id",
+          "branch_id",
+          "semester",
+          "date_of_birth"
+        ],
+        "title": "ApplicationIn"
       },
       "AskIn": {
         "properties": {
@@ -28234,45 +31953,6 @@
           "answers"
         ],
         "title": "BatchAnswersRequest"
-      },
-      "BatchIn": {
-        "properties": {
-          "branch_id": {
-            "type": "string",
-            "title": "Branch Id"
-          },
-          "short_name": {
-            "type": "string",
-            "maxLength": 32,
-            "minLength": 2,
-            "title": "Short Name"
-          },
-          "semester": {
-            "type": "integer",
-            "maximum": 7.0,
-            "minimum": 2.0,
-            "title": "Semester"
-          },
-          "academic_year": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}$",
-            "title": "Academic Year"
-          },
-          "track": {
-            "type": "string",
-            "maxLength": 64,
-            "title": "Track",
-            "default": "Software Engineering"
-          }
-        },
-        "type": "object",
-        "required": [
-          "branch_id",
-          "short_name",
-          "semester",
-          "academic_year"
-        ],
-        "title": "BatchIn"
       },
       "Body_add_external_api_v1_student_certificates_post": {
         "properties": {
@@ -28913,6 +32593,43 @@
         ],
         "title": "CommentIn"
       },
+      "CompanyIn": {
+        "properties": {
+          "company": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Company"
+          },
+          "representative": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Representative"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Email"
+          },
+          "evidence_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Evidence Ref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "company",
+          "representative",
+          "email",
+          "evidence_ref"
+        ],
+        "title": "CompanyIn"
+      },
       "ConfirmAttendeeIn": {
         "properties": {
           "index": {
@@ -28996,75 +32713,6 @@
         },
         "type": "object",
         "title": "ConversationIn"
-      },
-      "CourseIn": {
-        "properties": {
-          "title_en": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 3,
-            "title": "Title En"
-          },
-          "description_en": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description En"
-          },
-          "description_ta": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 2000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description Ta"
-          },
-          "title_ta": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title Ta"
-          },
-          "track": {
-            "type": "string",
-            "maxLength": 64,
-            "title": "Track",
-            "default": "All"
-          },
-          "semester": {
-            "type": "integer",
-            "maximum": 7.0,
-            "minimum": 2.0,
-            "title": "Semester"
-          },
-          "skill_key": {
-            "type": "string",
-            "title": "Skill Key"
-          }
-        },
-        "type": "object",
-        "required": [
-          "title_en",
-          "semester",
-          "skill_key"
-        ],
-        "title": "CourseIn"
       },
       "CreditIn": {
         "properties": {
@@ -29174,6 +32822,47 @@
           "decision"
         ],
         "title": "DecideRequestIn"
+      },
+      "DepartmentIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{2,32}$",
+            "title": "Code"
+          },
+          "track": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Track"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "code",
+          "track"
+        ],
+        "title": "DepartmentIn"
+      },
+      "DirectoryIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DirectoryIn"
       },
       "DobIn": {
         "properties": {
@@ -29723,71 +33412,6 @@
         ],
         "title": "LeaveIn"
       },
-      "LessonIn": {
-        "properties": {
-          "title_en": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 2,
-            "title": "Title En"
-          },
-          "title_ta": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 255
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title Ta"
-          },
-          "body_en": {
-            "type": "string",
-            "maxLength": 20000,
-            "title": "Body En",
-            "default": ""
-          },
-          "body_ta": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 20000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Body Ta"
-          },
-          "duration_min": {
-            "type": "integer",
-            "maximum": 240.0,
-            "minimum": 1.0,
-            "title": "Duration Min",
-            "default": 20
-          },
-          "position": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 500.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Position"
-          }
-        },
-        "type": "object",
-        "required": [
-          "title_en"
-        ],
-        "title": "LessonIn"
-      },
       "LoginRequest": {
         "properties": {
           "role": {
@@ -29992,6 +33616,32 @@
               }
             ],
             "title": "Position"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8000,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
           }
         },
         "type": "object",
@@ -30395,6 +34045,29 @@
           "event_type"
         ],
         "title": "ProctorEventRequest"
+      },
+      "ProgramIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "track": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Track"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "track"
+        ],
+        "title": "ProgramIn"
       },
       "ProgramRunRequest": {
         "properties": {
@@ -31119,6 +34792,52 @@
         ],
         "title": "ReportIn"
       },
+      "RepresentativeIn": {
+        "properties": {
+          "representative": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 2,
+            "title": "Representative"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "representative"
+        ],
+        "title": "RepresentativeIn"
+      },
+      "RequestIn": {
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Candidate Id"
+          },
+          "job_title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Job Title"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "candidate_id",
+          "job_title",
+          "message"
+        ],
+        "title": "RequestIn"
+      },
       "ResolveIn": {
         "properties": {
           "action": {
@@ -31424,6 +35143,20 @@
         ],
         "title": "SandboxIn"
       },
+      "SaveIn": {
+        "properties": {
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "saved"
+        ],
+        "title": "SaveIn"
+      },
       "SavedHomeLinkIn": {
         "properties": {
           "kind": {
@@ -31492,6 +35225,32 @@
           "text"
         ],
         "title": "SendIn"
+      },
+      "ShareIn": {
+        "properties": {
+          "skills": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Skills"
+          },
+          "consent": {
+            "type": "boolean",
+            "title": "Consent"
+          },
+          "share_readiness": {
+            "type": "boolean",
+            "title": "Share Readiness"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skills",
+          "consent",
+          "share_readiness"
+        ],
+        "title": "ShareIn"
       },
       "SlotCreate": {
         "properties": {
@@ -31673,6 +35432,19 @@
         },
         "type": "object",
         "title": "StopIn"
+      },
+      "StudentAccessIn": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "title": "StudentAccessIn"
       },
       "SubmitScores": {
         "properties": {
@@ -31961,6 +35733,18 @@
             "type": "boolean",
             "title": "Unassign",
             "default": false
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
           }
         },
         "type": "object",
@@ -31997,6 +35781,18 @@
               }
             ],
             "title": "Assignee Student Id"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
           }
         },
         "type": "object",
@@ -32470,6 +36266,179 @@
         ],
         "title": "DecisionIn"
       },
+      "routers__college_structure__BatchIn": {
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "title": "Branch Id"
+          },
+          "short_name": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 2,
+            "title": "Short Name"
+          },
+          "semester": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 2.0,
+            "title": "Semester"
+          },
+          "academic_year": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Academic Year"
+          },
+          "track": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Track",
+            "default": "Software Engineering"
+          }
+        },
+        "type": "object",
+        "required": [
+          "branch_id",
+          "short_name",
+          "semester",
+          "academic_year"
+        ],
+        "title": "BatchIn"
+      },
+      "routers__content_library__CourseIn": {
+        "properties": {
+          "title_en": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Title En"
+          },
+          "description_en": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description En"
+          },
+          "description_ta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ta"
+          },
+          "title_ta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ta"
+          },
+          "track": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Track",
+            "default": "All"
+          },
+          "semester": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 2.0,
+            "title": "Semester"
+          },
+          "skill_key": {
+            "type": "string",
+            "title": "Skill Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title_en",
+          "semester",
+          "skill_key"
+        ],
+        "title": "CourseIn"
+      },
+      "routers__content_library__LessonIn": {
+        "properties": {
+          "title_en": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 2,
+            "title": "Title En"
+          },
+          "title_ta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Ta"
+          },
+          "body_en": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Body En",
+            "default": ""
+          },
+          "body_ta": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Ta"
+          },
+          "duration_min": {
+            "type": "integer",
+            "maximum": 240.0,
+            "minimum": 1.0,
+            "title": "Duration Min",
+            "default": 20
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title_en"
+        ],
+        "title": "LessonIn"
+      },
       "routers__discussions__EditIn": {
         "properties": {
           "message_text": {
@@ -32504,6 +36473,18 @@
               }
             ],
             "title": "Code Snippet"
+          },
+          "client_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Message Id"
           }
         },
         "type": "object",
@@ -32792,6 +36773,43 @@
         "type": "object",
         "title": "DecisionIn"
       },
+      "routers__recruitment__DecisionIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "pattern": "^(forwarded|rejected|accepted|declined)$",
+            "title": "Decision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "DecisionIn"
+      },
+      "routers__recruitment__ReviewIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "pattern": "^(verified|rejected|suspended)$",
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "ReviewIn"
+      },
       "routers__schedule__DecisionIn": {
         "properties": {
           "reason": {
@@ -32809,6 +36827,28 @@
         },
         "type": "object",
         "title": "DecisionIn"
+      },
+      "routers__student_onboarding__ReviewIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "pattern": "^(verified|rejected)$",
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "ReviewIn"
       },
       "routers__support__MessageIn": {
         "properties": {
@@ -32907,6 +36947,116 @@
         },
         "type": "object",
         "title": "DecisionIn"
+      },
+      "routers__trainer_courses__CourseIn": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 2,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "skill_key": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Skill Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "batch_id",
+          "title",
+          "description",
+          "skill_key"
+        ],
+        "title": "CourseIn"
+      },
+      "routers__trainer_courses__LessonIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 2,
+            "title": "Title"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "duration_min": {
+            "type": "integer",
+            "maximum": 180.0,
+            "minimum": 1.0,
+            "title": "Duration Min"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "body",
+          "duration_min"
+        ],
+        "title": "LessonIn"
+      },
+      "routers__training_administration__BatchIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "short_name": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 2,
+            "title": "Short Name"
+          },
+          "semester": {
+            "type": "integer",
+            "maximum": 7.0,
+            "minimum": 2.0,
+            "title": "Semester"
+          },
+          "academic_year": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Academic Year"
+          },
+          "capacity": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Capacity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "short_name",
+          "semester",
+          "academic_year",
+          "capacity"
+        ],
+        "title": "BatchIn"
       }
     },
     "securitySchemes": {

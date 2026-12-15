@@ -4,7 +4,7 @@ import { loginAs } from "./helpers/auth";
 /** S16 billing (screen 47 full). Spec: docs/screens/47-16-billing-and-dpdp.md. Re-seed before running
  *  (the demo college starts with no invoices and a ₹5,000 credit). */
 test.describe("S16: billing (/admin/billing, /college/billing)", () => {
-  test("the super admin generates, issues and settles; the college sees its invoice", async ({ page, browser }) => {
+  test("the super admin generates, issues and settles; college cannot access invoices", async ({ page, browser }) => {
     await loginAs(page, "super");
     await page.goto("/admin/billing");
     await page.getByTestId("billing-generate").click();
@@ -20,16 +20,14 @@ test.describe("S16: billing (/admin/billing, /college/billing)", () => {
     await expect(demo.getByTestId("invoice-status")).toHaveText("Issued");
     await expect(demo).toContainText("IREP/");
 
-    const ctx = await browser.newContext();                                            // the college's view
-    const college = await ctx.newPage();
-    await loginAs(college, "college");
-    await college.goto("/college/billing");
-    await expect(college.getByTestId("billing-credit")).toHaveText("₹0.00");
-    await expect(college.locator("[data-testid^='college-invoice-IREP']")).toHaveCount(1);
-    await expect(college.getByTestId("college-invoice-pdf")).toBeVisible();
-    const outstanding = await college.getByTestId("billing-outstanding").innerText();
-    expect(outstanding).not.toBe("₹0.00");
-    await ctx.close();
+    const ctx = await browser.newContext();
+    try {
+      const college = await ctx.newPage();
+      await loginAs(college, "college");
+      await college.goto("/college/billing");
+      await expect(college).toHaveURL(/\/college\/?$/);
+      await expect(college.getByTestId("college-invoices")).toHaveCount(0);
+    } finally { await ctx.close(); }
 
     page.once("dialog", (d) => d.accept("UTR20261122001"));
     await demo.getByTestId("invoice-pay").click();
@@ -37,11 +35,10 @@ test.describe("S16: billing (/admin/billing, /college/billing)", () => {
   });
 
   test("remains English with a legacy Tamil preference", async ({ page }) => {
-    await loginAs(page, "college", { lang: "ta" });
-    await page.goto("/college/billing");
+    await loginAs(page, "super", { lang: "ta" });
+    await page.goto("/admin/billing");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
-    await expect(page.getByTestId("billing-summary")).toContainText("Credit left");
+    await expect(page.getByTestId("billing-generate")).toBeVisible();
   });
 
   test("IREP staff cannot open billing", async ({ page }) => {

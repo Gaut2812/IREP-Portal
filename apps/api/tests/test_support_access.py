@@ -27,6 +27,7 @@ def _h(sub, role, cid):
 STAFF = _h("usr_irep_staff_01", "irep_admin", PLATFORM_TENANT)
 SUPER = _h("usr_irep_super_01", "super_admin", PLATFORM_TENANT)
 KAVITHA = _h("usr_kavitha_01", "college_admin", "col_demo_001")
+PRIYA = _h("usr_priya_01", "student", "col_demo_001")
 CONSENT = "/api/v1/admin/consent?college_id=col_demo_001"
 HISTORY = "/api/v1/admin/consent/std_priya_01/history"
 
@@ -76,7 +77,8 @@ def test_inside_a_session_reads_work_and_each_read_is_audited_with_the_session()
     sid = _open()
     assert client.get(CONSENT, headers=STAFF).status_code == 200
     assert client.get(HISTORY, headers=STAFF).status_code == 200
-    reads = _audits("support.read", t0)
+    reads = [a for a in _audits("support.read", t0) if a.detail.get("support_session_id") == sid]
+    assert {a.detail["view"] for a in reads} == {"consent", "consent_history"}
     assert len(reads) == 2 and all(a.detail["support_session_id"] == sid and a.college_id == "col_demo_001" for a in reads)
     # ending the session closes access at once
     client.post(f"/api/v1/admin/support-sessions/{sid}/end", headers=SUPER)
@@ -110,10 +112,10 @@ def test_super_admin_needs_a_session_too():
 
 
 def test_data_request_queue_hides_names_and_export_needs_a_session():
-    rid = client.post("/api/v1/college/data-requests", headers=KAVITHA, json={
+    rid = client.post("/api/v1/me/data-requests", headers=PRIYA, json={
         "student_id": "std_priya_01", "kind": "export", "reason": "Student asked for a copy of her data"})
     if rid.status_code == 409:                                         # an open one already exists
-        rid = next(i for i in client.get("/api/v1/college/data-requests", headers=KAVITHA).json()["items"]
+        rid = next(i for i in client.get("/api/v1/me/data-requests", headers=PRIYA).json()["items"]
                    if i["student_id"] == "std_priya_01" and i["kind"] == "export" and i["status"] in ("received", "in_progress"))["id"]
     else:
         rid = rid.json()["id"]
@@ -136,5 +138,5 @@ def test_audit_trail_hides_student_and_parent_names_without_a_session():
     assert any(r["actor_name"] for r in rows if r["actor_role"] in ("student", "parent"))
 
 
-def test_college_admin_routes_are_unaffected():
-    assert client.get("/api/v1/college/data-requests", headers=KAVITHA).status_code == 200
+def test_college_cannot_read_private_data_requests():
+    assert client.get("/api/v1/college/data-requests", headers=KAVITHA).status_code == 403

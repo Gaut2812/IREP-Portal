@@ -11,11 +11,12 @@ from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import SUPER, TokenPayload, get_password_hash, is_super_admin, keycloak_mode, require_role
+from core.staff_scope import staff_only
+from core.security import PLATFORM_TENANT, SUPER, TokenPayload, get_password_hash, is_super_admin, keycloak_mode, require_role
 from models.schema import Batch, Branch, College, Invoice, MouTerm, Student, User
 from services.audit import record_audit
 from services.invitations import INVITE_HOURS, create_invitation, get_invitation, list_invitations, resend_invitation, revoke_invitation
@@ -71,6 +72,21 @@ class AdminIn(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     email: str = Field(min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     phone: Optional[str] = Field(default=None, max_length=32)
+
+
+class DepartmentIn(BaseModel):
+    name: str = Field(min_length=2, max_length=64)
+    code: str = Field(pattern=r"^[A-Za-z0-9_-]{2,32}$")
+    track: str = Field(min_length=2, max_length=64)
+
+    @field_validator("name", "code", "track", mode="before")
+    @classmethod
+    def trim(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class DirectoryIn(BaseModel):
+    enabled: bool = Field(strict=True)
 
 
 # ---- helpers ----
@@ -145,6 +161,52 @@ def college_detail(college_id: str, current_user: TokenPayload = Depends(STAFF),
         "admins": [{"id": u.id, "name": u.name, "email": u.email, "phone": u.phone} for u in _admins(db, c.id)],
         "can_manage": is_super_admin(current_user),       # MoU terms and feature switches
     }
+
+
+@router.get("/{college_id}/directory")
+def college_directory(college_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+    c = _college(db, college_id)
+    if c.id == PLATFORM_TENANT:
+        raise HTTPException(404, "College not found")
+    branches = db.scalars(select(Branch).where(Branch.college_id == c.id).order_by(Branch.name)).all()
+    enabled = (c.features or {}).get("affiliation_directory", c.status == "active")
+    return {"enabled": enabled and c.status != "suspended", "can_enable": c.status != "suspended",
+            "departments": [{"id": b.id, "code": b.code, "name": b.name, "track": b.track} for b in branches]}
+
+
+@router.put("/{college_id}/directory")
+def set_directory(college_id: str, req: DirectoryIn, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+    db.execute(update(College).where(College.id == college_id).values(id=College.id))
+    c = _college(db, college_id)
+    if c.id == PLATFORM_TENANT:
+        raise HTTPException(404, "College not found")
+    if req.enabled and (
+        c.status == "suspended" or not db.scalar(select(Branch.id).where(Branch.college_id == c.id).limit(1))
+    ):
+        raise HTTPException(409, "Enable the directory after adding a department to an eligible college")
+    if (c.features or {}).get("affiliation_directory", c.status == "active") != req.enabled:
+        c.features = {**(c.features or {}), "affiliation_directory": req.enabled}
+        record_audit(db, current_user, "college.directory_changed", "college", c.id,
+                     {"enabled": req.enabled}, college_id=c.id)
+        db.commit()
+    return {"enabled": req.enabled}
+
+
+@router.post("/{college_id}/directory/departments", status_code=201)
+def create_department(college_id: str, req: DepartmentIn, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+    db.execute(update(College).where(College.id == college_id).values(id=College.id))
+    c = _college(db, college_id)
+    if c.id == PLATFORM_TENANT:
+        raise HTTPException(404, "College not found")
+    code = req.code.upper()
+    if db.scalar(select(Branch.id).where(Branch.college_id == c.id, func.upper(Branch.code) == code).limit(1)):
+        raise HTTPException(409, "That department code is already in use at this college")
+    branch = Branch(id=f"branch_{uuid.uuid4().hex}", college_id=c.id, code=code, name=req.name, track=req.track)
+    db.add(branch)
+    record_audit(db, current_user, "college.department_created", "branch", branch.id,
+                 {"code": code}, college_id=c.id)
+    db.commit()
+    return {"id": branch.id, "code": branch.code, "name": branch.name, "track": branch.track}
 
 
 @router.put("/{college_id}/features")
@@ -265,23 +327,23 @@ def create_college_admin(college_id: str, req: AdminIn, current_user: TokenPaylo
 
 
 @router.get("/{college_id}/invitations")
-def college_invitations_for_staff(college_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def college_invitations_for_staff(college_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    return {"items": list_invitations(db, c.id), "valid_hours": INVITE_HOURS}
+    return {"items": list_invitations(db, c.id, current_user), "valid_hours": INVITE_HOURS}
 
 
 @router.post("/{college_id}/invitations/{invitation_id}/resend")
-def staff_resend_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def staff_resend_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    out = resend_invitation(db, get_invitation(db, c.id, invitation_id), current_user)
+    out = resend_invitation(db, get_invitation(db, c.id, invitation_id, current_user), current_user)
     db.commit()
     return out
 
 
 @router.post("/{college_id}/invitations/{invitation_id}/revoke")
-def staff_revoke_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
+def staff_revoke_invitation(college_id: str, invitation_id: str, current_user: TokenPayload = Depends(staff_only), db: Session = Depends(get_db)):
     c = _college(db, college_id)
-    out = revoke_invitation(db, get_invitation(db, c.id, invitation_id), current_user)
+    out = revoke_invitation(db, get_invitation(db, c.id, invitation_id, current_user), current_user)
     db.commit()
     return out
 

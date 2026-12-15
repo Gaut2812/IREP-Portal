@@ -89,16 +89,32 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await expect(page.getByText(/Hint 2:/i)).toBeVisible();
   });
 
-  test("should submit code and display 18 / 18 hidden tests passed", async ({ page }) => {
+  test("unconfigured grading refuses a submission without an outcome", async ({ page }) => {
+    await page.goto("/student/coding/prob_connected_components");
+    const response = page.waitForResponse(r => r.url().endsWith("/prob_connected_components/submit"));
+    await page.getByTestId("submit-button").click();
+    expect((await response).status()).toBe(503);
+    await expect(page.getByText(/configured code execution service/i)).toBeVisible();
+    await expect(page.getByTestId("explain-failure")).toHaveCount(0);
+    await expect(page.getByText(/Accepted|Wrong Answer/)).toHaveCount(0);
+  });
+
+  test("mock Judge0 contract displays the returned result without hidden cases", async ({ page }) => {
+    await page.setExtraHTTPHeaders({ "X-Playwright-Providers": "contract" });
     // the starter is now an empty stub, so the solution comes from a saved draft (the editor keeps drafts per problem)
     await page.addInitScript((code) => localStorage.setItem("irep_code:prob_connected_components:python", code), SOLUTION);
     await page.goto("/student/coding/prob_connected_components");
 
     const submitBtn = page.getByRole("button", { name: /Submit/i });
+    const result = page.waitForResponse(r => r.url().endsWith("/prob_connected_components/submit"));
     await submitBtn.click();
-
-    // Verify submission outcome
-    await expect(page.getByText(/18 \/ 18 hidden tests passed/i)).toBeVisible();
+    const response = await result;
+    expect(response.ok()).toBeTruthy();
+    const body = await response.json();
+    expect(body.status).toBe("Accepted");
+    expect(body.tests_passed).toBe(body.tests_total);
+    expect(body.cases.length).toBeLessThan(body.tests_total);
+    await expect(page.getByText(`${body.tests_total} / ${body.tests_total} hidden tests passed`)).toBeVisible();
   });
 
   test("a failed submit or hint says so: never Accepted, never an invented hint", async ({ page }) => {

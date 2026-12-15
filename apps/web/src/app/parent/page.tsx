@@ -16,7 +16,7 @@ interface Overview {
   consent?: { purpose: string; title: string; body: string };
   ward: { id: string; name: string; semester: number; branch: string; track: string; details: string; batch: string; college: string };
   kpis: {
-    readiness_score: number; readiness_delta: number; readiness_band: string; readiness_band_label: string;
+    readiness_score: number | null; readiness_delta: number; readiness_band: string; readiness_band_label: string;
     attendance_pct: number; attendance_note: string; attendance_good: boolean; sessions_attended: number; sessions_total: number;
     problems_solved: number; certifications: number; cert_note: string;
   };
@@ -222,7 +222,7 @@ export default function ParentViewPage() {
                     <div key={an.id} className="text-body border-t border-line-soft pt-3 first:border-0 first:pt-0" data-testid="announcement">
                       <div className="font-medium text-ink">{an.title}</div>
                       <div className="text-ink-soft">{an.body}</div>
-                      <div className="text-caption text-subtle">{an.from === "college" ? t("parent_view.from_college") : t("parent_view.from_trainer")}{an.at ? ` · ${an.at}` : ""}</div>
+                      <div className="text-caption text-subtle">{an.from === "irep_admin" ? t("parent_view.from_irep") : an.from === "college" ? t("parent_view.from_college") : t("parent_view.from_trainer")}{an.at ? ` · ${an.at}` : ""}</div>
                     </div>
                   ))}
                 </div>
@@ -234,8 +234,8 @@ export default function ParentViewPage() {
                   <span className={BAND_CHIP[k.readiness_band] || "chip-blue"}>{k.readiness_band_label}</span>
                 </div>
                 <div className="text-kpi font-semibold text-ink tabular mt-2">
-                  {k.readiness_score}
-                  <span className={`text-label font-medium ml-2 ${k.readiness_delta >= 0 ? "text-success" : "text-danger"}`}>{k.readiness_delta >= 0 ? "▲" : "▼"} {Math.abs(k.readiness_delta)}</span>
+                  {k.readiness_score ?? "–"}
+                  {k.readiness_score !== null && <span className={`text-label font-medium ml-2 ${k.readiness_delta >= 0 ? "text-success" : "text-danger"}`}>{k.readiness_delta >= 0 ? "▲" : "▼"} {Math.abs(k.readiness_delta)}</span>}
                 </div>
               </div>
 

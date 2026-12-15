@@ -1,13 +1,13 @@
 "use client";
 
 /** Browser labs (labs track): PostgreSQL via PGlite and Python via Pyodide, both running in the
- *  student's browser. Engines load from jsDelivr at pinned versions; nothing reaches IREP servers
+ *  student's browser. PGlite is local and Pyodide loads from jsDelivr; nothing reaches IREP servers
  *  except the session's heartbeat beacons. */
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/LanguageContext";
 import { Play } from "lucide-react";
 
-export const PGLITE_URL = "https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.12/dist/index.js";
+export const PGLITE_URL = "/pglite/index.js";
 export const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

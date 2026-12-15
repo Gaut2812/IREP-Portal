@@ -16,16 +16,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff, student_records
 from core.database import get_db
-from core.security import TokenPayload, get_password_hash, require_role
+from core.security import TokenPayload, get_password_hash
 from models.schema import Batch, BatchTrainer, Branch, ParentStudent, Student, Trainer, User
+from services.discussion_access import add_allocated_student
 from services.audit import record_audit
 from services import consent as consent_svc
 from services.antivirus import check_upload
 from services.invitations import create_invitation
 
 router = APIRouter(prefix="/college", tags=["Screen 03 · Branches and batches"])
-COLLEGE = require_role(["college_admin"])
 MAX_ROWS = 5000
 CSV_COLUMNS = ["register_no", "name", "email", "phone", "branch_code", "batch", "semester", "parent_name", "parent_phone",
                "parent_email", "parent_consent", "parent_consent_ref", "dob"]
@@ -87,7 +88,7 @@ def _initials(name: str) -> str:
 
 # ---- structure ----
 @router.get("/structure")
-def get_structure(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def get_structure(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     cid = current_user.college_id
     branches = db.execute(select(Branch).where(Branch.college_id == cid).order_by(Branch.name)).scalars().all()
     batches = db.execute(select(Batch).where(Batch.college_id == cid).order_by(Batch.semester, Batch.short_name)).scalars().all()
@@ -110,7 +111,7 @@ def get_structure(current_user: TokenPayload = Depends(COLLEGE), db: Session = D
 
 
 @router.post("/branches", status_code=status.HTTP_201_CREATED)
-def create_branch(req: BranchIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def create_branch(req: BranchIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     cid, code = current_user.college_id, req.code.strip().upper()
     if db.execute(select(Branch.id).where(Branch.college_id == cid, func.upper(Branch.code) == code)).first():
         raise HTTPException(status_code=409, detail=f"Branch code {code} already exists in your college")
@@ -124,7 +125,7 @@ def create_branch(req: BranchIn, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.post("/batches", status_code=status.HTTP_201_CREATED)
-def create_batch(req: BatchIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def create_batch(req: BatchIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     cid = current_user.college_id
     br = _branch(db, cid, req.branch_id)
     short = req.short_name.strip()
@@ -142,17 +143,23 @@ def create_batch(req: BatchIn, current_user: TokenPayload = Depends(COLLEGE), db
 
 
 @router.get("/trainers")
-def list_trainers(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def list_trainers(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     rows = db.execute(select(Trainer.id, User.name, User.email, Trainer.specialization).join(User, User.id == Trainer.user_id)
-                      .where(Trainer.college_id == current_user.college_id).order_by(User.name)).all()
+                      .where(Trainer.college_id == current_user.college_id, User.college_id == Trainer.college_id,
+                             User.is_active.is_(True), User.role == "trainer").order_by(User.name)).all()
     return {"trainers": [{"id": r[0], "name": r[1], "email": r[2], "specialization": r[3]} for r in rows]}
 
 
 @router.post("/batches/{batch_id}/trainers", status_code=status.HTTP_201_CREATED)
-def map_trainer(batch_id: str, req: TrainerMapIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def map_trainer(batch_id: str, req: TrainerMapIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     cid = current_user.college_id
+    # Serialize competing primary assignments on SQLite and PostgreSQL.
+    from sqlalchemy import update
+    db.execute(update(Batch).where(Batch.id == batch_id, Batch.college_id == cid).values(id=Batch.id))
     b = _batch(db, cid, batch_id)
-    t = db.execute(select(Trainer).where(Trainer.id == req.trainer_id, Trainer.college_id == cid)).scalar_one_or_none()
+    t = db.execute(select(Trainer).join(User, User.id == Trainer.user_id).where(
+        Trainer.id == req.trainer_id, Trainer.college_id == cid, User.college_id == cid,
+        User.role == "trainer", User.is_active.is_(True))).scalar_one_or_none()
     if t is None:
         raise HTTPException(status_code=404, detail="Trainer not found in your college")
     existing = db.execute(select(BatchTrainer).where(BatchTrainer.batch_id == b.id, BatchTrainer.trainer_id == t.id)).scalar_one_or_none()
@@ -171,7 +178,7 @@ def map_trainer(batch_id: str, req: TrainerMapIn, current_user: TokenPayload = D
 
 
 @router.delete("/batches/{batch_id}/trainers/{trainer_id}")
-def unmap_trainer(batch_id: str, trainer_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def unmap_trainer(batch_id: str, trainer_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     b = _batch(db, current_user.college_id, batch_id)
     m = db.execute(select(BatchTrainer).where(BatchTrainer.batch_id == b.id, BatchTrainer.trainer_id == trainer_id)).scalar_one_or_none()
     if m is None:
@@ -183,7 +190,7 @@ def unmap_trainer(batch_id: str, trainer_id: str, current_user: TokenPayload = D
 
 
 @router.post("/batches/{batch_id}/promote")
-def promote_batch(batch_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def promote_batch(batch_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     b = _batch(db, current_user.college_id, batch_id)
     if b.semester >= 7:
         raise HTTPException(status_code=409, detail="Semester 7 is the last IREP semester")
@@ -254,7 +261,7 @@ def _parent_row(db: Session, cid: str, r: dict, file_parents: Dict[str, str]):
 
 @router.post("/students/import")
 async def import_students(file: UploadFile = File(...), dry_run: bool = Query(True),
-                          current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+                          current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     cid = current_user.college_id
     raw = await file.read()
     check_upload(current_user, raw, file.filename, college_id=cid, purpose="student_import")     # even though it is not stored
@@ -286,11 +293,15 @@ async def import_students(file: UploadFile = File(...), dry_run: bool = Query(Tr
         if br is None:
             err(f"branch_code {r.get('branch_code', '')!r} does not exist (add the branch first)"); continue
         bt = batches.get((br.id, r.get("batch", "").upper()))
-        if bt is None:
+        if bt is None or not bt.is_active:
             err(f"batch {r.get('batch', '')!r} does not exist in branch {br.code}"); continue
         if r.get("semester", "") != str(bt.semester):
             err(f"semester {r.get('semester', '')!r} does not match batch {bt.short_name} (semester {bt.semester})"); continue
         cur = existing.get(reg)
+        if cur and cur.batch_id and cur.batch_id != bt.id:
+            current_batch = db.get(Batch, cur.batch_id)
+            if current_batch and current_batch.college_id != cid:
+                err("Reassign program students through Training management"); continue
         owner = db.execute(select(User.id).where(func.lower(User.email) == email)).scalar_one_or_none()
         if owner and (cur is None or owner != cur.user_id):
             err("email already belongs to another account"); continue
@@ -327,7 +338,9 @@ async def import_students(file: UploadFile = File(...), dry_run: bool = Query(Tr
                         language_pref="en", hashed_password="")  # Replaced by create_invitation before commit.
             db.add(user)
             db.flush()
-            cur = Student(id=f"std_{uuid.uuid4().hex[:16]}", college_id=cid, user_id=uid, register_no=r["register_no"])
+            cur = Student(id=f"std_{uuid.uuid4().hex[:16]}", college_id=cid, user_id=uid, register_no=r["register_no"],
+                          readiness_score=0, readiness_band="Not evaluated", readiness_delta=0,
+                          problems_solved=0, attendance_pct=0, streak_days=0)
             db.add(cur)
             invitation = create_invitation(db, user, current_user)
             invitations.append({"register_no": r["register_no"], "email": email,
@@ -340,6 +353,7 @@ async def import_students(file: UploadFile = File(...), dry_run: bool = Query(Tr
             cur.date_of_birth = r["_dob"]                            # S16 DPDP: decides who is a minor
         cur.semester, cur.batch_name, cur.track, cur.academic_year = bt.semester, bt.name, bt.track, bt.academic_year
         db.flush()
+        add_allocated_student(db, cur)
         if p:
             # One parent account per mobile number in this college, linked to each of their children.
             parent = _find_parent(db, cid, p["phone"], p["email"])

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from core.database import get_db, SessionLocal
 from core.security import require_role, TokenPayload, decode_access_token, websocket_user, normalize_role
-from core.tenant import get_student_for_user, get_trainer_for_user, get_trainer_batch_ids
+from core.tenant import get_student_for_user, get_trainer_for_user
 from models.schema import (
     SessionItem, LiveMeeting, JoinEvent, LivePoll, LivePollVote, QaQuestion, QaUpvote, User, Batch, Recording, Student,
     LiveChatMessage, LiveHand, LiveReaction,
@@ -25,6 +25,7 @@ from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.teams import confirm_unmatched, queue_attendance_pull
 from services import livekit, openvidu
+from services.training_scope import assigned_batches, student_batch_content, trainer_session_scope
 
 router = APIRouter(tags=["Live Classroom"])
 
@@ -55,20 +56,18 @@ def _now() -> datetime.datetime:
 
 def _session_for_user(session_id: str, user: TokenPayload, db: Session) -> SessionItem:
     """Students reach only their batch's sessions, trainers only assigned batches."""
-    s = db.execute(select(SessionItem).filter_by(id=session_id, college_id=user.college_id)).scalar_one_or_none()
-    if not s:
-        raise HTTPException(status_code=404, detail="Session not found")
     role = normalize_role(user.role)
     if role == "student":
         st = get_student_for_user(user, db)
-        if s.batch_id and st.batch_id != s.batch_id:
-            raise HTTPException(status_code=404, detail="Session not found")
+        scope = student_batch_content(SessionItem, st, allow_unassigned=True)
     elif role == "trainer":
         tr = get_trainer_for_user(user, db)
-        if s.batch_id and s.batch_id not in get_trainer_batch_ids(tr, db):
-            raise HTTPException(status_code=404, detail="Session not found")
+        scope = trainer_session_scope(tr)
     else:
         raise HTTPException(status_code=403, detail="Not allowed")
+    s = db.scalar(select(SessionItem).where(SessionItem.id == session_id, scope))
+    if not s:
+        raise HTTPException(status_code=404, detail="Session not found")
     return s
 
 
@@ -331,11 +330,11 @@ def trainer_live_sessions(days_back: int = 14, days_ahead: int = 14, current_use
     meeting state, so a class can be started, rejoined or reviewed (the sidebar used to open one fixed class)."""
     from models.schema import SessionAttendance
     tr = get_trainer_for_user(current_user, db)
-    batches = get_trainer_batch_ids(tr, db)
+    batches = {b.id: b.name for b in db.scalars(assigned_batches(tr))}
     now = _now()
     days_back, days_ahead = max(0, min(days_back, 60)), max(0, min(days_ahead, 60))
     rows = db.execute(select(SessionItem).where(
-        SessionItem.college_id == current_user.college_id, SessionItem.batch_id.in_(batches or ["_"]),
+        trainer_session_scope(tr),
         SessionItem.scheduled_start >= now - datetime.timedelta(days=days_back),
         SessionItem.scheduled_start <= now + datetime.timedelta(days=days_ahead)).order_by(SessionItem.scheduled_start)).scalars().all()
     ids = [r.id for r in rows]
@@ -345,7 +344,7 @@ def trainer_live_sessions(days_back: int = 14, days_ahead: int = 14, current_use
                                       .where(SessionAttendance.session_id.in_(ids or ["_"])).group_by(SessionAttendance.session_id, SessionAttendance.status)):
         att.setdefault(sid, {})[status_] = n
     recs = {r.session_id: r.id for r in db.execute(select(Recording).where(Recording.session_id.in_(ids or ["_"]), Recording.status == "ready")).scalars()}
-    names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.id.in_(batches or ["_"]))).all())
+    names = batches
 
     def out(s: SessionItem) -> dict:
         state = "cancelled" if s.status == "Cancelled" else _meeting_state(meetings.get(s.id))
@@ -374,6 +373,8 @@ def get_live_state(session_id: str, current_user: TokenPayload = Depends(require
 def join_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)), db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     now = _now()
+    if s.status == "Cancelled":
+        raise HTTPException(409, "This class was cancelled")
     m = ensure_meeting(db, s)
     role = normalize_role(current_user.role)
     if m.ended_at:

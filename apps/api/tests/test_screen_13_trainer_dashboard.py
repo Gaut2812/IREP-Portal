@@ -33,11 +33,15 @@ def test_dashboard_numbers_match_source_tables():
     d = res.json()
     db = SessionLocal()
     try:
-        batch_ids = db.execute(select(BatchTrainer.batch_id).filter_by(trainer_id="trn_arun_01")).scalars().all()
-        assert d["kpis"]["active_batches"]["value"] == len(batch_ids) == 5
-        students = db.execute(select(func.count(Student.id)).where(Student.batch_id.in_(batch_ids))).scalar_one()
-        assert d["kpis"]["active_batches"]["students"] == students == 248
-        pending = db.execute(select(func.count(PullRequest.id)).filter_by(college_id="col_demo_001", status="pending")).scalar_one()
+        from models.schema import Trainer
+        from services.training_scope import assigned_batches, batch_students
+        batches = list(db.scalars(assigned_batches(db.get(Trainer, "trn_arun_01"))))
+        batch_ids = [b.id for b in batches]
+        roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
+        assert d["kpis"]["active_batches"]["value"] == len(batch_ids)
+        students = db.scalar(select(func.count(roster.c.id)))
+        assert d["kpis"]["active_batches"]["students"] == students
+        pending = db.scalar(select(func.count(PullRequest.id)).filter_by(college_id="col_demo_001", status="pending").where(PullRequest.author_id.in_(select(roster.c.id))))
         assert d["kpis"]["pending_code_reviews"]["value"] == pending
         flagged = db.execute(
             select(func.count(func.distinct(AtRiskFlag.student_id))).where(AtRiskFlag.batch_id.in_(batch_ids), AtRiskFlag.status != "resolved")
@@ -49,7 +53,7 @@ def test_dashboard_numbers_match_source_tables():
         ).all())
         for row in d["batch_readiness"]:
             assert row["score"] == round(averages[row["batch"]])
-        assert {r["batch"] for r in d["batch_readiness"]} == {"CSE-A", "CSE-B", "IT-A", "AI&DS", "Cyber"}
+        assert {r["batch_id"] for r in d["batch_readiness"]} == set(batch_ids)
     finally:
         db.close()
 

@@ -1,8 +1,8 @@
 import datetime
 from typing import Optional, List
-from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, false
+from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from core.database import TenantModel
+from core.database import Base, TenantModel
 
 class College(TenantModel):
     __tablename__ = "colleges"
@@ -265,6 +265,7 @@ class PracticeTest(TenantModel):
     due_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     source_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # bank item it was imported from
+    single_attempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 class PracticeQuestion(TenantModel):
     __tablename__ = "practice_questions"
@@ -387,6 +388,8 @@ class SprintTask(TenantModel):
     position: Mapped[int] = mapped_column(Integer, default=0)
     assignee_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_by_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # None: the trainer or the seed
+    due_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    work_submissions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 # Screen 36: Mock Interviews
 class MockInterview(TenantModel):
@@ -693,6 +696,23 @@ class BatchTrainer(TenantModel):
     role: Mapped[str] = mapped_column(String(32), default="primary")   # primary, substitute
 
 
+class TrainingProgram(Base):
+    __tablename__ = "training_programs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    track: Mapped[str] = mapped_column(String(64))
+
+
+class ProgramBatch(Base):
+    __tablename__ = "program_batches"
+    __table_args__ = (CheckConstraint("capacity > 0", name="ck_program_batch_capacity"),)
+
+    batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id"), primary_key=True)
+    program_id: Mapped[str] = mapped_column(ForeignKey("training_programs.id"), index=True)
+    capacity: Mapped[int] = mapped_column(Integer)
+
+
 class Certificate(TenantModel):
     __tablename__ = "certificates"
 
@@ -767,6 +787,7 @@ class AuditLog(TenantModel):
 class Course(TenantModel):
     """Screen 46: library course (platform tenant). Students read published ones (screen 11)."""
     __tablename__ = "courses"
+    __table_args__ = (CheckConstraint("(batch_id IS NULL AND author_trainer_id IS NULL) OR (batch_id IS NOT NULL AND author_trainer_id IS NOT NULL)", name="ck_course_training_scope"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title_en: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -780,6 +801,8 @@ class Course(TenantModel):
     description_ta: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     thumbnail_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)     # services/storage keys, served signed
     intro_video_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("batches.id", name="fk_course_batch"), nullable=True,index=True)
+    author_trainer_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_course_trainer"), nullable=True,index=True)
 
 
 class Lesson(TenantModel):
@@ -1994,6 +2017,75 @@ class LiveReaction(TenantModel):
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("sessions.id", name="fk_live_reaction_session"), index=True)
     user_id: Mapped[str] = mapped_column(String(64), nullable=False)
     emoji: Mapped[str] = mapped_column(String(8), nullable=False)
+
+
+class StudentApplication(TenantModel):
+    """Self-registration intake. Only staff verification and allocation create a native account."""
+    __tablename__ = "student_applications"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_student_application_email"),
+        UniqueConstraint("register_no", name="uq_student_application_register"),
+        CheckConstraint("status IN ('pending','verified','rejected','allocated')", name="ck_student_application_status"),
+        CheckConstraint("semester BETWEEN 2 AND 7", name="ck_student_application_semester"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    register_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    branch_id: Mapped[str] = mapped_column(String(64), ForeignKey("branches.id"), nullable=False)
+    semester: Mapped[int] = mapped_column(Integer, nullable=False)
+    date_of_birth: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    student_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("students.id"), unique=True, nullable=True)
+
+
+class EmployerProfile(TenantModel):
+    __tablename__ = "employer_profiles"
+    __table_args__ = (CheckConstraint("status IN ('pending','verified','rejected','suspended')", name="ck_employer_profile_status"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), unique=True, nullable=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    company: Mapped[str] = mapped_column(String(160), nullable=False)
+    representative: Mapped[str] = mapped_column(String(160), nullable=False)
+    evidence_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+class RecruitmentProfile(TenantModel):
+    """A student's current opt-in. Rotate the pseudonym when consent is renewed."""
+    __tablename__ = "recruitment_profiles"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), unique=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), unique=True)
+    skills: Mapped[str] = mapped_column(Text, nullable=False)
+    share_readiness: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    shared_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    revoked_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+class RecruitmentRequest(TenantModel):
+    __tablename__ = "recruitment_requests"
+    __table_args__ = (
+        UniqueConstraint("employer_id","candidate_id",name="uq_recruitment_employer_candidate"),
+        CheckConstraint("status IN ('requested','forwarded','accepted','declined','rejected','withdrawn')",name="ck_recruitment_request_status"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    employer_id: Mapped[str] = mapped_column(String(64), ForeignKey("employer_profiles.id"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    job_title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="requested", index=True)
+    forwarded_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    responded_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+class RecruitmentShortlist(TenantModel):
+    __tablename__ = "recruitment_shortlists"
+    __table_args__ = (UniqueConstraint("employer_id","candidate_id",name="uq_recruitment_shortlist"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    employer_id: Mapped[str] = mapped_column(String(64), ForeignKey("employer_profiles.id"), index=True)
+    candidate_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
 
 
 # ------------------------------------------------------------------ Real-world labs: project tracks

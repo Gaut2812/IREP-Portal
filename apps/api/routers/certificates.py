@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff, student_records
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_child_for_parent, get_student_for_user, get_trainer_batch_ids, get_trainer_for_user, get_user_name
@@ -24,7 +25,6 @@ from services.storage import get_storage
 
 router = APIRouter(tags=["Certificates"])
 STUDENT, TRAINER, PARENT = require_role(["student"]), require_role(["trainer"]), require_role(["parent"])
-COLLEGE = require_role(["college_admin", "placement_officer"])
 MAX_BYTES = 5 * 1024 * 1024
 SIGNATURES = {b"%PDF": ("application/pdf", "pdf"), b"\x89PNG": ("image/png", "png"), b"\xff\xd8\xff": ("image/jpeg", "jpg")}
 STATUS_TA = {"earned": "சரிபார்க்கப்பட்டது", "scheduled": "திட்டமிடப்பட்டது", "pending_proof": "சரிபார்ப்பில்", "rejected": "நிராகரிக்கப்பட்டது"}
@@ -276,7 +276,7 @@ def child_certificates(child_id: Optional[str] = None, lang: str = "en", current
 @router.get("/college/certifications/holders")
 def college_certificate_holders(search: Optional[str] = Query(None, max_length=64), batch: Optional[str] = Query(None, max_length=128),
                                 issuer: Optional[str] = Query(None, max_length=128), page: int = Query(1, ge=1),
-                                current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+                                current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     """D1 (27 Nov 2026): who holds which earned certificate, for placement. Names, register numbers, title, issuer and
     date only: never proof files, decision notes or anything a trainer wrote (rule 8). Each read is audited."""
     from models.schema import User
@@ -306,7 +306,7 @@ def college_certificate_holders(search: Optional[str] = Query(None, max_length=6
 
 
 @router.get("/college/certifications")
-def college_certifications(months: int = Query(6, ge=1, le=24), current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def college_certifications(months: int = Query(6, ge=1, le=24), current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """Aggregates (names are in /college/certifications/holders): no files or notes."""
     cid = current_user.college_id
     base = select(Certificate).where(Certificate.college_id == cid)

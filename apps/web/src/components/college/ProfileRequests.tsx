@@ -12,18 +12,19 @@ interface Item { id: string; field: "email" | "college_name" | "department"; cur
 
 const TONE = { pending: "warning", approved: "success", rejected: "danger", cancelled: "neutral" } as const;
 
-export function ProfileRequests() {
+export function ProfileRequests({ collegeId }: { collegeId: string }) {
   const { t } = useLanguage();
   const [items, setItems] = useState<Item[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const path = `/admin/colleges/${encodeURIComponent(collegeId)}/profile-requests`;
 
   const load = useCallback(async () => {
-    try { setItems((await fetchApi<{ items: Item[] }>("/college/profile-requests")).items); }
+    try { setItems((await fetchApi<{ items: Item[] }>(path)).items); }
     catch (e) { setError(e instanceof ApiError ? e.detail : t("profile.load_failed")); }
-  }, [t]);
+  }, [path, t]);
   useEffect(() => { load(); }, [load]);
 
   const decide = async (r: Item, action: "approve" | "reject") => {
@@ -31,7 +32,7 @@ export function ProfileRequests() {
     if (action === "reject" && !note) return setError(t("profile.err_reject_reason"));
     setBusy(true); setError(""); setInfo("");
     try {
-      const out = await fetchApi<{ applied?: boolean }>(`/college/profile-requests/${r.id}/${action}`, { method: "POST", body: JSON.stringify({ note: note || null }) });
+      const out = await fetchApi<{ applied?: boolean }>(`${path}/${r.id}/${action}`, { method: "POST", body: JSON.stringify({ note: note || null }) });
       if (action === "approve") setInfo(out.applied === false ? t("profile.approved_manual") : r.field === "department" ? t("profile.approved_department") : t("profile.approved_applied"));
       await load();
     } catch (e) { setError(e instanceof ApiError ? e.detail : t("profile.save_failed")); }
@@ -41,7 +42,7 @@ export function ProfileRequests() {
   return (
     <section id="profile-requests" className="bg-white rounded-card border border-line p-4 space-y-3" data-testid="profile-requests-section">
       <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><UserCog className="w-4 h-4 text-brand" />{t("profile.college_title")}</h2>
-      <p className="text-caption text-muted">{t("profile.college_help")}</p>
+      <p className="text-caption text-muted">Verify requested changes against the student's recorded affiliation.</p>
       {error && <p className="text-xs text-danger" role="alert">{error}</p>}
       {info && <p className="text-xs text-success font-medium" data-testid="profile-request-info">{info}</p>}
       <ul className="divide-y divide-line-soft text-xs">

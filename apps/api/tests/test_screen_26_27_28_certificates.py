@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from core.database import SessionLocal
 from core.security import create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import AuditLog, Notification
 
@@ -112,9 +113,9 @@ def test_parent_copy_needs_consent():
 
 
 @pytest.mark.link("L35")
-def test_college_sees_counts_only():
+def test_staff_sees_counts_only():
     _add()
-    d = client.get("/api/v1/college/certifications", headers=KAVITHA).json()
+    d = client.get("/api/v1/college/certifications", headers=management()).json()
     assert d["totals"]["earned"] >= 184 and d["totals"]["proofs_pending"] >= 1 and d["totals"]["scheduled_exams"] >= 1
     assert d["vouchers"]["issued"] >= 1 and d["issuers"] and d["batches"] and d["monthly"]
     assert "Priya" not in str(d) and "OCJ-123" not in str(d)

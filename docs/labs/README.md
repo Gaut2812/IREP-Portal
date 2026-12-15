@@ -6,7 +6,7 @@ Master Plan: "one launcher (JupyterHub) behind one FastAPI labs service". Every 
 
 | Lab | Runtime | How it runs | Plan sprint | State |
 | --- | --- | --- | --- | --- |
-| SQL Playground | browser | PostgreSQL in the browser (PGlite 0.2.12 from jsDelivr) | S4 | built, E2E-tested |
+| SQL Playground | browser | PostgreSQL in the browser (PGlite 0.2.12 from the portal) | S4 | built, E2E-tested |
 | Python Playground | browser | Python 3 in the browser (Pyodide 0.26.4 from jsDelivr) | S4 | built |
 | Linux Sandbox | server | JupyterHub profile `linux` (JupyterLab terminal) | S9 | built; image and hub config in `infra/labs`, **not deployed** |
 | Full-Stack Workspace | server | JupyterHub profile `fullstack` (code-server with Open VSX, Node.js, psql) | S10 | built; **not deployed** |
@@ -21,7 +21,7 @@ Spec: [REAL_WORLD_LABS_SPEC.md](REAL_WORLD_LABS_SPEC.md) v1.6. Its section 0.1 m
 overrides the rest; section 0.3 is the build order (P0 to P5).
 
 - Built (phase P0): tables `lab_tracks`, `lab_track_milestones`, `lab_milestone_tasks`, `lab_track_enrolments`,
-  `lab_milestone_progress` (migration `0042_lab_tracks`); tracks as YAML in `apps/api/seed/tracks/<slug>/track.yaml`
+  `lab_milestone_progress` (migration `0048_lab_tracks`); tracks as YAML in `apps/api/seed/tracks/<slug>/track.yaml`
   (Linux Server Admin, Campus Event Booking M1-4, Sales Forecasting), loaded by `seed/seed_lab_tracks.py`;
   `GET /api/v1/labs/tracks`, `GET /tracks/{slug}`, `POST /tracks/{slug}/enrol` (`routers/labs_tracks.py`,
   `services/lab_tracks.py`): unlock by semester, `Student.track` and prerequisites (D5); enrolment forks the
@@ -63,7 +63,7 @@ overrides the rest; section 0.3 is the build order (P0 to P5).
 4. Generate `IREP_LABS_SERVICE_TOKEN` with `openssl rand -hex 32`. Store it only in `.env` on the node and as `JUPYTERHUB_API_TOKEN` in the portal's secrets. Never commit either.
 5. Build the images, run one launch from the portal, confirm "Open workspace", then run the idle culler test (close the tab and wait 30 min).
 6. JupyterHub 5 still accepts `?token=` with `JUPYTERHUB_ALLOW_TOKEN_IN_URL=1`. If a later version removes it, switch to an OAuth hand-off.
-7. Browser labs load PGlite and Pyodide from jsDelivr at pinned versions. To remove the third-party dependency, self-host those files under the portal's domain.
+7. The build copies PGlite from the pinned npm package. The Python browser lab still needs jsDelivr for Pyodide 0.26.4.
 
 ## Still to do on the labs track
 

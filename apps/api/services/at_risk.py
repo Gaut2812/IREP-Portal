@@ -72,7 +72,7 @@ def _suggested_action(reason: str) -> str:
 def evaluate_student(db: Session, student: Student, cfg: RulesConfig, now: datetime.datetime) -> List[Dict]:
     """Return the list of (reason_key, value) that currently apply to a student."""
     hits = []
-    if student.readiness_score < cfg.score_below:
+    if student.readiness_band != "Not evaluated" and student.readiness_score < cfg.score_below:
         hits.append(("low_score", student.readiness_score))
     if student.attendance_pct < cfg.attendance_below:
         hits.append(("low_attendance", student.attendance_pct))

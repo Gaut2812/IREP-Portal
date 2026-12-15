@@ -1,5 +1,5 @@
 """Screen 04 · Trainer batches (roster, student profiles, private notes) and the
-college side of roster change requests (link L24). Spec: docs/screens/04-trainer-batches.md
+IREP side of roster change requests (link L24). Spec: docs/screens/04-trainer-batches.md
 """
 import datetime
 import uuid
@@ -7,20 +7,23 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
+from core.staff_scope import student_records
 from core.database import get_db
 from core.security import TokenPayload, require_role
-from core.tenant import get_trainer_batch_ids, get_trainer_for_user
+from core.tenant import get_trainer_for_user
 from models.schema import (AtRiskFlag, Batch, BatchTrainer, ParentStudent, RosterChangeRequest, Student, Trainer, TrainerNote,
                            User)
+from services.discussion_access import add_allocated_student
 from services.audit import record_audit
 from services.notifications import notify_user
+from services.training_scope import assigned_batches, batch_students
+from core.security import PLATFORM_TENANT
 
 router = APIRouter(tags=["Screen 04 · Trainer batches"])
 TRAINER = require_role(["trainer"])
-COLLEGE = require_role(["college_admin"])
 
 
 class NoteIn(BaseModel):
@@ -39,16 +42,14 @@ class DecisionIn(BaseModel):
 
 
 # ---- helpers ----
-def _my_batches(db: Session, user: TokenPayload):
-    trainer = get_trainer_for_user(user, db)
-    return trainer, set(get_trainer_batch_ids(trainer, db))
-
-
 def _my_student(db: Session, user: TokenPayload, student_id: str):
-    trainer, batch_ids = _my_batches(db, user)
-    s = db.execute(select(Student).where(Student.id == student_id, Student.college_id == user.college_id)).scalar_one_or_none()
-    if s is None or s.batch_id not in batch_ids:
-        raise HTTPException(status_code=404, detail="Student not found in your batches")
+    # Profiles include family and contact data. Keep them local to a current college assignment.
+    trainer = get_trainer_for_user(user, db)
+    local = assigned_batches(trainer).with_only_columns(Batch.id).where(Batch.college_id == user.college_id)
+    s = db.scalar(batch_students().where(Student.id == student_id, Student.college_id == user.college_id,
+                                        Student.batch_id.in_(local)))
+    if s is None:
+        raise HTTPException(404, "Student not found in your batches")
     return trainer, s
 
 
@@ -60,21 +61,23 @@ def _names(db: Session, user_ids) -> dict:
 # ---- trainer: batches and roster ----
 @router.get("/trainer/batches")
 def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    trainer, batch_ids = _my_batches(db, current_user)
-    if not batch_ids:
+    trainer = get_trainer_for_user(current_user, db)
+    batches = db.scalars(assigned_batches(trainer).order_by(Batch.semester, Batch.short_name)).all()
+    if not batches:
         return {"batches": []}
+    batch_ids = [batch.id for batch in batches]
     roles = dict(db.execute(select(BatchTrainer.batch_id, BatchTrainer.role).where(BatchTrainer.trainer_id == trainer.id)).all())
+    roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
     stats = {r[0]: r[1:] for r in db.execute(
-        select(Student.batch_id, func.count(Student.id), func.avg(Student.readiness_score), func.avg(Student.attendance_pct))
-        .where(Student.batch_id.in_(batch_ids), Student.college_id == current_user.college_id).group_by(Student.batch_id)).all()}
-    batches = db.execute(select(Batch).where(Batch.id.in_(batch_ids)).order_by(Batch.semester, Batch.short_name)).scalars().all()
+        select(roster.c.batch_id, func.count(roster.c.id), func.avg(roster.c.readiness_score),
+               func.avg(roster.c.attendance_pct)).group_by(roster.c.batch_id)).all()}
     from models.schema import Branch, College
     college = db.get(College, current_user.college_id)
     branches = {br.id: br for br in db.execute(select(Branch).where(Branch.id.in_([b.branch_id for b in batches] or ["_"]))).scalars()}
     return {"college": {"id": college.id, "name": college.name, "code": college.code} if college else None, "batches": [{
-        "branch": branches[b.branch_id].name if b.branch_id in branches else None,
-        "branch_code": branches[b.branch_id].code if b.branch_id in branches else None,
-        "college": college.name if college else None,
+        "branch": branches[b.branch_id].name if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
+        "branch_code": branches[b.branch_id].code if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
+        "college": college.name if college and b.college_id == college.id else None,
         "id": b.id, "short_name": b.short_name, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
         "track": b.track, "role": roles.get(b.id, "primary"), "students": stats.get(b.id, (0, None, None))[0],
         "avg_readiness": round(stats[b.id][1]) if b.id in stats and stats[b.id][1] is not None else None,
@@ -84,12 +87,12 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
 
 @router.get("/trainer/batches/{batch_id}/roster")
 def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    _, batch_ids = _my_batches(db, current_user)
-    if batch_id not in batch_ids:
+    trainer = get_trainer_for_user(current_user, db)
+    b = db.scalar(assigned_batches(trainer).where(Batch.id == batch_id))
+    if b is None:
         raise HTTPException(status_code=404, detail="Batch not found in your batches")
-    b = db.get(Batch, batch_id)
-    rows = db.execute(select(Student, User.name).join(User, User.id == Student.user_id)
-                      .where(Student.batch_id == batch_id, Student.college_id == current_user.college_id).order_by(User.name)).all()
+    rows = db.execute(batch_students().add_columns(User.name).where(Student.batch_id == batch_id)
+                      .order_by(User.name, Student.id)).all()
     open_flags = dict(db.execute(select(AtRiskFlag.student_id, func.count(AtRiskFlag.id))
                                  .where(AtRiskFlag.student_id.in_([s.id for s, _ in rows] or ["_"]), AtRiskFlag.status != "resolved")
                                  .group_by(AtRiskFlag.student_id)).all())
@@ -101,7 +104,8 @@ def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Ses
                       "branch": br.name if br else None, "college": college.name if college else None},
             "students": [{"id": s.id, "name": name, "register_no": s.register_no, "readiness_score": s.readiness_score,
                           "readiness_band": s.readiness_band, "attendance_pct": s.attendance_pct, "open_flags": open_flags.get(s.id, 0),
-                          "pending_roster_request": s.id in pending} for s, name in rows]}
+                          "pending_roster_request": s.id in pending,
+                          "can_open_profile": b.college_id == current_user.college_id} for s, name in rows]}
 
 
 @router.get("/trainer/students/{student_id}")
@@ -115,7 +119,7 @@ def student_profile(student_id: str, current_user: TokenPayload = Depends(TRAINE
                               .where(Trainer.id.in_({n.author_trainer_id for n in notes} or {"_"}))).all())
     req = db.execute(select(RosterChangeRequest).where(RosterChangeRequest.student_id == s.id, RosterChangeRequest.status == "open")).scalars().first()
     other_batches = db.execute(select(Batch).where(Batch.college_id == s.college_id, Batch.semester == s.semester,
-                                                   Batch.id != s.batch_id).order_by(Batch.short_name)).scalars().all()
+                                                   Batch.id != s.batch_id, Batch.is_active.is_(True), Batch.branch_id == s.branch_id).order_by(Batch.short_name)).scalars().all()
     return {
         "student": {"id": s.id, "name": u.name if u else "", "register_no": s.register_no, "branch": s.branch, "semester": s.semester,
                     "batch": s.batch_name, "batch_id": s.batch_id, "track": s.track, "readiness_score": s.readiness_score,
@@ -156,33 +160,42 @@ def delete_note(note_id: str, current_user: TokenPayload = Depends(TRAINER), db:
 
 @router.post("/trainer/roster-requests", status_code=status.HTTP_201_CREATED)
 def request_roster_change(req: RosterRequestIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    trainer, s = _my_student(db, current_user, req.student_id)
-    to = None
-    if req.kind == "move":
-        if not req.to_batch_id:
-            raise HTTPException(status_code=422, detail="Choose the batch to move the student to")
-        to = db.execute(select(Batch).where(Batch.id == req.to_batch_id, Batch.college_id == s.college_id)).scalar_one_or_none()
-        if to is None:
-            raise HTTPException(status_code=404, detail="Target batch not found")
-        if to.id == s.batch_id or to.semester != s.semester:
-            raise HTTPException(status_code=422, detail="Move to a different batch of the same semester")
-    if db.execute(select(RosterChangeRequest.id).where(RosterChangeRequest.student_id == s.id, RosterChangeRequest.status == "open")).first():
-        raise HTTPException(status_code=409, detail="This student already has an open roster request")
-    r = RosterChangeRequest(id=f"rcr_{uuid.uuid4().hex[:16]}", college_id=s.college_id, student_id=s.id, from_batch_id=s.batch_id,
-                            to_batch_id=to.id if to else None, kind=req.kind, reason=req.reason.strip(), requested_by_trainer_id=trainer.id)
+    # Lock the student across validation and insert on both database engines.
+    _my_student(db, current_user, req.student_id)
+    db.execute(update(Student).where(Student.id == req.student_id).values(id=Student.id))
+    db.expire_all()
+    trainer, student = _my_student(db, current_user, req.student_id)
+    if len(req.reason.strip()) < 10:
+        raise HTTPException(422, "Give a reason of at least ten characters")
+    target = _move_target(db, student, req.to_batch_id) if req.kind == "move" else None
+    if db.scalar(select(RosterChangeRequest.id).where(RosterChangeRequest.student_id == student.id,
+                                                      RosterChangeRequest.status == "open")):
+        raise HTTPException(409, "This student already has an open roster request")
+    r = RosterChangeRequest(id=f"rcr_{uuid.uuid4().hex[:16]}", college_id=student.college_id, student_id=student.id,
+                            from_batch_id=student.batch_id, to_batch_id=target.id if target else None,
+                            kind=req.kind, reason=req.reason.strip(), requested_by_trainer_id=trainer.id)
     db.add(r)
     db.flush()
-    record_audit(db, current_user, "roster.change_requested", "student", s.id, {"request_id": r.id, "kind": r.kind, "to_batch_id": r.to_batch_id})
-    for admin_id in db.execute(select(User.id).where(User.college_id == s.college_id, User.role == "college_admin", User.is_active.is_(True))).scalars():
-        who = db.get(User, trainer.user_id)
-        notify_user(db, admin_id, "Roster change requested", f"{who.name if who else 'A trainer'} asked to {r.kind} a student",
-                    title_ta="தொகுதி மாற்றக் கோரிக்கை",
-                    kind="approval", link="/college/structure", college_id=s.college_id)
+    record_audit(db, current_user, "roster.change_requested", "student", student.id, {"request_id": r.id, "kind": r.kind})
+    for uid in db.scalars(select(User.id).where(User.college_id == PLATFORM_TENANT, User.is_active.is_(True),
+                                                User.role.in_(("irep_admin", "super_admin")))):
+        notify_user(db, uid, "Roster change requested", "A trainer requested a roster review.", kind="approval",
+                    link=f"/admin/colleges/{student.college_id}/structure", college_id=PLATFORM_TENANT)
     db.commit()
     return {"id": r.id, "status": r.status}
 
 
-# ---- college: approve or reject (03 side of L24) ----
+def _move_target(db, student, batch_id):
+    if not batch_id:
+        raise HTTPException(422, "Choose a batch")
+    target = db.get(Batch, batch_id)
+    if not target or target.college_id != student.college_id or not target.is_active:
+        raise HTTPException(404, "Target batch not found")
+    if target.id == student.batch_id or target.semester != student.semester or target.branch_id != student.branch_id:
+        raise HTTPException(422, "Choose another batch in the same department and semester")
+    return target
+
+
 def _request_out(r: RosterChangeRequest, names: dict, batches: dict) -> dict:
     return {"id": r.id, "kind": r.kind, "student_id": r.student_id, "student_name": names.get(r.student_id),
             "from_batch": batches.get(r.from_batch_id), "to_batch": batches.get(r.to_batch_id), "reason": r.reason,
@@ -190,7 +203,7 @@ def _request_out(r: RosterChangeRequest, names: dict, batches: dict) -> dict:
 
 
 @router.get("/college/roster-requests")
-def college_roster_requests(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def college_roster_requests(current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     open_first = case((RosterChangeRequest.status == "open", 0), else_=1)
     rows = db.execute(select(RosterChangeRequest).where(RosterChangeRequest.college_id == current_user.college_id)
                       .order_by(open_first, RosterChangeRequest.created_at.desc()).limit(200)).scalars().all()
@@ -201,6 +214,8 @@ def college_roster_requests(current_user: TokenPayload = Depends(COLLEGE), db: S
 
 
 def _open_request(db: Session, user: TokenPayload, request_id: str) -> RosterChangeRequest:
+    db.execute(update(RosterChangeRequest).where(RosterChangeRequest.id == request_id,
+               RosterChangeRequest.college_id == user.college_id).values(id=RosterChangeRequest.id))
     r = db.execute(select(RosterChangeRequest).where(RosterChangeRequest.id == request_id,
                                                      RosterChangeRequest.college_id == user.college_id)).scalar_one_or_none()
     if r is None:
@@ -213,16 +228,25 @@ def _open_request(db: Session, user: TokenPayload, request_id: str) -> RosterCha
 def _notify_trainer(db: Session, r: RosterChangeRequest, title: str, body: str) -> None:
     t = db.get(Trainer, r.requested_by_trainer_id)
     if t:
-        notify_user(db, t.user_id, title, body, kind="approval", link=f"/trainer/students/{r.student_id}", college_id=r.college_id)
+        notify_user(db, t.user_id, title, body, kind="approval", link="/trainer/batches", college_id=r.college_id)
 
 
 @router.post("/college/roster-requests/{request_id}/approve")
-def approve_roster_request(request_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def approve_roster_request(request_id: str, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     r = _open_request(db, current_user, request_id)
-    s = db.get(Student, r.student_id)
+    db.execute(update(Student).where(Student.id == r.student_id, Student.college_id == r.college_id).values(id=Student.id))
+    s = db.scalar(batch_students().where(Student.id == r.student_id, Student.college_id == r.college_id))
+    trainer = db.scalar(select(Trainer).join(User, User.id == Trainer.user_id).where(
+        Trainer.id == r.requested_by_trainer_id, User.is_active.is_(True), User.role == "trainer",
+        User.college_id == Trainer.college_id))
+    if (not s or s.batch_id != r.from_batch_id or not trainer or trainer.college_id != s.college_id
+            or not db.scalar(assigned_batches(trainer).where(Batch.id == s.batch_id, Batch.college_id == s.college_id))):
+        raise HTTPException(409, "Assignment changed. Review the current roster.")
     if r.kind == "move":
-        to = db.get(Batch, r.to_batch_id)
+        to = _move_target(db, s, r.to_batch_id)
         s.batch_id, s.batch_name, s.semester = to.id, to.name, to.semester
+        s.academic_year, s.track = to.academic_year, to.track
+        add_allocated_student(db, s)
     else:
         s.batch_id, s.batch_name = None, ""
     r.status, r.decided_by, r.decided_at = "approved", current_user.sub, datetime.datetime.utcnow()
@@ -233,7 +257,7 @@ def approve_roster_request(request_id: str, current_user: TokenPayload = Depends
 
 
 @router.post("/college/roster-requests/{request_id}/reject")
-def reject_roster_request(request_id: str, req: DecisionIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def reject_roster_request(request_id: str, req: DecisionIn, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     if not req.reason or len(req.reason.strip()) < 5:
         raise HTTPException(status_code=422, detail="Give a reason for rejecting (at least 5 characters)")
     r = _open_request(db, current_user, request_id)

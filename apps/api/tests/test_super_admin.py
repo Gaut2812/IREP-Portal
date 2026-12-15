@@ -123,7 +123,7 @@ def test_invite_list_role_and_deactivate_staff(invited):
 
 def test_guards_on_staff_accounts():
     me = "usr_irep_super_01"
-    assert client.post(f"/api/v1/admin/staff/{me}/deactivate", headers=SUPER).status_code == 409        # not yourself
+    assert client.post(f"/api/v1/admin/staff/{me}/deactivate", headers=SUPER).status_code == 409        # last active admin
     assert client.put(f"/api/v1/admin/staff/{me}/role", json={"role": "irep_admin"}, headers=SUPER).status_code == 409  # last super
     # a college user is not a staff account: 404, not 403
     assert client.post("/api/v1/admin/staff/usr_kavitha_01/deactivate", headers=SUPER).status_code == 404
@@ -206,7 +206,7 @@ HEADER = "register_no,name,email,phone,branch_code,batch,semester,parent_name,pa
 
 
 @pytest.fixture
-def college():
+def college(authorize_records):
     """A throwaway college with one branch and batch, and its own college admin."""
     tag = uuid.uuid4().hex[:6]
     cid = f"col_imp_{tag}"
@@ -222,7 +222,7 @@ def college():
         db.commit()
     finally:
         db.close()
-    yield {"id": cid, "tag": tag, "h": _h(f"usr_ca_{tag}", "college_admin", cid)}
+    yield {"id": cid, "tag": tag, "h": authorize_records(cid)}
     db = SessionLocal()
     try:
         sids = list(db.execute(select(Student.id).where(Student.college_id == cid)).scalars())

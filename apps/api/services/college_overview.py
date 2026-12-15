@@ -133,3 +133,46 @@ def build_college_overview(db: Session, college_id: str, semester: Optional[int]
         ],
         "thresholds": {"ready_min": cfg.band_ready_min, "nearly_min": cfg.band_nearly_min},
     }
+
+
+def build_college_monitoring(db: Session, college_id: str, semester: Optional[int] = None, lang: str = "en") -> dict:
+    """College-facing readiness only. Use the same active affiliation scope as drill-down."""
+    from models.schema import College, User
+    cfg = get_config(db, college_id)
+    college = db.get(College, college_id)
+    base = select(Student).join(User, User.id == Student.user_id).where(
+        Student.college_id == college_id, User.college_id == college_id,
+        User.role == "student", User.is_active.is_(True),
+    )
+    semesters = list(db.scalars(base.with_only_columns(Student.semester).distinct().order_by(Student.semester)))
+    rows = list(db.scalars(base.where(Student.semester == semester) if semester else base))
+    total = len(rows)
+    bands = ["Placement Ready", "Nearly Ready", "Needs Support", "Not evaluated"]
+    colors = ["green", "amber", "red", "neutral"]
+    counts = dict.fromkeys(bands, 0)
+    for st in rows:
+        counts[st.readiness_band if st.readiness_band in counts else "Not evaluated"] += 1
+    distribution = [{"band": b, "label": (BAND_TA.get(b, "மதிப்பிடப்படவில்லை") if lang == "ta" else b),
+                     "count": counts[b], "percentage": round(counts[b] * 100 / total) if total else 0,
+                     "color": color} for b, color in zip(bands, colors)]
+    names = dict(db.execute(select(Branch.id, Branch.name).where(Branch.college_id == college_id)).all())
+    groups = {}
+    for st in rows:
+        groups.setdefault(st.branch_id, []).append(st)
+    branches = []
+    for bid, members in groups.items():
+        scored = [st for st in members if st.readiness_band in bands[:3]]
+        branches.append({"branch_id": bid, "branch": names.get(bid, "Unassigned"), "students": len(members),
+                         "attendance": round(sum(st.attendance_pct or 0 for st in members) / len(members)),
+                         "avg_score": round(sum(st.readiness_score for st in scored) / len(scored)) if scored else None,
+                         "trend": round(sum(st.readiness_delta or 0 for st in scored) / len(scored)) if scored else None})
+    branches.sort(key=lambda x: (-x["students"], x["branch"]))
+    actual_semesters = [st.semester for st in rows if st.semester is not None]
+    return {
+        "college": {"name": college.name if college else "", "title": "Program Overview"},
+        "filters": {"semester": semester, "semesters": semesters},
+        "kpis": {"students_enrolled": {"value": total, "branches": len(groups),
+                 "semesters": f"Sem {min(actual_semesters)} to {max(actual_semesters)}" if actual_semesters else ""}},
+        "readiness_distribution": distribution, "readiness_total": total, "branch_readiness": branches,
+        "thresholds": {"ready_min": cfg.band_ready_min, "nearly_min": cfg.band_nearly_min},
+    }

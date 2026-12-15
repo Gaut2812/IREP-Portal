@@ -1,7 +1,7 @@
 """Real-world labs: project tracks, milestones, enrolments, progress
 
-Revision ID: 0042_lab_tracks
-Revises: 0041_lab_board
+Revision ID: 0048_lab_tracks
+Revises: 0047_lab_board
 Create Date: 2026-12-15 10:06:00.718008
 
 """
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '0042_lab_tracks'
-down_revision: Union[str, None] = '0041_lab_board'
+revision: str = '0048_lab_tracks'
+down_revision: Union[str, None] = '0047_lab_board'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Header, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db, SessionLocal
@@ -27,6 +27,8 @@ BOARD_ROLES = ["student", "trainer"]
 class MoveRequest(BaseModel):
     column: str
     position: Optional[int] = None
+    submission: Optional[str] = Field(default=None, min_length=3, max_length=8000)
+    feedback: Optional[str] = Field(default=None, min_length=3, max_length=4000)
 
 
 class StandupRequest(BaseModel):
@@ -77,6 +79,7 @@ class TaskIn(BaseModel):
     tag_type: str = Field(default="feature", pattern="^(feature|frontend|backend|ai|qa|devops)$")
     story_points: int = Field(default=3, ge=1, le=13)
     assignee_student_id: Optional[str] = None
+    due_on: Optional[datetime.date] = None
 
 
 class TaskEdit(BaseModel):
@@ -85,6 +88,7 @@ class TaskEdit(BaseModel):
     story_points: Optional[int] = Field(default=None, ge=1, le=13)
     assignee_student_id: Optional[str] = None
     unassign: bool = False
+    due_on: Optional[datetime.date] = None
 
 
 def _assign(db: Session, team: Team, task: SprintTask, student_id: Optional[str]) -> None:
@@ -115,6 +119,7 @@ def add_task(team_id: str, req: TaskIn, current_user: TokenPayload = Depends(req
         raise HTTPException(status_code=422, detail="Enter a task title")
     task = SprintTask(id=f"task_{uuid.uuid4().hex[:12]}", college_id=team.college_id, project_id=team.project_id or team.id,
                       title=req.title.strip(), tag=TAG_TYPES[req.tag_type], tag_type=req.tag_type, column_name="todo",
+                      due_on=req.due_on,
                       story_points=req.story_points, team_id=team.id, sprint_id=sprint.id, position=999, created_by_student_id=None)
     _assign(db, team, task, req.assignee_student_id)
     db.add(task)
@@ -147,6 +152,8 @@ def edit_task(task_id: str, req: TaskEdit, current_user: TokenPayload = Depends(
         task.tag_type, task.tag = req.tag_type, TAG_TYPES[req.tag_type]
     if req.story_points is not None:
         task.story_points = req.story_points
+    if "due_on" in req.model_fields_set:
+        task.due_on = req.due_on
     if req.unassign:
         _assign(db, team, task, None)
     elif req.assignee_student_id:
@@ -410,10 +417,9 @@ def delete_project(team_id: str, current_user: TokenPayload = Depends(TRAINER), 
 
 @router.patch("/tasks/{task_id}/move")
 def move(task_id: str, req: MoveRequest, current_user: TokenPayload = Depends(require_role(BOARD_ROLES)), db: Session = Depends(get_db)):
-    task = db.execute(select(SprintTask).filter_by(id=task_id, college_id=current_user.college_id)).scalar_one_or_none()
-    if not task or not task.team_id:
-        raise HTTPException(status_code=404, detail="Task not found")
-    team = team_for_user(db, task.team_id, current_user)
+    task, team = _task_for_member(db, task_id, current_user)
+    db.execute(update(Sprint).where(Sprint.id == task.sprint_id).values(id=Sprint.id))
+    db.refresh(task)
     require_active_task(db, team, task)
     if req.column not in ("todo", "in_progress", "code_review", "done"):
         raise HTTPException(status_code=422, detail="Unknown column")
@@ -428,6 +434,24 @@ def move(task_id: str, req: MoveRequest, current_user: TokenPayload = Depends(re
         if task.column_name in ("done", "code_review") or len(allowed) <= 1:
             raise HTTPException(status_code=409, detail="This task is locked")
     before = task.column_name
+    history = list(task.work_submissions or ())
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    if not trainer and req.column == "code_review":
+        note = (req.submission or "").strip()
+        if task.due_on and len(note) < 3 and not has_pr:
+            raise HTTPException(422, "Enter a submission note or link before requesting review")
+        if len(note) >= 3:
+            task.work_submissions = [*history, {"student_id": viewer, "submitted_at": now, "note": note}]
+    elif trainer and before == "code_review" and req.column in ("in_progress", "done") and history:
+        feedback = (req.feedback or "").strip()
+        if len(feedback) < 3:
+            raise HTTPException(422, "Add feedback before recording a review decision")
+        latest = {**history[-1], "feedback": feedback, "reviewed_at": now, "decision": req.column}
+        task.work_submissions = [*history[:-1], latest]
+        student = db.get(Student, latest["student_id"])
+        if student:
+            notify_user(db, student.user_id, "Project task reviewed", kind="learning",
+                        link=f"/student/projects/{team.id}/board")
     move_task(db, task, req.column, req.position)
     record_audit(db, current_user, "board.move", "sprint_task", task.id, {"from": before, "to": req.column})
     db.commit()

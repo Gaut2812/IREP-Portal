@@ -16,6 +16,7 @@ from core.tenant import get_student_for_user
 from models.schema import Course, Lesson, LessonProgress, NotificationTemplate, Student
 from services.audit import record_audit
 from services.courses import feed_skill_bar, visible_courses
+from services.readiness import refresh_readiness
 from services.notifications import notify_users
 from services.storage import get_storage
 
@@ -51,8 +52,20 @@ class TemplateIn(BaseModel):
     body_ta: Optional[str] = Field(default=None, max_length=2000)
 
 
+def _library_courses():
+    return select(Course).where(Course.college_id == PLATFORM_TENANT, Course.batch_id.is_(None),
+                                Course.author_trainer_id.is_(None))
+
+
+def _library_lesson(db: Session, lesson_id: str) -> Lesson | None:
+    return db.scalar(select(Lesson).where(
+        Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT,
+        Lesson.course_id.in_(_library_courses().with_only_columns(Course.id)),
+    ))
+
+
 def _course(db: Session, course_id: str) -> Course:
-    c = db.execute(select(Course).where(Course.id == course_id, Course.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    c = db.scalar(_library_courses().where(Course.id == course_id))
     if c is None or c.status == "deleted":
         raise HTTPException(status_code=404, detail="Course not found")
     return c
@@ -95,7 +108,7 @@ def _lesson_out(l: Lesson) -> dict:
 @router.get("/admin/content/courses")
 def list_courses(current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
     counts = dict(db.execute(select(Lesson.course_id, func.count(Lesson.id)).group_by(Lesson.course_id)).all())
-    rows = db.execute(select(Course).where(Course.college_id == PLATFORM_TENANT, Course.status != "deleted")
+    rows = db.execute(_library_courses().where(Course.status != "deleted")
                       .order_by(Course.semester, Course.title_en)).scalars().all()
     return {"courses": [_course_out(c, counts.get(c.id, 0)) for c in rows], "skills": list(SKILLS)}
 
@@ -147,7 +160,7 @@ def add_lesson(course_id: str, req: LessonIn, current_user: TokenPayload = Depen
 
 @router.put("/admin/content/lessons/{lesson_id}")
 def update_lesson(lesson_id: str, req: LessonIn, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     l.title_en, l.title_ta, l.body_en, l.body_ta, l.duration_min = req.title_en.strip(), (req.title_ta or "").strip() or None, req.body_en, req.body_ta, req.duration_min
@@ -215,7 +228,7 @@ def delete_course_media(course_id: str, kind: str, current_user: TokenPayload = 
 
 @router.post("/admin/content/lessons/{lesson_id}/video")
 async def upload_lesson_video(lesson_id: str, file: UploadFile = File(...), current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     data, ext = await _read_media(file, VIDEO_TYPES, MAX_VIDEO_MB, current_user, "lesson_video")
@@ -230,7 +243,7 @@ async def upload_lesson_video(lesson_id: str, file: UploadFile = File(...), curr
 @router.delete("/admin/content/lessons/{lesson_id}/video")
 def delete_lesson_video(lesson_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
     from services.file_cleanup import delete_file_later
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None or not l.video_key:
         raise HTTPException(status_code=404, detail="No video on this lesson")
     delete_file_later(db, l.video_key, college_id=PLATFORM_TENANT, entity_type="course_media", entity_id=l.id)
@@ -265,7 +278,7 @@ def delete_course(course_id: str, current_user: TokenPayload = Depends(STAFF), d
 
 @router.delete("/admin/content/lessons/{lesson_id}")
 def delete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
-    l = db.execute(select(Lesson).where(Lesson.id == lesson_id, Lesson.college_id == PLATFORM_TENANT)).scalar_one_or_none()
+    l = _library_lesson(db, lesson_id)
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
     if db.execute(select(LessonProgress.id).where(LessonProgress.lesson_id == l.id)).first():
@@ -347,7 +360,7 @@ def my_courses(lang: str = "en", current_user: TokenPayload = Depends(STUDENT), 
     done = dict(db.execute(select(Lesson.course_id, func.count(LessonProgress.id)).join(Lesson, Lesson.id == LessonProgress.lesson_id)
                            .where(LessonProgress.student_id == st.id).group_by(Lesson.course_id)).all())
     nxt = _next_lessons(db, st, [c.id for c in courses])
-    last = _last_course(db, st)
+    last = _last_course(db, st, [c.id for c in courses])
     return {"semester": st.semester, "track": st.track, "continue_course_id": last, "courses": [{
         "id": c.id, "title": _pick(c.title_en, c.title_ta, lang), "track": c.track, "skill_key": c.skill_key,
         "description": _pick(c.description_en, c.description_ta, lang), "thumbnail_url": _signed(c.thumbnail_key),
@@ -367,10 +380,10 @@ def _next_lessons(db: Session, st: Student, course_ids: list) -> dict:
     return out
 
 
-def _last_course(db: Session, st: Student) -> Optional[str]:
+def _last_course(db: Session, st: Student, course_ids: list) -> Optional[str]:
     """The course of the student's most recently finished lesson (the one to continue)."""
     row = db.execute(select(Lesson.course_id).join(LessonProgress, LessonProgress.lesson_id == Lesson.id)
-                     .where(LessonProgress.student_id == st.id).order_by(LessonProgress.completed_at.desc())).first()
+                     .where(LessonProgress.student_id == st.id, Lesson.course_id.in_(course_ids or ["_"])).order_by(LessonProgress.completed_at.desc())).first()
     return row[0] if row else None
 
 
@@ -404,11 +417,19 @@ def complete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STUDENT
     l = db.execute(select(Lesson).where(Lesson.id == lesson_id)).scalar_one_or_none()
     if l is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+    # Serialize completion for a student, then recheck scope before writing.
+    from sqlalchemy import update
+    from models.schema import Student
+    db.execute(update(Student).where(Student.id==st.id).values(id=Student.id))
+    db.expire(st)
     c = _visible_course(db, st, l.course_id)
     existing = db.execute(select(LessonProgress).where(LessonProgress.student_id == st.id, LessonProgress.lesson_id == l.id)).scalar_one_or_none()
     if existing is None:
         db.add(LessonProgress(id=f"lp_{uuid.uuid4().hex[:16]}", college_id=st.college_id, student_id=st.id, lesson_id=l.id))
         db.flush()
     skill = feed_skill_bar(db, st, c.skill_key)                     # L33: course progress -> dashboard skill bar
+    if existing is None:
+        db.flush()
+        refresh_readiness(db, st)
     db.commit()
     return {"lesson_id": l.id, "completed": True, "already": existing is not None, "skill_key": c.skill_key, "skill_pct": skill}

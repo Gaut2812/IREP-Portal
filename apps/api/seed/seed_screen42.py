@@ -2,18 +2,17 @@
 
 - events created through screen 42 (they have `created_by`), their RSVPs,
   placement posts and event notifications are removed; seeded events stay;
-- the demo L31 flag (Karthik S, Arun's CSE-A batch, parent Lakshmi) is open
+- the demo L31 flag (Karthik S, current CSE batch, parent Lakshmi) is open
   again with no actions and no parent alert, so a trainer can make the call.
 Thread messages from a parent call are removed by the screen 35 seed."""
 import datetime
 
 from sqlalchemy import delete, select
 
-from models.schema import AtRiskFlag, Event, FlagAction, GroupMessage, Notification, OutboxEvent, Rsvp
+from models.schema import AtRiskFlag, Event, FlagAction, GroupMessage, Notification, OutboxEvent, Rsvp, Student
 
 L31_FLAG = "flag_seed_l31"
 L31_STUDENT = "std_cse_5_001_d90c"
-L31_BATCH = "bat_cse_s5_csea"
 
 
 def _remove_drives(db, event_ids) -> None:
@@ -48,9 +47,13 @@ def seed_screen42(db, college_id: str = "col_demo_001") -> None:
     db.execute(delete(Notification).where(Notification.college_id == college_id, Notification.kind == "alert",
                                           Notification.title_en == "Support plan for Karthik S", Notification.link == "/parent/messages"))
     flag = db.get(AtRiskFlag, L31_FLAG)
+    student = db.get(Student, L31_STUDENT)
+    if not student or student.college_id != college_id or not student.batch_id:
+        return
     if flag is None:
-        flag = AtRiskFlag(id=L31_FLAG, college_id=college_id, student_id=L31_STUDENT, batch_id=L31_BATCH)
+        flag = AtRiskFlag(id=L31_FLAG, college_id=college_id, student_id=student.id)
         db.add(flag)
+    flag.batch_id = student.batch_id
     flag.reason_key, flag.reason_text, flag.severity, flag.suggested_action = "missed_sessions", "4 sessions missed", "high", "parent_call"
     flag.status, flag.parent_notified, flag.parent_notified_at = "open", False, None
     flag.resolution_note = flag.resolved_by = flag.resolved_at = None

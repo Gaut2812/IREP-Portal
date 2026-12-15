@@ -194,7 +194,7 @@ def test_graded_lab_assessments_feed_readiness(assessment):
     assert after["gradedCount"] == len(before) + 1
     assert after["avgPct"] == round((sum(before) + 100) / (len(before) + 1), 1)
     assert client.get(f"{BASE}/students/{PRIYA_ID}/lab-readiness-input", headers=ARUN).json() == after
-    assert client.get(f"{BASE}/students/{PRIYA_ID}/lab-readiness-input", headers=KAVITHA).status_code == 200
+    assert client.get(f"{BASE}/students/{PRIYA_ID}/lab-readiness-input", headers=KAVITHA).status_code == 403   # college: readiness screens only (master 6b74867)
     assert client.get(f"{BASE}/students/{PRIYA_ID}/lab-readiness-input", headers=MEENA).status_code == 404
     assert client.get(f"{BASE}/students/{PRIYA_ID}/lab-readiness-input", headers=_h("usr_cse_2_001_6c05", "student")).status_code == 404
 

@@ -6,7 +6,7 @@ Reads the link table in docs/INTERCONNECT.md (section 3) and test reports:
   - Playwright: --reporter=json output        (tests tagged "@Lxx")
 
 Fails (exit 1) when
-  - an `active` link has no passing tagged test, or any tagged test failed,
+  - an `active` or `retired` link has no passing tagged test, or any tagged test failed,
   - a test is tagged with a link ID that is not in the table,
   - the table itself is malformed (bad status, duplicate ID).
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "INTERCONNECT.md"
-STATUSES = {"active", "planned"}
+STATUSES = {"active", "planned", "retired"}
 LINK_RE = re.compile(r"^L\d{2}$")
 
 
@@ -117,13 +117,15 @@ def main() -> int:
     problems = []
     active = sorted(l for l, v in links.items() if v["status"] == "active")
     planned = sorted(l for l, v in links.items() if v["status"] == "planned")
-    print(f"Link gate: {len(links)} links, {len(active)} active, {len(planned)} planned\n")
-    for lid in active:
+    retired = sorted(l for l, v in links.items() if v["status"] == "retired")
+    print(f"Link gate: {len(links)} links, {len(active)} active, {len(retired)} retired, {len(planned)} planned\n")
+    # Retired links still require denial coverage. A missing or red test blocks CI.
+    for lid in active + retired:
         n_ok, n_bad = len(passing[lid]), len(failing[lid])
         mark = "ok  " if n_ok and not n_bad else "FAIL"
         print(f"  {mark} {lid}  {n_ok} passing, {n_bad} failing  ({links[lid]['from']} -> {links[lid]['to']})")
         if not n_ok:
-            problems.append(f"{lid} is active but has no passing test tagged {lid}")
+            problems.append(f"{lid} is {links[lid]['status']} but has no passing test tagged {lid}")
         for t in failing[lid]:
             problems.append(f"{lid}: failing test {t}")
     early = [l for l in planned if passing[l]]

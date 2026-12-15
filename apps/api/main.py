@@ -12,12 +12,16 @@ class _RedactSecrets(logging.Filter):
     _q = re.compile(r"((?:token|sig|signature|code|otp)=)[^&\s\"]+", re.I)
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = self._q.sub(r"\1[redacted]", record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(self._q.sub(r"\1[redacted]", a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(self._q.sub(r"\1[redacted]", arg) if isinstance(arg, str) else arg
+                                for arg in record.args)
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(_RedactSecrets())
+for logger_name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
+    logging.getLogger(logger_name).addFilter(_RedactSecrets())
 
 
 @asynccontextmanager
@@ -65,6 +69,11 @@ app.add_middleware(
 )
 
 # Register routers under /api/v1
+from routers import student_onboarding, recruitment, trainer_courses, training_administration
+app.include_router(training_administration.router, prefix=settings.API_V1_PREFIX)
+app.include_router(trainer_courses.router, prefix=settings.API_V1_PREFIX)
+app.include_router(recruitment.router, prefix=settings.API_V1_PREFIX)
+app.include_router(student_onboarding.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(student.router, prefix=settings.API_V1_PREFIX)
 app.include_router(trainer.router, prefix=settings.API_V1_PREFIX)
@@ -175,4 +184,3 @@ def health_check():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
-

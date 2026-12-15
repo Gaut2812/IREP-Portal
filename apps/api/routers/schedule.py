@@ -7,17 +7,18 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import case, distinct, or_, select
+from sqlalchemy import case, distinct, select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
 from core.security import TokenPayload, require_role
-from core.tenant import get_trainer_batch_ids, get_trainer_for_user
-from models.schema import Batch, LiveMeeting, ScheduleChangeRequest, SessionItem, Student, Trainer, User
+from core.tenant import get_trainer_for_user
+from models.schema import Batch, BatchTrainer, LiveMeeting, ScheduleChangeRequest, SessionItem, Student, Trainer, User
 from services.audit import record_audit
 from services.notifications import notify_users, notify_user
 from services.outbox import emit
 from services.scheduling import CANCELLED, find_clashes
+from services.training_scope import active_batch_trainers, assigned_batches, batch_students, trainer_session_scope
 
 router = APIRouter(tags=["Screens 05/06 · Schedule and timetable"])
 TRAINER = require_role(["trainer"])
@@ -92,20 +93,18 @@ def _clashes_for(db: Session, r: ScheduleChangeRequest) -> list:
 @router.get("/trainer/schedule")
 def trainer_week(week: Optional[datetime.date] = None, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
-    batch_ids = get_trainer_batch_ids(trainer, db)
+    batches = {batch.id: batch.short_name for batch in db.scalars(assigned_batches(trainer))}
     monday, start, end = _week(week)
     rows = db.execute(select(SessionItem).where(
-        SessionItem.college_id == current_user.college_id, SessionItem.scheduled_start >= start, SessionItem.scheduled_start < end,
-        or_(SessionItem.batch_id.in_(batch_ids or ["_"]), SessionItem.substitute_trainer_id == trainer.id))
+        trainer_session_scope(trainer), SessionItem.scheduled_start >= start, SessionItem.scheduled_start < end)
         .order_by(SessionItem.scheduled_start)).scalars().all()
-    batches = dict(db.execute(select(Batch.id, Batch.short_name).where(Batch.college_id == current_user.college_id)).all())
     names = _trainer_names(db, current_user.college_id)
     reqs = db.execute(select(ScheduleChangeRequest).where(ScheduleChangeRequest.requested_by_trainer_id == trainer.id)
                       .order_by(ScheduleChangeRequest.created_at.desc()).limit(20)).scalars().all()
     sessions = {s.id: s for s in db.execute(select(SessionItem).where(SessionItem.id.in_({r.session_id for r in reqs if r.session_id} or {"_"}))).scalars()}
     substitutes = db.execute(select(Trainer.id, User.name).join(User, User.id == Trainer.user_id)
                              .where(Trainer.college_id == current_user.college_id, Trainer.id != trainer.id).order_by(User.name)).all()
-    return {"week": monday.isoformat(), "my_batches": [{"id": b, "short_name": batches.get(b)} for b in batch_ids],
+    return {"week": monday.isoformat(), "my_batches": [{"id": bid, "short_name": name} for bid, name in batches.items()],
             "sessions": [_session_out(s, batches, names) for s in rows],
             "requests": [_request_out(r, batches, names, sessions) for r in reqs],
             "substitutes": [{"id": i, "name": n} for i, n in substitutes]}
@@ -114,36 +113,51 @@ def trainer_week(week: Optional[datetime.date] = None, current_user: TokenPayloa
 @router.post("/trainer/schedule/requests", status_code=status.HTTP_201_CREATED)
 def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
-    mine = set(get_trainer_batch_ids(trainer, db))
     session = None
     if req.kind == "new":
-        if not req.batch_id or req.batch_id not in mine:
-            raise HTTPException(status_code=404, detail="Batch not found in your batches")
         if not (req.title and req.title.strip()):
             raise HTTPException(status_code=422, detail="Give the session a title")
         batch_id = req.batch_id
     else:
-        session = db.execute(select(SessionItem).where(SessionItem.id == req.session_id, SessionItem.college_id == current_user.college_id)).scalar_one_or_none()
-        if session is None or session.batch_id not in mine:
-            raise HTTPException(status_code=404, detail="Session not found in your batches")
-        if session.status == CANCELLED:
-            raise HTTPException(status_code=409, detail="This session is already cancelled")
+        session = db.scalar(select(SessionItem).where(SessionItem.id == req.session_id, trainer_session_scope(trainer)))
+        if session is None:
+            raise HTTPException(404, "Session not found in your batches")
         batch_id = session.batch_id
+    db.execute(update(Batch).where(Batch.id == batch_id).values(id=Batch.id))
+    batch = db.scalar(assigned_batches(trainer).where(Batch.id == batch_id))
+    if batch is None:
+        raise HTTPException(404, "Batch not found in your batches")
+    trainer_ids = select(BatchTrainer.trainer_id).where(BatchTrainer.batch_id == batch_id).order_by(BatchTrainer.trainer_id)
+    for trainer_id in db.scalars(trainer_ids):
+        db.execute(update(Trainer).where(Trainer.id == trainer_id).values(id=Trainer.id))
+    if session is not None:
+        db.refresh(session)
+        started = db.scalar(select(LiveMeeting.id).where(
+            LiveMeeting.session_id == session.id, LiveMeeting.started_at.is_not(None)
+        ))
+        if started or session.status == CANCELLED or session.scheduled_start <= datetime.datetime.now():
+            raise HTTPException(409, "Only an upcoming session can be changed")
     if req.kind in ("new", "reschedule"):
         if not req.start or not req.end:
             raise HTTPException(status_code=422, detail="Give the start and end time")
+        if req.start.tzinfo is not None or req.end.tzinfo is not None:
+            raise HTTPException(422, "Use local timetable times without a timezone offset")
         minutes = (req.end - req.start).total_seconds() / 60
         if not (MIN_MINUTES <= minutes <= MAX_MINUTES):
             raise HTTPException(status_code=422, detail=f"A session lasts {MIN_MINUTES} to {MAX_MINUTES} minutes")
         if req.start < datetime.datetime.now():
             raise HTTPException(status_code=422, detail="The new time is in the past")
+    if not batch.is_active:
+        raise HTTPException(409, "Choose an active assigned batch")
+    if len(req.reason.strip()) < 5:
+        raise HTTPException(422, "Enter a reason of at least five characters")
     if req.kind == "substitute":
-        sub = db.execute(select(Trainer).where(Trainer.id == req.substitute_trainer_id, Trainer.college_id == current_user.college_id)).scalar_one_or_none()
-        if sub is None or sub.id == trainer.id:
-            raise HTTPException(status_code=404, detail="Substitute trainer not found in your college")
+        substitute = db.execute(active_batch_trainers(batch).where(Trainer.id == req.substitute_trainer_id)).first()
+        if substitute is None or substitute[0].id == trainer.id:
+            raise HTTPException(404, "Choose another active trainer assigned to this batch")
     if db.execute(select(ScheduleChangeRequest.id).where(ScheduleChangeRequest.session_id == req.session_id, ScheduleChangeRequest.status == "pending")).first() and req.session_id:
         raise HTTPException(status_code=409, detail="This session already has a pending change")
-    r = ScheduleChangeRequest(id=f"scr_{uuid.uuid4().hex[:16]}", college_id=current_user.college_id, kind=req.kind, batch_id=batch_id,
+    r = ScheduleChangeRequest(id=f"scr_{uuid.uuid4().hex[:16]}", college_id=batch.college_id, kind=req.kind, batch_id=batch_id,
                               session_id=session.id if session else None, proposed_title=(req.title or "").strip() or None,
                               proposed_start=req.start, proposed_end=req.end, proposed_room=(req.room or "").strip() or None,
                               substitute_trainer_id=req.substitute_trainer_id if req.kind == "substitute" else None,
@@ -152,12 +166,8 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
     db.flush()
     r.clashes = _clashes_for(db, r)
     record_audit(db, current_user, "schedule.change_proposed", "schedule_request", r.id, {"kind": r.kind, "clashes": len(r.clashes)})
-    for admin_id in db.execute(select(User.id).where(User.college_id == current_user.college_id, User.role == "college_admin",
-                                                     User.is_active.is_(True))).scalars():
-        notify_user(db, admin_id, "Schedule change to approve", r.reason, title_ta="ஒப்புதலுக்கு அட்டவணை மாற்றம்", kind="approval",
-                    link="/college/timetable", college_id=current_user.college_id)
-    db.commit()
-    return {"id": r.id, "status": r.status, "clashes": r.clashes}
+    result = _apply_schedule_change(r, current_user, db, r.clashes)
+    return {**result, "clashes": r.clashes}
 
 
 # ---------------------------------------------------------------------------
@@ -196,13 +206,17 @@ def _pending(db: Session, user: TokenPayload, request_id: str) -> ScheduleChange
 
 
 def _batch_student_users(db: Session, batch_id: str):
-    return list(db.execute(select(Student.user_id).where(Student.batch_id == batch_id)).scalars())
+    return list(db.scalars(batch_students().with_only_columns(Student.user_id).where(Student.batch_id == batch_id)))
 
 
 @router.post("/college/schedule-requests/{request_id}/approve")
 def approve(request_id: str, override: bool = Query(False), current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
     r = _pending(db, current_user, request_id)
     clashes = _clashes_for(db, r)
+    return _apply_schedule_change(r, current_user, db, clashes, override)
+
+
+def _apply_schedule_change(r, current_user, db, clashes, override=False):
     if clashes and not override:
         db.rollback()
         raise HTTPException(status_code=409, detail={"message": "The change clashes with the timetable", "clashes": clashes})
@@ -236,21 +250,21 @@ def approve(request_id: str, override: bool = Query(False), current_user: TokenP
         sub = db.get(Trainer, r.substitute_trainer_id)
         if sub:
             notify_user(db, sub.user_id, f"You are substituting: {s.title}", s.scheduled_start.strftime("%a %d %b %H:%M"),
-                        kind="info", link="/trainer/schedule", college_id=r.college_id)
+                        kind="info", link="/trainer/schedule")
     r.status, r.decided_by, r.decided_at = "approved", current_user.sub, datetime.datetime.utcnow()
     r.clashes = clashes
     record_audit(db, current_user, "schedule.change_approved", "schedule_request", r.id,
                  {"kind": r.kind, "session_id": r.session_id, "override": bool(clashes), "clashes": clashes})
     t = db.get(Trainer, r.requested_by_trainer_id)
     if t:
-        notify_user(db, t.user_id, "Schedule change approved", f"{r.kind}: {s.title if s else ''}", title_ta="அட்டவணை மாற்றம் ஏற்கப்பட்டது",
-                    kind="approval", link="/trainer/schedule", college_id=r.college_id)
+        notify_user(db, t.user_id, "Class schedule updated", f"{r.kind}: {s.title if s else ''}",
+                    kind="info", link="/trainer/schedule")
     if r.kind in ("new", "reschedule", "cancel"):           # students see it on 08 and are told (flow step 5)
         title = {"new": "New class", "reschedule": "Class moved", "cancel": "Class cancelled"}[r.kind]
         title_ta = {"new": "புதிய வகுப்பு", "reschedule": "வகுப்பு நேரம் மாற்றப்பட்டது", "cancel": "வகுப்பு ரத்து"}[r.kind]
         body = f"{s.title} · {when.strftime('%a %d %b %H:%M')}" if when else s.title
         notify_users(db, _batch_student_users(db, r.batch_id), f"{title}: {s.title}", body, title_ta=f"{title_ta}: {s.title}",
-                     kind="reminder", link="/student/live", college_id=r.college_id)
+                     kind="reminder", link="/student/live")
     db.commit()
     return {"id": r.id, "status": r.status, "session_id": r.session_id, "override": bool(clashes)}
 

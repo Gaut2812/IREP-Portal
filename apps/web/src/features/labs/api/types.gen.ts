@@ -933,7 +933,7 @@ export interface paths {
         };
         /**
          * @description Decision 2026-12-12: graded lab assessments feed the readiness score (L34), weighted like practice
-         *     tests. Practice labs never do. The student (own), their trainers and the college (aggregate screens) read this.
+         *     tests. Practice labs never do. The student (own) and their trainers read this; the college sees readiness on its own screens.
          */
         get: operations["getLabReadinessInput"];
         put?: never;

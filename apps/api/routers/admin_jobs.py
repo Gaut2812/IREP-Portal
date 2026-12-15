@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import get_current_user, require_role, TokenPayload
+from core.security import PLATFORM_TENANT, get_current_user, require_role, TokenPayload
 from services.readiness import run_nightly
 from services.at_risk import run_rules
 from services.audit import record_audit
@@ -46,7 +46,7 @@ def trigger_lab_cull(
 
 @router.post("/teams")
 def trigger_teams_sync(
-    current_user: TokenPayload = Depends(require_role(["college_admin", "irep_admin"])),
+    current_user: TokenPayload = Depends(require_role(["irep_admin"])),
     db: Session = Depends(get_db),
 ):
     """Queue Teams meeting creation for upcoming sessions and attendance pulls
@@ -55,6 +55,6 @@ def trigger_teams_sync(
     if settings.LIVE_CLASS_ADAPTER.lower() != "teams":
         return {"success": True, "skipped": "LIVE_CLASS_ADAPTER is not teams"}
     from services.teams import queue_due_work
-    out = queue_due_work(db, college_id=current_user.college_id)
+    out = queue_due_work(db, college_id=None if current_user.college_id == PLATFORM_TENANT else current_user.college_id)
     db.commit()
     return {"success": True, **out}

@@ -36,6 +36,11 @@ test.describe("Screen 07 on OpenVidu Meet", () => {
     await asOpenViduClass(student.page, { status: 200, body: { success: true, session_id: SESSION, join_url: MEMBER_LINK, provider: "openvidu", meeting_state: "live" } });
     await student.page.goto(ROOM);
     const frame = student.page.getByTestId("openvidu-frame");
+    const connect = student.page.getByTestId("ov-connect");
+    await expect(frame.or(connect)).toBeVisible();
+    if (await connect.isVisible()) {
+      await connect.click({ timeout: 1500 }).catch(async () => { await expect(frame).toBeVisible(); });
+    }
     await expect(frame).toBeVisible();
     await expect(frame).toHaveAttribute("src", MEMBER_LINK);
     await expect(frame).toHaveAttribute("allow", /camera; microphone/);

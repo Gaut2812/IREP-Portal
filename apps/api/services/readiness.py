@@ -120,6 +120,29 @@ def with_lab_assessments(skills: Dict[str, int], pcts: List[float]) -> Dict[str,
     return out
 
 
+def has_complete_inputs(db: Session, student: Student, cfg: Optional[ReadinessConfig] = None) -> bool:
+    """Apply the existing readiness disclosure evidence requirements to new calculations."""
+    config = cfg or get_config(db, student.college_id)
+    weights = config.weights or DEFAULT_WEIGHTS
+    skills = student_skills(db, student)
+    if any(not 0 <= skills.get(key, -1) <= 100 for key in weights if key != "attendance"):
+        return False
+    return "attendance" not in weights or bool(db.scalar(
+        select(SessionAttendance.id).where(
+            SessionAttendance.student_id == student.id, SessionAttendance.college_id == student.college_id,
+            SessionAttendance.status.in_(["Present", "Absent", "Partial"]),
+        ).limit(1)
+    ))
+
+
+def refresh_readiness(db: Session, student: Student, today: Optional[datetime.date] = None) -> bool:
+    """Publish a score only after its configured components have evidence."""
+    if not has_complete_inputs(db, student):
+        return False
+    compute_snapshot(db, student, today)
+    return True
+
+
 DELTA_DAYS = 30
 
 
@@ -187,10 +210,9 @@ def compute_snapshot(db: Session, student: Student, snapshot_date: Optional[date
 def run_readiness_job(db: Session, college_id: str) -> int:
     """Recompute one snapshot per student (no attendance recompute). Returns the count."""
     students = db.execute(select(Student).filter_by(college_id=college_id)).scalars().all()
-    for st in students:
-        compute_snapshot(db, st)
+    count = sum(refresh_readiness(db, st) for st in students)
     db.commit()
-    return len(students)
+    return count
 
 
 def run_nightly(db: Session, college_id: str, today: Optional[datetime.date] = None) -> dict:
@@ -205,7 +227,7 @@ def run_nightly(db: Session, college_id: str, today: Optional[datetime.date] = N
     for st in students:
         if recompute_attendance(db, st) is not None:
             attendance += 1
-        compute_snapshot(db, st, today)
+        refresh_readiness(db, st, today)
     db.flush()
     new_flags: List = []
     run_rules(db, college_id, created_out=new_flags)

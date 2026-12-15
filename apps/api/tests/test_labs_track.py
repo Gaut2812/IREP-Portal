@@ -57,6 +57,8 @@ def hub(monkeypatch):
     adapter = lo.JupyterHubAdapter(base_url="http://hub:8000", token="svc-token", public_url="https://labs.example",
                                    client=httpx.Client(transport=httpx.MockTransport(fake)))
     monkeypatch.setattr(lo, "get_lab_adapter", lambda isolated=False: adapter)
+    monkeypatch.setattr(lo.settings, "LAB_ADAPTER", "jupyterhub")
+    monkeypatch.setattr(lo.settings, "JUPYTERHUB_API_TOKEN", "svc-token")
     return fake
 
 

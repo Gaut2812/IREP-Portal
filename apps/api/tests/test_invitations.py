@@ -26,10 +26,10 @@ def _token(created: dict) -> str:
 
 @pytest.fixture
 def invited():
-    """A placement officer invited by the demo college admin; everything it creates is removed afterwards."""
+    """A college coordinator invited by IREP staff; everything it creates is removed afterwards."""
     tag = uuid.uuid4().hex[:8]
-    email = f"new.officer.{tag}@college.example"
-    r = client.post("/api/v1/college/users", json={"name": "New Officer", "email": email, "role": "placement_officer"}, headers=KAVITHA)
+    email = f"new.coordinator.{tag}@college.example"
+    r = client.post("/api/v1/admin/colleges/col_demo_001/admins", json={"name": "New Coordinator", "email": email}, headers=STAFF)
     assert r.status_code == 201, r.text
     body = r.json()
     yield body
@@ -65,20 +65,20 @@ def test_creating_an_account_returns_a_one_time_link_not_a_password(invited):
 def test_accepting_sets_the_password_signs_in_and_burns_the_link(invited):
     tok = _token(invited)
     who = client.post("/api/v1/auth/invitations/lookup", json={"token": tok}).json()
-    assert who["email"] == invited["email"] and who["role"] == "placement_officer" and who["college"] and who["min_length"] == 10
+    assert who["email"] == invited["email"] and who["role"] == "college_admin" and who["college"] and who["min_length"] == 10
 
     for weak, why in (("short1", "at least 10"), ("onlyletters-here", "letter and one number"), (invited["email"].split("@")[0] + "-2026", "email name")):
         r = client.post("/api/v1/auth/invitations/accept", json={"token": tok, "password": weak})
         assert r.status_code == 422 and (why is None or why in r.json()["detail"])
     r = client.post("/api/v1/auth/invitations/accept", json={"token": tok, "password": GOOD})
-    assert r.status_code == 200 and r.json()["access_token"] and r.json()["user"]["role"] == "placement_officer"
+    assert r.status_code == 200 and r.json()["access_token"] and r.json()["user"]["role"] == "college_admin"
 
     assert client.post("/api/v1/auth/invitations/accept", json={"token": tok, "password": GOOD}).status_code == 404     # once only
     assert client.post("/api/v1/auth/login", json={"role": "college", "identifier": invited["email"], "password": GOOD}).status_code == 200
-    row = next(i for i in client.get("/api/v1/college/invitations", headers=KAVITHA).json()["items"] if i["id"] == invited["invitation"]["id"])
+    row = next(i for i in client.get("/api/v1/admin/colleges/col_demo_001/invitations", headers=STAFF).json()["items"] if i["id"] == invited["invitation"]["id"])
     assert row["status"] == "accepted" and row["accepted_at"]
-    assert client.post(f"/api/v1/college/invitations/{row['id']}/resend", headers=KAVITHA).status_code == 409
-    assert client.post(f"/api/v1/college/invitations/{row['id']}/revoke", headers=KAVITHA).status_code == 409
+    assert client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{row['id']}/resend", headers=STAFF).status_code == 409
+    assert client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{row['id']}/revoke", headers=STAFF).status_code == 409
     db = SessionLocal()
     try:
         assert db.execute(select(AuditLog).where(AuditLog.action == "invitation.accepted", AuditLog.entity_id == row["id"])).first()
@@ -96,10 +96,10 @@ def test_an_expired_link_says_so_and_resend_gives_a_new_one(invited):
         db.close()
     r = client.post("/api/v1/auth/invitations/lookup", json={"token": old})
     assert r.status_code == 410 and "send it again" in r.json()["detail"]
-    row = next(i for i in client.get("/api/v1/college/invitations", headers=KAVITHA).json()["items"] if i["id"] == invited["invitation"]["id"])
+    row = next(i for i in client.get("/api/v1/admin/colleges/col_demo_001/invitations", headers=STAFF).json()["items"] if i["id"] == invited["invitation"]["id"])
     assert row["status"] == "expired"
 
-    again = client.post(f"/api/v1/college/invitations/{row['id']}/resend", headers=KAVITHA).json()
+    again = client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{row['id']}/resend", headers=STAFF).json()
     new = _token(again)
     assert new != old and again["invitation"]["status"] == "pending" and again["invitation"]["resends"] == 1
     assert client.post("/api/v1/auth/invitations/lookup", json={"token": old}).status_code == 404                   # old link dead
@@ -108,7 +108,7 @@ def test_an_expired_link_says_so_and_resend_gives_a_new_one(invited):
 
 def test_revoke_kills_the_link_and_deactivates_the_unused_account(invited):
     iid = invited["invitation"]["id"]
-    out = client.post(f"/api/v1/college/invitations/{iid}/revoke", headers=KAVITHA).json()
+    out = client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{iid}/revoke", headers=STAFF).json()
     assert out["invitation"]["status"] == "revoked"
     assert client.post("/api/v1/auth/invitations/lookup", json={"token": _token(invited)}).status_code == 404
     db = SessionLocal()
@@ -117,7 +117,7 @@ def test_revoke_kills_the_link_and_deactivates_the_unused_account(invited):
     finally:
         db.close()
     # sending it again reactivates the account with a fresh link
-    again = client.post(f"/api/v1/college/invitations/{iid}/resend", headers=KAVITHA).json()
+    again = client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{iid}/resend", headers=STAFF).json()
     assert again["invitation"]["status"] == "pending"
     assert client.post("/api/v1/auth/invitations/accept", json={"token": _token(again), "password": GOOD}).status_code == 200
 
@@ -127,7 +127,7 @@ def test_live_email_mints_the_token_in_the_mailer_only(invited, monkeypatch):
     sent = []
     monkeypatch.setattr(settings, "NOTIFY_ADAPTER", "live")
     monkeypatch.setattr("services.gateways.send_email", lambda to, subject, body, **_: sent.append((to, body)))
-    out = client.post(f"/api/v1/college/invitations/{invited['invitation']['id']}/resend", headers=KAVITHA).json()
+    out = client.post(f"/api/v1/admin/colleges/col_demo_001/invitations/{invited['invitation']['id']}/resend", headers=STAFF).json()
     assert "invite_link" not in out and "email" in out["invite"]
     db = SessionLocal()
     try:
@@ -147,10 +147,13 @@ def test_live_email_mints_the_token_in_the_mailer_only(invited, monkeypatch):
 
 def test_guards_and_tenancy(invited):
     iid = invited["invitation"]["id"]
-    assert client.get("/api/v1/college/invitations", headers=PRIYA).status_code == 403
-    assert client.post(f"/api/v1/college/invitations/{iid}/revoke", headers=PRIYA).status_code == 403
+    path = "/api/v1/admin/colleges/col_demo_001/invitations"
+    for headers in (PRIYA, KAVITHA):
+        assert client.get(path, headers=headers).status_code == 403
+        assert client.post(f"{path}/{iid}/revoke", headers=headers).status_code == 403
     other = {"Authorization": "Bearer " + create_access_token({"sub": "usr_kavitha_01", "role": "college_admin", "college_id": "col_other_test"})}
-    assert client.post(f"/api/v1/college/invitations/{iid}/revoke", headers=other).status_code in (401, 404)
+    assert client.post(f"{path}/{iid}/revoke", headers=other).status_code in (401, 403)
+    assert client.post(f"/api/v1/admin/colleges/col_other_test/invitations/{iid}/revoke", headers=STAFF).status_code == 404
     assert all(i["id"] != iid for i in client.get("/api/v1/admin/colleges/col_other_test/invitations", headers=STAFF).json().get("items", []))
     # IREP staff see and manage the college's invitations from 45
     items = client.get("/api/v1/admin/colleges/col_demo_001/invitations", headers=STAFF).json()["items"]
@@ -163,3 +166,24 @@ def test_keycloak_mode_keeps_keycloaks_link(monkeypatch):
     monkeypatch.setattr(settings, "AUTH_PROVIDER", "keycloak")
     assert client.post("/api/v1/auth/invitations/lookup", json={"token": "x" * 40}).status_code == 410
     assert client.post("/api/v1/auth/invitations/accept", json={"token": "x" * 40, "password": GOOD}).status_code == 410
+
+
+@pytest.mark.parametrize("path", ["/api/v1/admin/colleges/col_demo_001/invitations", "/api/v1/college/invitations"])
+def test_student_invitation_requires_support_session(path, invited, authorize_records):
+    from tests.staff_helpers import management
+    iid = invited["invitation"]["id"]
+    with SessionLocal() as db:
+        db.get(User, invited["id"]).role = "student"
+        db.get(Invitation, iid).role = "student"
+        db.commit()
+    headers = management()
+    assert all(row["id"] != iid for row in client.get(path, headers=headers).json()["items"])
+    for action in ("revoke", "resend"):
+        assert client.post(f"{path}/{iid}/{action}", headers=headers).status_code == 403
+    with SessionLocal() as db:
+        assert db.get(User, invited["id"]).is_active
+        assert db.get(Invitation, iid).token_hash == inv_svc.hash_token(_token(invited))
+    authorize_records()
+    assert any(row["id"] == iid for row in client.get(path, headers=headers).json()["items"])
+    assert client.post(f"{path}/{iid}/resend", headers=headers).status_code == 200
+    assert client.post(f"{path}/{iid}/revoke", headers=headers).status_code == 200

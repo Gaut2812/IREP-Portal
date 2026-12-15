@@ -16,7 +16,7 @@ from core.database import get_db
 from core.security import PLATFORM_TENANT, TokenPayload, require_role
 from core.tenant import get_student_for_user
 from models.schema import BuddyConversation, CodingProblem, CodingSubmission, Course, Lesson, StudyBuddyMessage, TestAttempt, UsageLedger
-from services.study_buddy import (HISTORY_TURNS, MIN_GAP_SECONDS, calls_since, daily_cap, day_start, get_adapter, redact,
+from services.study_buddy import (HISTORY_TURNS, MIN_GAP_SECONDS, calls_since, daily_cap, day_start, get_adapter, provider_configured, redact,
                                   turn_context)
 
 router = APIRouter(prefix="/student/buddy", tags=["Study Buddy"])
@@ -101,7 +101,7 @@ def history(conversation_id: Optional[str] = None, current_user: TokenPayload = 
                           "at": m.created_at.isoformat() if m.created_at else None} for m in reversed(msgs)],
             "conversations": _conversations(db, student),
             "courses": [{"id": c.id, "title": c.title_en} for c in _visible_courses(db, student)],
-            "usage": _usage(db, student), "locked": _test_in_progress(db, student.id)}
+            "usage": _usage(db, student), "locked": _test_in_progress(db, student.id), "available": provider_configured()}
 
 
 @router.post("/conversations", status_code=201)
@@ -174,6 +174,8 @@ def explain_submission(req: ExplainIn, current_user: TokenPayload = Depends(STUD
     """From the coding lab: a new conversation that asks why my last failed submission failed. The question is built
     here from the submission (status, error, code) so the student does not have to paste anything."""
     student = get_student_for_user(current_user, db)
+    if not provider_configured():
+        raise HTTPException(503, "Study Buddy requires a configured AI provider.")
     prob = db.execute(select(CodingProblem).where(CodingProblem.id == req.problem_id, CodingProblem.college_id == student.college_id,
                                                   CodingProblem.status != "deleted")).scalar_one_or_none()
     if prob is None:
@@ -200,6 +202,8 @@ def _ask(db: Session, current_user: TokenPayload, student, raw_question: str, to
         raise HTTPException(status_code=403, detail=consent_svc.PARENTAL_REQUIRED["ai_hints"])
     if _test_in_progress(db, sid):
         raise HTTPException(status_code=409, detail={"reason": "test_in_progress", "message": "Study Buddy is paused while your practice test is running."})
+    if not provider_configured():
+        raise HTTPException(503, "Study Buddy requires a configured AI provider.")
     usage = _usage(db, student)
     if usage["left_today"] <= 0:
         raise HTTPException(status_code=429, detail={"reason": "quota", "message": f"You have used all {usage['daily_cap']} questions for today. It resets at midnight."})
@@ -216,18 +220,18 @@ def _ask(db: Session, current_user: TokenPayload, student, raw_question: str, to
 
     context = None
     if conv and (conv.course_id or conv.mode == "practice"):
-        course = db.execute(select(Course).where(Course.id == conv.course_id, Course.college_id == PLATFORM_TENANT)).scalar_one_or_none() if conv.course_id else None
+        course = next((c for c in _visible_courses(db, student) if c.id == conv.course_id), None)
         lessons = [l.title_en for l in db.execute(select(Lesson).where(Lesson.course_id == course.id).order_by(Lesson.position)).scalars()] if course else []
         context = turn_context(course.title_en if course else None, lessons, conv.mode)
 
     question = redact(raw_question.strip())
     lang = "ta" if TAMIL.search(question) else "en"
-    adapter = get_adapter()
     conv_id = conv.id if conv else None
     first_in_conv = conv is not None and not recent
     db.rollback()                                             # end the read transaction: no external call inside one (rule 3)
 
     try:
+        adapter = get_adapter()
         answer = adapter.reply(history, question, topic, lang, **({"context": context} if context else {})) or "…"
     except Exception:
         raise HTTPException(status_code=503, detail={"reason": "unavailable", "message": "Study Buddy is busy right now. Try again in a minute."})

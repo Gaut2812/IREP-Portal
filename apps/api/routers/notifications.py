@@ -6,7 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import distinct, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -58,9 +58,10 @@ def list_notifications(
         q = q.where(Notification.created_at < before)
     size = max(1, min(limit, 100))
     rows = db.execute(q.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(size + 1)).scalars().all()
-    kinds = sorted(k for k in db.execute(select(distinct(Notification.kind)).where(*mine)).scalars() if k)
+    kinds = sorted(k for k in db.scalars(select(Notification.kind).where(*mine).distinct()) if k)
+    language = lang if current_user.role == "parent" else "en"
     return {
-        "items": [_serialize(n, lang) for n in rows[:size]],
+        "items": [_serialize(n, language) for n in rows[:size]],
         "unread": unread_count(db, current_user.sub, current_user.college_id),
         "kinds": kinds,
         "next_before": rows[size - 1].created_at.isoformat() if len(rows) > size else None,
@@ -106,7 +107,7 @@ def set_preferences(req: PreferencesIn, current_user: TokenPayload = Depends(get
         db.add(p)
     p.email_enabled, p.sms_enabled, p.push_enabled = req.email_enabled, req.sms_enabled, req.push_enabled
     p.quiet_start_hour, p.quiet_end_hour = req.quiet_start_hour, req.quiet_end_hour
-    u.language_pref = req.language
+    u.language_pref = req.language if current_user.role == "parent" else "en"
     record_audit(db, current_user, "notifications.preferences_changed", "user", u.id,
                  {"email": req.email_enabled, "sms": req.sms_enabled, "push": req.push_enabled,
                   "quiet": [req.quiet_start_hour, req.quiet_end_hour], "language": req.language})

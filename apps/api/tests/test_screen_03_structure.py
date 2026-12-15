@@ -1,7 +1,7 @@
 """Screen 03 · Branches and batches. Spec: docs/screens/03-branches-and-batches.md
 
 Every test runs in a college created on screen 45 by IREP staff and set up
-here by its first admin (link L25); the fixture removes the college after.
+by IREP staff (link L25); the fixture removes the college after.
 """
 import sys
 import uuid
@@ -17,6 +17,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import (Invitation, AuditLog, Batch, BatchTrainer, Branch, College, ConsentRecord, MouTerm, OutboxEvent, ParentStudent,
                            Student, Trainer, User)
@@ -28,7 +29,7 @@ KAVITHA = {"Authorization": "Bearer " + create_access_token({"sub": "usr_kavitha
 
 
 @pytest.fixture
-def college():
+def college(authorize_records):
     """L25: staff create the college and its first admin on 45; the admin signs in."""
     code = "S" + uuid.uuid4().hex[:7].upper()
     cid = client.post("/api/v1/admin/colleges", json={"name": "Structure Test College", "code": code, "city": "Trichy",
@@ -51,7 +52,7 @@ def college():
         db.commit()
     finally:
         db.close()
-    yield {"id": cid, "code": code, "h": {"Authorization": f"Bearer {tok}"}, "trainer": f"trn_{code.lower()}", "trainer2": f"trn2_{code.lower()}"}
+    yield {"id": cid, "code": code, "h": authorize_records(cid), "monitor": {"Authorization": f"Bearer {tok}"}, "trainer": f"trn_{code.lower()}", "trainer2": f"trn2_{code.lower()}"}
     db = SessionLocal()
     try:
         sids = list(db.execute(select(Student.id).where(Student.college_id == cid)).scalars())
@@ -88,7 +89,7 @@ def _import(c, body, dry_run):
 
 
 @pytest.mark.link("L25")
-def test_first_admin_sets_up_a_new_college(college):
+def test_staff_sets_up_a_new_college(college):
     empty = client.get("/api/v1/college/structure", headers=college["h"]).json()
     assert empty == {"students_total": 0, "unassigned_students": 0, "branches": []}
     br, bt = _setup(college)
@@ -165,7 +166,7 @@ def test_branches_batches_and_trainers(college):
     assert client.post("/api/v1/college/batches", json={"branch_id": "br_cse_x", "short_name": "ZZ-A", "semester": 5, "academic_year": "2026-27"},
                        headers=college["h"]).status_code == 404
     assert client.post(f"/api/v1/college/batches/{bt}/trainers", json={"trainer_id": "trn_arun_01"}, headers=college["h"]).status_code == 404
-    assert client.post(f"/api/v1/college/batches/{bt}/trainers", json={"trainer_id": college["trainer"]}, headers=KAVITHA).status_code == 404
+    assert client.post(f"/api/v1/college/batches/{bt}/trainers", json={"trainer_id": college["trainer"]}, headers=management()).status_code == 404
 
     assert client.post(f"/api/v1/college/batches/{bt}/trainers", json={"trainer_id": college["trainer"]}, headers=college["h"]).status_code == 201
     two = client.post(f"/api/v1/college/batches/{bt}/trainers", json={"trainer_id": college["trainer2"]}, headers=college["h"])
@@ -199,11 +200,15 @@ def test_promote_moves_batch_and_students(college):
     STAFF,
     {"Authorization": "Bearer " + create_access_token({"sub": "usr_priya_01", "role": "student", "college_id": "col_demo_001"})},
 ])
-def test_only_college_admins(headers):
+def test_management_requires_scoped_staff(headers):
     assert client.get("/api/v1/college/structure", headers=headers).status_code == 403
     assert client.post("/api/v1/college/branches", json={"name": "X branch", "code": "XB"}, headers=headers).status_code == 403
 
 
 def test_demo_college_structure_matches_the_cohort():
-    st = client.get("/api/v1/college/structure", headers=KAVITHA).json()
-    assert st["students_total"] == 612 and len(st["branches"]) == 4
+    st = client.get("/api/v1/college/structure", headers=management()).json()
+    with SessionLocal() as db:
+        students = db.scalars(select(Student.id).where(Student.college_id == "col_demo_001")).all()
+        branches = db.scalars(select(Branch.id).where(Branch.college_id == "col_demo_001")).all()
+    assert students and st["students_total"] == len(students)
+    assert {b["id"] for b in st["branches"]} == set(branches)

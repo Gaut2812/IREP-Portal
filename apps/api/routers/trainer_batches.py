@@ -20,6 +20,7 @@ from services.discussion_access import add_allocated_student
 from services.audit import record_audit
 from services.notifications import notify_user
 from services.training_scope import assigned_batches, batch_students
+from services.cohort_naming import cohort_reference
 from core.security import PLATFORM_TENANT
 
 router = APIRouter(tags=["Screen 04 · Trainer batches"])
@@ -79,6 +80,7 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
         "branch_code": branches[b.branch_id].code if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
         "college": college.name if college and b.college_id == college.id else None,
         "id": b.id, "short_name": b.short_name, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
+        "cohort_reference": cohort_reference(b.short_name, b.academic_year),
         "track": b.track, "role": roles.get(b.id, "primary"), "students": stats.get(b.id, (0, None, None))[0],
         "avg_readiness": round(stats[b.id][1]) if b.id in stats and stats[b.id][1] is not None else None,
         "avg_attendance": round(stats[b.id][2]) if b.id in stats and stats[b.id][2] is not None else None,

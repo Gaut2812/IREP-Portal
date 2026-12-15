@@ -105,7 +105,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
   const trainerNav = [
     { label: t("nav.dashboard"), href: "/trainer", icon: LayoutDashboard },
-    { label: t("nav.batches"), href: "/trainer/batches", icon: Users },
+    { label: "My Cohorts", href: "/trainer/batches", icon: Users },
     { label: "Courses", href: "/trainer/courses", icon: BookOpen },
     { label: t("nav.schedule"), href: "/trainer/schedule", icon: Calendar },
     { label: t("nav.attendance"), href: "/trainer/attendance", icon: ClipboardCheck },

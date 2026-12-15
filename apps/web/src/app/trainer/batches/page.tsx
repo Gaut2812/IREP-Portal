@@ -1,7 +1,7 @@
 "use client";
 
 /** Screen 04 · Trainer batches: my batches and roster. Spec: docs/screens/04-trainer-batches.md */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
@@ -12,6 +12,7 @@ import { AlertTriangle, Users } from "lucide-react";
 interface BatchRow {
   id: string; short_name: string; name: string; semester: number; academic_year: string; role: string; students: number;
   avg_readiness: number | null; avg_attendance: number | null; branch: string | null; branch_code: string | null; college: string | null;
+  track: string; cohort_reference?: string | null;
 }
 interface RosterRow { id: string; name: string; register_no: string; readiness_score: number; readiness_band: string; attendance_pct: number; open_flags: number; pending_roster_request: boolean; can_open_profile: boolean }
 
@@ -31,16 +32,14 @@ export default function TrainerBatchesPage() {
       .catch((e) => setError(e instanceof ApiError ? e.detail : t("trainer_batches.load_failed")));
   }, [t]);
 
-  const loadRoster = useCallback(async () => {
+  useEffect(() => {
     if (!selected) return;
-    try {
-      setRoster((await fetchApi<{ students: RosterRow[] }>(`/trainer/batches/${selected}/roster`)).students);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.detail : t("trainer_batches.load_failed"));
-    }
+    let active = true;
+    fetchApi<{ students: RosterRow[] }>(`/trainer/batches/${selected}/roster`)
+      .then((result) => { if (active) setRoster(result.students); })
+      .catch((e) => { if (active) setError(e instanceof ApiError ? e.detail : t("trainer_batches.load_failed")); });
+    return () => { active = false; };
   }, [selected, t]);
-
-  useEffect(() => { loadRoster(); }, [loadRoster]);
 
   const shown = roster?.filter((s) => !filter.trim() || s.name.toLowerCase().includes(filter.toLowerCase()) || s.register_no.includes(filter.trim()));
 
@@ -52,14 +51,19 @@ export default function TrainerBatchesPage() {
           {batches && batches.length === 0 && (
             <div className="bg-white rounded-card border border-dashed border-line-strong p-6 text-center text-xs text-muted" data-testid="no-batches">{t("trainer_batches.no_batches")}</div>
           )}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-2" data-testid="batch-cards">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="batch-cards">
             {batches?.map((b) => (
-              <button key={b.id} type="button" onClick={() => setSelected(b.id)} data-testid={`batch-card-${b.short_name}`} aria-pressed={selected === b.id}
-                className={`text-left bg-white rounded-card border p-3 ${selected === b.id ? "border-brand ring-1 ring-brand" : "border-line"}`}>
+              <button key={b.id} type="button" onClick={() => { if (selected !== b.id) { setRoster(null); setSelected(b.id); } }} data-testid={`batch-card-${b.short_name}`} aria-pressed={selected === b.id}
+                className={`text-left bg-white rounded-card border p-4 ${selected === b.id ? "border-brand ring-1 ring-brand" : "border-line"}`}>
                 <div className="text-sm font-semibold text-ink">{b.short_name}</div>
-                <div className="text-caption text-ink-soft truncate" data-testid="batch-branch">{[b.branch, b.college].filter(Boolean).join(" · ")}</div>
-                <div className="text-caption text-muted">{t("trainer_batches.sem")} {b.semester} · {b.academic_year} · {b.students} {t("trainer_batches.students")}</div>
-                <div className="text-caption text-muted">{t("trainer_batches.readiness")} {b.avg_readiness ?? "—"} · {t("trainer_batches.attendance")} {b.avg_attendance ?? "—"}%</div>
+                {b.cohort_reference && <div className="text-caption text-muted">{b.cohort_reference}</div>}
+                <div className="text-caption text-ink-soft truncate" title={[b.branch, b.college].filter(Boolean).join(" · ")} data-testid="batch-branch">{[b.branch, b.college].filter(Boolean).join(" · ") || b.track}</div>
+                <div className="mt-3 flex items-center gap-1.5 text-xs font-medium text-ink"><Users className="w-4 h-4 text-brand" />{b.students} {t("trainer_batches.students")}</div>
+                <div className="text-caption text-muted">{t("trainer_batches.sem")} {b.semester} · {b.academic_year}</div>
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line-soft pt-2">
+                  <div><div className="text-caption text-muted">{t("trainer_batches.readiness")}</div><div className="font-semibold text-ink">{b.avg_readiness ?? "—"}</div></div>
+                  <div><div className="text-caption text-muted">{t("trainer_batches.attendance")}</div><div className="font-semibold text-ink">{b.avg_attendance == null ? "—" : `${b.avg_attendance}%`}</div></div>
+                </div>
                 {b.role === "substitute" && <span className="text-caption text-warning font-semibold">{t("trainer_batches.substitute")}</span>}
               </button>
             ))}
@@ -68,6 +72,7 @@ export default function TrainerBatchesPage() {
             <section className="bg-white rounded-card border border-line p-4 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><Users className="w-4 h-4 text-brand" />{t("trainer_batches.roster")}</h2>
+                <span className="text-caption text-muted">{batches?.find((b) => b.id === selected)?.short_name}</span>
                 <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("trainer_batches.search")} data-testid="roster-search"
                   className="px-2.5 py-1.5 border border-line rounded-tile text-xs" />
               </div>

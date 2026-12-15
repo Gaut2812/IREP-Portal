@@ -43,7 +43,7 @@ test.describe("Screen 04: Trainer batches (/trainer/batches)", () => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/batches");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByRole("heading", { name: "Roster" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Student Roster" })).toBeVisible();
   });
 
   test("blocks the student role", async ({ page }) => {

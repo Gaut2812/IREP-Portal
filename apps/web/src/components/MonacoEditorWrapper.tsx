@@ -10,7 +10,11 @@ const MONACO_LANG_MAP: Record<string, string> = {
   javascript: "javascript",
 };
 
-const Editor = dynamic(() => import("@monaco-editor/react"), {
+const Editor = dynamic(async () => {
+  const { default: MonacoEditor, loader } = await import("@monaco-editor/react");
+  loader.config({ paths: { vs: "/monaco/vs" } });
+  return MonacoEditor;
+}, {
   ssr: false,
   loading: () => (
     <div className="w-full h-full bg-[#1B2236] animate-pulse flex items-center justify-center text-xs text-muted font-mono">

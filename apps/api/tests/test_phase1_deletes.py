@@ -16,6 +16,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management, OTHER_SCOPE
 from main import app
 from models.schema import (AuditLog, Certificate, CodingProblem, CodingSubmission, College, Course, Event, Interview, MouTerm,
                            OutboxEvent, PracticeTest, ReportRun, TestAttempt, TestCase)
@@ -197,18 +198,18 @@ def test_student_deletes_own_pending_external_certificate_only():
 
 # ------------------------------------------------------------------ college: events (42) and MoU reports (20)
 
-def test_college_deletes_a_draft_event_but_not_a_published_one():
+def test_staff_deletes_a_draft_event_but_not_a_published_one():
     body = {"title_en": "Delete-me meetup", "starts_at": (datetime.datetime.now() + datetime.timedelta(days=9)).isoformat()}
-    draft = client.post("/api/v1/college/events", json=body, headers=KAVITHA).json()["id"]
-    published = client.post("/api/v1/college/events", json=body, headers=KAVITHA).json()["id"]
+    draft = client.post("/api/v1/college/events", json=body, headers=management()).json()["id"]
+    published = client.post("/api/v1/college/events", json=body, headers=management()).json()["id"]
     try:
         with SessionLocal() as db:
             db.get(Event, published).status = "published"
             db.commit()
-        assert client.delete(f"/api/v1/college/events/{published}", headers=KAVITHA).status_code == 409   # cancel instead
+        assert client.delete(f"/api/v1/college/events/{published}", headers=management()).status_code == 409   # cancel instead
         assert client.delete(f"/api/v1/college/events/{draft}", headers=ARUN).status_code == 403
-        assert client.delete(f"/api/v1/college/events/{draft}", headers=_h("usr_kavitha_01", "college_admin", "col_other_999")).status_code == 404
-        assert client.delete(f"/api/v1/college/events/{draft}", headers=KAVITHA).status_code == 200
+        assert client.delete(f"/api/v1/college/events/{draft}", headers=OTHER_SCOPE).status_code == 404
+        assert client.delete(f"/api/v1/college/events/{draft}", headers=management()).status_code == 200
         with SessionLocal() as db:
             assert db.get(Event, draft) is None
         assert _audited("event.deleted", draft)
@@ -220,14 +221,14 @@ def test_college_deletes_a_draft_event_but_not_a_published_one():
             db.commit()
 
 
-def test_college_deletes_a_generated_report():
-    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=KAVITHA).json()["report"]["id"]
+def test_staff_deletes_a_generated_report():
+    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=management()).json()["report"]["id"]
     with SessionLocal() as db:
         key = db.get(ReportRun, rid).file_path
     assert client.delete(f"/api/v1/college/reports/{rid}", headers=ARUN).status_code == 403
-    assert client.delete(f"/api/v1/college/reports/{rid}", headers=_h("usr_kavitha_01", "college_admin", "col_other_999")).status_code == 404
-    assert client.delete(f"/api/v1/college/reports/{rid}", headers=KAVITHA).status_code == 200
-    assert rid not in [r["id"] for r in client.get("/api/v1/college/reports", headers=KAVITHA).json()["reports"]]
+    assert client.delete(f"/api/v1/college/reports/{rid}", headers=OTHER_SCOPE).status_code == 404
+    assert client.delete(f"/api/v1/college/reports/{rid}", headers=management()).status_code == 200
+    assert rid not in [r["id"] for r in client.get("/api/v1/college/reports", headers=management()).json()["reports"]]
     assert _file_delete_queued(key) and _audited("report.deleted", rid)
 
 

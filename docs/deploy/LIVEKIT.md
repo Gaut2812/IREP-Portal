@@ -27,15 +27,24 @@ LIVE_CLASS_ADAPTER=livekit venv/Scripts/python -m uvicorn main:app --port 8000
 ```
 
 The defaults in `core/config.py` match `infra/livekit/livekit.dev.yaml` (dev-only key). Webhooks go
-to `host.docker.internal:8000`. A class whose meeting already exists keeps its old provider:
-re-seed, or delete its `live_meetings` row, to try LiveKit on a seeded session.
+to `host.docker.internal:8000`. For a local binary, point webhooks to the loopback API port.
+Each meeting keeps the provider it was created with. Use a new test session.
 
-End-to-end test with real media (fake camera in Chromium):
+### Isolated Chromium check
+
+Start the media server only. Stop any other local web and API servers on the test ports.
+Use the CI development environment and an absolute `DATABASE_URL` for a disposable seeded
+SQLite database. The Playwright server copies it and creates a new class. In apps/web run
 
 ```bash
-cd apps/web
-LIVEKIT_E2E=1 pnpm exec playwright test e2e/screen07-livekit.spec.ts --project=chromium
+pnpm build
+PLAYWRIGHT_ISOLATED_SERVERS=1 LIVE_CLASS_ADAPTER=livekit LIVEKIT_E2E=1 pnpm exec playwright test e2e/screen07-livekit.spec.ts --project=chromium
 ```
+
+Chromium supplies test camera and microphone streams. The LiveKit server handles media,
+webhooks, screen permission, mute and room closure. The student interface stays English
+with a legacy Tamil preference. The second case verifies parent exclusion. When connecting
+to separately hosted test servers, set `LIVEKIT_E2E_SESSION` to a new assigned session.
 
 ## Production (one media VM)
 

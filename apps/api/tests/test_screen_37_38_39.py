@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import create_access_token
+from tests.staff_helpers import management, OTHER_SCOPE
 from main import app
 from models.schema import (AuditLog, DriveRound, Event, Interview, InterviewBooking, InterviewSlot, MockDrive, Notification,
                            Trainer)
@@ -154,15 +155,16 @@ def test_trainer_view_in_tamil():
 
 def _new_drive(new_drive_event, days=12):
     start = (datetime.datetime.now() + datetime.timedelta(days=days)).replace(hour=10, minute=0, second=0, microsecond=0)
-    e = client.post("/api/v1/college/events", headers=KAVITHA, json={
+    e = client.post("/api/v1/college/events", headers=management(), json={
         "title_en": "Mock drive: test pattern", "title_ta": "மாதிரி முகாம்: சோதனை", "kind": "drive",
         "starts_at": start.isoformat(), "audience": "students", "batch_id": "bat_aids_s5_aids"}).json()
     new_drive_event.append(e["id"])
-    drive = next(d for d in client.get("/api/v1/college/drives", headers=KAVITHA).json()["drives"] if d["event_id"] == e["id"])
+    drive = next(d for d in client.get("/api/v1/college/drives", headers=management()).json()["drives"] if d["event_id"] == e["id"])
     return drive, start
 
 
 @pytest.mark.link("L29")
+@pytest.mark.usefixtures("demo_records")
 def test_a_drive_event_on_42_creates_its_drive_on_38(new_drive_event):
     drive, _ = _new_drive(new_drive_event)
     assert drive["status"] == "draft" and drive["batch"] and drive["rounds"] == 0
@@ -172,30 +174,31 @@ def test_a_drive_event_on_42_creates_its_drive_on_38(new_drive_event):
     finally:
         db.close()
     # other kinds of events do not create drives
-    e = client.post("/api/v1/college/events", headers=KAVITHA, json={
+    e = client.post("/api/v1/college/events", headers=management(), json={
         "title_en": "Guest talk", "title_ta": "விருந்தினர் உரை", "kind": "guest",
         "starts_at": (datetime.datetime.now() + datetime.timedelta(days=5)).isoformat(), "audience": "all"}).json()
     new_drive_event.append(e["id"])
-    assert not any(d["event_id"] == e["id"] for d in client.get("/api/v1/college/drives", headers=KAVITHA).json()["drives"])
+    assert not any(d["event_id"] == e["id"] for d in client.get("/api/v1/college/drives", headers=management()).json()["drives"])
 
 
 @pytest.mark.link("L17")
+@pytest.mark.usefixtures("demo_records")
 def test_publishing_a_drive_puts_interview_slots_on_the_trainers_37(new_drive_event):
     drive, start = _new_drive(new_drive_event)
     did = drive["id"]
-    assert client.put(f"/api/v1/college/drives/{did}", headers=KAVITHA, json={"company_pattern": "Service: aptitude + technical"}).status_code == 200
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={
+    assert client.put(f"/api/v1/college/drives/{did}", headers=management(), json={"company_pattern": "Service: aptitude + technical"}).status_code == 200
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={
         "kind": "test", "test_id": "test_service_aptitude", "cutoff": 60}).status_code == 201
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={
         "kind": "interview", "round_type": "technical", "trainer_id": "trn_arun_01", "starts_at": (start + datetime.timedelta(hours=2)).isoformat(),
         "duration_min": 30, "slot_count": 3, "cutoff": 3.5}).status_code == 201
     # validation: unknown test, trainer outside the batch, past start, cut-off out of range
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={"kind": "test", "test_id": "nope"}).status_code == 404
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={"kind": "test", "test_id": "nope"}).status_code == 404
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={
         "kind": "interview", "round_type": "technical", "trainer_id": "trn_nope", "starts_at": start.isoformat(), "slot_count": 1}).status_code == 404
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={
         "kind": "test", "test_id": "test_service_aptitude", "cutoff": 120}).status_code == 422
-    out = client.post(f"/api/v1/college/drives/{did}/publish", headers=KAVITHA).json()
+    out = client.post(f"/api/v1/college/drives/{did}/publish", headers=management()).json()
     assert out["status"] == "published" and out["slots_created"] == 3
     # L17: the slots are on Arun's 37, marked with the drive, 30 minutes apart
     mine = [s for s in client.get("/api/v1/trainer/interviews", headers=ARUN).json()["slots"] if s["drive"] == "Mock drive: test pattern"]
@@ -204,8 +207,8 @@ def test_publishing_a_drive_puts_interview_slots_on_the_trainers_37(new_drive_ev
     assert times[1] - times[0] == datetime.timedelta(minutes=30)
 
     # a published drive is frozen
-    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=KAVITHA, json={"kind": "test", "test_id": "test_service_aptitude"}).status_code == 409
-    assert client.post(f"/api/v1/college/drives/{did}/publish", headers=KAVITHA).status_code == 409
+    assert client.post(f"/api/v1/college/drives/{did}/rounds", headers=management(), json={"kind": "test", "test_id": "test_service_aptitude"}).status_code == 409
+    assert client.post(f"/api/v1/college/drives/{did}/publish", headers=management()).status_code == 409
     db = SessionLocal()
     try:
         arun = db.get(Trainer, "trn_arun_01")
@@ -217,27 +220,31 @@ def test_publishing_a_drive_puts_interview_slots_on_the_trainers_37(new_drive_ev
         db.close()
 
 
+@pytest.mark.usefixtures("demo_records")
 def test_results_are_scores_only_and_the_shortlist_is_published_once():
-    r = client.get("/api/v1/college/drives/drv_demo_service/results", headers=KAVITHA).json()
+    r = client.get("/api/v1/college/drives/drv_demo_service/results", headers=management()).json()
     assert r["shortlisted"] == 2 and [f["cleared"] for f in r["funnel"]] == [3, 3]
     sneha = next(s for s in r["students"] if s["name"] == "Sneha N")
     assert [c["score"] for c in sneha["rounds"]] == [80.0, 4.1] and sneha["shortlisted"] is True
     flat = str(r)
     assert "feedback" not in flat and "practise" not in flat                       # trainer notes never reach the college (5.4)
-    out = client.post("/api/v1/college/drives/drv_demo_service/shortlist", headers=KAVITHA).json()
+    out = client.post("/api/v1/college/drives/drv_demo_service/shortlist", headers=management()).json()
     assert out == {"drive_id": "drv_demo_service", "status": "results_published", "shortlisted": 2, "total": r["total"]}
-    assert client.post("/api/v1/college/drives/drv_demo_service/shortlist", headers=KAVITHA).status_code == 409
+    assert client.post("/api/v1/college/drives/drv_demo_service/shortlist", headers=management()).status_code == 409
 
 
-def test_drives_guard_role_and_college():
+@pytest.mark.usefixtures("demo_records")
+def test_drives_guard_role_and_college(authorize_records):
+    authorize_records("col_fictional_harbour")
     assert client.get("/api/v1/college/drives", headers=ARUN).status_code == 403
     assert client.get("/api/v1/college/drives", headers=PRIYA).status_code == 403
-    assert client.get("/api/v1/college/drives/drv_demo_service", headers=OTHER_COLLEGE).status_code == 404
-    assert client.post("/api/v1/college/drives/drv_demo_product/publish", headers=OTHER_COLLEGE).status_code == 404
+    assert client.get("/api/v1/college/drives/drv_demo_service", headers=OTHER_SCOPE).status_code == 404
+    assert client.post("/api/v1/college/drives/drv_demo_product/publish", headers=OTHER_SCOPE).status_code == 404
 
 
+@pytest.mark.usefixtures("demo_records")
 def test_drive_in_tamil():
-    d = client.get("/api/v1/college/drives/drv_demo_product?lang=ta", headers=KAVITHA).json()
+    d = client.get("/api/v1/college/drives/drv_demo_product?lang=ta", headers=management()).json()
     assert d["title"] == "மாதிரி முகாம்: தயாரிப்பு நிறுவன முறை"
     assert [r["label"] for r in d["round_list"]] == ["தேர்வு", "AI அனுமதி கோடிங்"]
 
@@ -248,7 +255,7 @@ def test_drive_in_tamil():
 def test_readiness_drills_down_branch_batch_student_with_aggregates_only():
     top = client.get("/api/v1/college/readiness", headers=KAVITHA).json()
     s = top["summary"]
-    assert s["students"] > 0 and sum(s["bands"].values()) == s["students"] and top["groups"][0]["level"] == "branch"
+    assert s["students"] > 0 and sum(s["bands"].values()) + s["not_evaluated"] == s["students"] and top["groups"][0]["level"] == "branch"
     aids = next(g for g in top["groups"] if g["id"] == "br_aids")
     batches = client.get("/api/v1/college/readiness?branch_id=br_aids", headers=KAVITHA).json()
     assert batches["groups"][0]["level"] == "batch" and sum(g["students"] for g in batches["groups"]) == aids["students"]

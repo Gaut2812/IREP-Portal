@@ -14,6 +14,8 @@ STUDY_BUDDY_ADAPTER=fake (default) answers deterministically; =anthropic calls C
 =gemini calls Google Gemini (STUDY_BUDDY_GEMINI_API_KEY, model STUDY_BUDDY_GEMINI_MODEL).
 """
 import datetime
+import importlib.util
+import os
 import re
 from abc import ABC, abstractmethod
 from typing import Dict, Iterable, List, Optional
@@ -180,6 +182,15 @@ def turn_context(course_title: Optional[str], course_lessons: List[str], mode: s
                      "their answer, then say what was right, what was missing, and ask the next question. Do not give the "
                      "answer before they try.")
     return " ".join(parts) or None
+
+
+def provider_configured() -> bool:
+    kind = settings.STUDY_BUDDY_ADAPTER.lower()
+    if kind == "anthropic":
+        return bool(os.getenv("ANTHROPIC_API_KEY") and importlib.util.find_spec("anthropic"))
+    if kind == "gemini":
+        return bool(settings.STUDY_BUDDY_GEMINI_API_KEY or settings.GEMINI_API_KEY)
+    return False
 
 
 def get_adapter() -> BuddyAdapter:

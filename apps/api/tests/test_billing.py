@@ -1,5 +1,5 @@
 """S16 billing (screen 47): monthly invoices from the MoU, usage, credits and GST; numbering per
-financial year; super admin only, colleges read their own. Spec: docs/screens/47-16-billing-and-dpdp.md"""
+financial year; super admin only; college monitoring accounts cannot access billing. Spec: docs/screens/47-16-billing-and-dpdp.md"""
 import datetime
 import sys
 from pathlib import Path
@@ -76,20 +76,19 @@ def test_generate_issue_and_pay_with_the_right_money():
     assert out["status"] == "issued" and out["number"] == f"IREP/{billing.financial_year(today)}/0001"
     assert out["due_on"] == (today + datetime.timedelta(days=30)).isoformat() and out["has_pdf"]
     assert client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/issue", headers=SUPER).status_code == 409
-    # the college sees it, its credit is used, and its admin was told in English and Tamil
-    mine = client.get("/api/v1/college/billing", headers=KAVITHA).json()
-    assert [i["number"] for i in mine["invoices"]] == [out["number"]] and mine["outstanding_paise"] == out["total_paise"]
-    assert mine["credit_available_paise"] == 0
-    pdf = client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=KAVITHA)
+    # Only platform billing staff can access the invoice and remaining credit.
+    assert client.get("/api/v1/college/billing", headers=KAVITHA).status_code == 403
+    assert client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=KAVITHA).status_code == 403
+    pdf = client.get(f"/api/v1/admin/billing/invoices/{inv['id']}/pdf", headers=SUPER)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and out["number"].replace("/", "-") in pdf.headers["content-disposition"]
-    db = SessionLocal()
-    try:
-        n = db.execute(select(Notification).where(Notification.user_id == "usr_kavitha_01", Notification.link == "/college/billing")
-                       .order_by(Notification.created_at.desc())).scalars().first()
-        assert out["number"] in n.title_en and n.title_ta.startswith("IREP விலைப்பட்டியல்")
+    with SessionLocal() as db:
+        assert billing.credit_available(db, "col_demo_001") == 0
+        n = db.scalars(select(Notification).where(Notification.user_id == "usr_irep_super_01",
+            Notification.link == "/admin/billing", Notification.title_en == f"Invoice {out['number']} issued")).first()
+        assert n and n.college_id == PLATFORM_TENANT
+        assert not db.scalar(select(Notification.id).where(Notification.user_id == "usr_kavitha_01",
+            Notification.title_en.contains(out["number"])))
         assert {a for (a,) in db.execute(select(AuditLog.action).where(AuditLog.entity_id == inv["id"]))} >= {"invoice.issued"}
-    finally:
-        db.close()
     # regenerating does not touch an issued invoice
     assert client.post("/api/v1/admin/billing/generate", headers=SUPER, json={"period": PERIOD}).json()["already_issued"] >= 1
     paid = client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/pay", headers=SUPER, json={"reference": "UTR123456789"}).json()
@@ -118,10 +117,12 @@ def test_void_releases_the_credit_and_frees_the_period():
     client.post("/api/v1/admin/billing/generate", headers=SUPER, json={"period": PERIOD})
     inv = _demo(client.get(f"/api/v1/admin/billing?period={PERIOD}", headers=SUPER).json())
     client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/issue", headers=SUPER)
-    assert client.get("/api/v1/college/billing", headers=KAVITHA).json()["credit_available_paise"] == 0
+    with SessionLocal() as db:
+        assert billing.credit_available(db, "col_demo_001") == 0
     v = client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/void", headers=SUPER, json={"reason": "Wrong student count"}).json()
     assert v["status"] == "void"
-    assert client.get("/api/v1/college/billing", headers=KAVITHA).json()["credit_available_paise"] == 500_000
+    with SessionLocal() as db:
+        assert billing.credit_available(db, "col_demo_001") == 500_000
     g = client.post("/api/v1/admin/billing/generate", headers=SUPER, json={"period": PERIOD}).json()
     assert g["created"] >= 1                                                              # a fresh draft for the same month
     again = client.post(f"/api/v1/admin/billing/invoices/{_demo_live()['id']}/issue", headers=SUPER).json()
@@ -150,16 +151,16 @@ def test_numbering_follows_the_indian_financial_year():
     assert billing.rupees(1_234_567) == "Rs 12,345.67" and billing.rupees(-50) == "-Rs 0.50"
 
 
-def test_only_the_super_admin_bills_and_colleges_see_only_their_own():
+def test_only_the_super_admin_can_access_billing():
     for h in (STAFF, KAVITHA):
         assert client.get("/api/v1/admin/billing", headers=h).status_code == 403
         assert client.post("/api/v1/admin/billing/generate", headers=h, json={"period": PERIOD}).status_code == 403
     client.post("/api/v1/admin/billing/generate", headers=SUPER, json={"period": PERIOD})
     inv = _demo(client.get(f"/api/v1/admin/billing?period={PERIOD}", headers=SUPER).json())
-    assert client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=KAVITHA).status_code == 404   # a draft is not visible
+    assert client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=KAVITHA).status_code == 403   # college billing is retired
     client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/issue", headers=SUPER)
-    assert client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=OTHER).status_code == 404     # other college
-    assert client.get("/api/v1/college/billing", headers=OTHER).json()["invoices"] == []
+    assert client.get(f"/api/v1/college/billing/invoices/{inv['id']}/pdf", headers=OTHER).status_code == 403     # other college
+    assert client.get("/api/v1/college/billing", headers=OTHER).status_code == 403
     assert client.get("/api/v1/college/billing", headers=STAFF).status_code == 403
 
 

@@ -98,8 +98,8 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
 }
 
 /** Download helper for file endpoints (PDF, CSV). */
-export async function fetchBlob(endpoint: string): Promise<Blob> {
-  const res = await fetch(`${API_BASE}${endpoint}`, { headers: authHeaders() });
+export async function fetchBlob(endpoint: string, headers = authHeaders()): Promise<Blob> {
+  const res = await fetch(`${API_BASE}${endpoint}`, { headers });
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   return await res.blob();
 }

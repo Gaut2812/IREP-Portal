@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import LabApproval, LabSession, MouTerm, Recording, ReportRun
 from services.quotas import can_store_recording
@@ -77,14 +78,13 @@ def test_a_recording_over_the_storage_quota_is_not_kept(tight_mou):
     assert r.status_code == 409 and "storage is full" in r.json()["detail"]
 
 
-def test_staff_see_every_college_and_colleges_see_their_own():
+def test_staff_see_every_college_and_colleges_cannot_access_usage():
     d = client.get("/api/v1/admin/usage", headers=STAFF).json()
     demo = next(c for c in d["colleges"] if c["college_id"] == "col_demo_001")
     assert demo["students"] > 600 and demo["usage"]["lab_minutes"]["quota"] == demo["students"] * 60 * 60     # 60 h in the demo MoU
     assert set(demo["usage"]) == {"lab_minutes", "ai_calls", "recording_mb", "cloud_credits"}
     assert all(c["college_id"] != PLATFORM_TENANT for c in d["colleges"]) and "summary" in d
-    mine = client.get("/api/v1/college/usage", headers=KAVITHA).json()
-    assert mine["usage"]["lab_minutes"]["quota"] == demo["usage"]["lab_minutes"]["quota"]
+    assert client.get("/api/v1/college/usage", headers=KAVITHA).status_code == 403
     for h in (KAVITHA, ARUN, PRIYA):
         assert client.get("/api/v1/admin/usage", headers=h).status_code == 403
     assert client.get("/api/v1/admin/usage/irep_platform", headers=STAFF).status_code == 404
@@ -94,9 +94,9 @@ def test_staff_see_every_college_and_colleges_see_their_own():
 
 @pytest.mark.link("L23")
 def test_mou_report_carries_usage_figures():
-    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=KAVITHA).json()["report"]["id"]
+    rid = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=management()).json()["report"]["id"]
     try:
-        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=KAVITHA).content
+        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=management()).content
         assert b"Usage this month" in pdf and b"Lab minutes:" in pdf and b"AI Study Buddy calls:" in pdf
     finally:
         db = SessionLocal()

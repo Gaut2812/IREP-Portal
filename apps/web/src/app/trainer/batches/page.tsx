@@ -13,7 +13,7 @@ interface BatchRow {
   id: string; short_name: string; name: string; semester: number; academic_year: string; role: string; students: number;
   avg_readiness: number | null; avg_attendance: number | null; branch: string | null; branch_code: string | null; college: string | null;
 }
-interface RosterRow { id: string; name: string; register_no: string; readiness_score: number; readiness_band: string; attendance_pct: number; open_flags: number; pending_roster_request: boolean }
+interface RosterRow { id: string; name: string; register_no: string; readiness_score: number; readiness_band: string; attendance_pct: number; open_flags: number; pending_roster_request: boolean; can_open_profile: boolean }
 
 const BAND: Record<string, string> = { "Placement Ready": "bg-success-soft text-success", "Nearly Ready": "bg-warning-soft text-warning", "Needs Support": "bg-danger-soft text-danger" };
 
@@ -85,7 +85,9 @@ export default function TrainerBatchesPage() {
                     {shown?.map((s) => (
                       <tr key={s.id} className="border-t border-line-soft" data-testid="roster-row">
                         <td className="px-3 py-2">
-                          <Link href={`/trainer/students/${s.id}`} className="font-semibold text-brand hover:underline">{s.name}</Link>
+                          {s.can_open_profile
+                            ? <Link href={`/trainer/students/${s.id}`} className="font-semibold text-brand hover:underline">{s.name}</Link>
+                            : <span className="font-semibold text-ink">{s.name}</span>}
                           <div className="text-caption text-muted">{s.register_no}{s.pending_roster_request ? ` · ${t("trainer_batches.request_pending")}` : ""}</div>
                         </td>
                         <td className="px-3 py-2">{s.readiness_score} <span className={`ml-1 px-1.5 py-0.5 rounded-full text-caption font-semibold ${BAND[s.readiness_band] || ""}`}>{s.readiness_band}</span></td>

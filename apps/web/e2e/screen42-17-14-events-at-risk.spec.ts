@@ -10,10 +10,10 @@ function inDays(days: number): string {
 }
 
 test.describe("Screens 42 and 17: events (/college/events, /parent/events)", () => {
-  test("the college invites parents and their RSVPs come back as counts", { tag: "@L05" }, async ({ page, browser }) => {
+  test("IREP staff invites parents and their RSVPs come back as counts", { tag: "@L05" }, async ({ page, browser }) => {
     const title = `Parents' open day ${Date.now().toString(36).slice(-5)}`;
-    await loginAs(page, "college");
-    await page.goto("/college/events");
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/events");
     await page.getByTestId("event-save").click();                                    // empty form: inline error, no request
     await expect(page.getByTestId("event-error")).toHaveText("Enter a title (at least 3 characters).");
     await page.getByTestId("event-title-en").fill(title);
@@ -69,7 +69,7 @@ test.describe("Screens 42 and 17: events (/college/events, /parent/events)", () 
 
   test("students cannot open the college events screen", async ({ page }) => {
     await loginAs(page, "student");
-    await page.goto("/college/events");
+    await page.goto("/admin/colleges/col_demo_001/events");
     await expect(page.getByTestId("event-form")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });

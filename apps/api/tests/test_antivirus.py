@@ -18,6 +18,7 @@ from sqlalchemy import select
 from core.config import settings
 from core.database import SessionLocal
 from core.security import create_access_token
+from tests.staff_helpers import management
 from main import app
 from models.schema import AuditLog, Certificate, Interview
 from services import antivirus
@@ -98,7 +99,7 @@ def test_scanner_down_means_nothing_is_saved(monkeypatch):
         db.close()
 
 
-def test_recording_and_student_import_are_scanned_too():
+def test_recording_and_student_import_are_scanned_too(demo_records):
     db = SessionLocal()
     try:
         before = db.get(Interview, "iv_priya_2").recording_key
@@ -112,7 +113,7 @@ def test_recording_and_student_import_are_scanned_too():
         assert db.get(Interview, "iv_priya_2").recording_key == before
     finally:
         db.close()
-    r = client.post("/api/v1/college/students/import?dry_run=true", headers=KAVITHA,
+    r = client.post("/api/v1/college/students/import?dry_run=true", headers=management(),
                     files={"file": ("students.csv", b"register_no,name\n" + EICAR, "text/csv")})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "virus_found"
 

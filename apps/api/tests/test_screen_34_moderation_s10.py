@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import create_access_token
+from tests.staff_helpers import management, OTHER_SCOPE
 from main import app
 from models.schema import GroupMessage, MessageReport, ModerationTerm
 from services.moderation import check_text
@@ -51,11 +52,11 @@ def test_contact_details_and_invite_links_are_refused():
     assert check_text(None, None, "Complexity is O(n log n) for 100000 items") is None          # numbers are fine
 
 
-def test_college_terms_block_or_flag_to_the_moderation_queue():
-    assert client.post("/api/v1/college/moderation/terms", json={"term": "bunk", "action": "block"}, headers=KAVITHA).status_code == 201
-    assert client.post("/api/v1/college/moderation/terms", json={"term": "proxy attendance", "action": "flag"}, headers=KAVITHA).status_code == 201
-    assert client.post("/api/v1/college/moderation/terms", json={"term": "bunk"}, headers=KAVITHA).status_code == 409
-    assert client.post("/api/v1/college/moderation/terms", json={"term": "x y", "action": "hide"}, headers=KAVITHA).status_code == 422
+def test_staff_terms_block_or_flag_to_the_moderation_queue():
+    assert client.post("/api/v1/college/moderation/terms", json={"term": "bunk", "action": "block"}, headers=management()).status_code == 201
+    assert client.post("/api/v1/college/moderation/terms", json={"term": "proxy attendance", "action": "flag"}, headers=management()).status_code == 201
+    assert client.post("/api/v1/college/moderation/terms", json={"term": "bunk"}, headers=management()).status_code == 409
+    assert client.post("/api/v1/college/moderation/terms", json={"term": "x y", "action": "hide"}, headers=management()).status_code == 422
     assert client.post("/api/v1/college/moderation/terms", json={"term": "abc"}, headers=ARUN).status_code == 403
 
     r = client.post(GROUP, json={"message_text": "S10 let us bunk the lab"}, headers=PRIYA)
@@ -66,11 +67,11 @@ def test_college_terms_block_or_flag_to_the_moderation_queue():
     queue = client.get("/api/v1/trainer/moderation", headers=ARUN).json()["items"]
     assert any(i["reason"] == "Auto-flag: 'proxy attendance'" and "proxy attendance" in i["snippet"] for i in queue)    # L18
 
-    terms = client.get("/api/v1/college/moderation/terms", headers=KAVITHA).json()["terms"]
+    terms = client.get("/api/v1/college/moderation/terms", headers=management()).json()["terms"]
     assert {t["term"] for t in terms} == {"bunk", "proxy attendance"}
     tid = next(t["id"] for t in terms if t["term"] == "bunk")
-    assert client.delete(f"/api/v1/college/moderation/terms/{tid}", headers=_h("usr_kavitha_01", "college_admin", "col_other_test")).status_code == 404
-    assert client.delete(f"/api/v1/college/moderation/terms/{tid}", headers=KAVITHA).status_code == 200
+    assert client.delete(f"/api/v1/college/moderation/terms/{tid}", headers=OTHER_SCOPE).status_code == 404
+    assert client.delete(f"/api/v1/college/moderation/terms/{tid}", headers=management()).status_code == 200
 
 
 def test_flood_control():

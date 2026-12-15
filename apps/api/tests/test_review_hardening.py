@@ -43,38 +43,43 @@ def test_only_trainers_reach_code_reviews(who):
 
 
 def test_review_decision_is_audited_and_the_author_is_told():
-    from models.schema import Student
-    db = SessionLocal()
-    try:
-        pr = db.execute(select(PullRequest).filter_by(id="pr_41")).scalar_one()
-        before_status = pr.status
-        author = db.execute(select(Student.user_id).where(Student.id == pr.author_id)).scalar_one()
-        assert author != "usr_priya_01"                          # Rahul's PR (the seed used to credit Priya)
-        n_notes = db.query(Notification).filter(Notification.user_id == author,
-                                                Notification.title_en == f"Changes requested on PR {pr.pr_number}").count()
-    finally:
-        db.close()
-    r = client.post("/api/v1/trainer/reviews/pr_41/action", headers=TRAINER,
-                    json={"action": "request_changes", "review_feedback": "Add tests", "code_quality_score": 3,
-                          "test_coverage_score": 2, "modularity_score": 3})
-    assert r.status_code == 200
-    db = SessionLocal()
-    try:
-        audit = db.execute(select(AuditLog).where(AuditLog.action == "code_review.request_changes", AuditLog.entity_id == "pr_41")
-                           .order_by(AuditLog.created_at.desc())).scalars().first()
-        assert audit is not None and audit.actor_user_id == "usr_arun_01"
-        after = db.query(Notification).filter(Notification.user_id == author,
-                                              Notification.title_en.like("Changes requested on PR %")).count()
-        assert after > n_notes
-        note = db.query(Notification).filter(Notification.user_id == author,
-                                             Notification.title_en.like("Changes requested on PR %")).first()
-        assert note.title_ta                                     # Tamil variant for the student's language
-        # restore the seeded state for other tests
-        pr = db.execute(select(PullRequest).filter_by(id="pr_41")).scalar_one()
-        pr.status = before_status
+    import uuid
+    from sqlalchemy import delete
+    from models.schema import Sprint, SprintTask, Student
+
+    suffix = uuid.uuid4().hex[:12]
+    task_id, pr_id = f"task_review_{suffix}", f"pr_review_{suffix}"
+    with SessionLocal() as db:
+        seed = db.get(PullRequest, "pr_41")
+        base_task = db.get(SprintTask, seed.task_id)
+        sprint = db.scalar(select(Sprint).where(Sprint.team_id == base_task.team_id, Sprint.status == "active"))
+        author = db.scalar(select(Student.user_id).where(Student.id == seed.author_id))
+        assert author != "usr_priya_01"
+        task = SprintTask(id=task_id, college_id=seed.college_id, team_id=base_task.team_id,
+                          sprint_id=sprint.id, assignee_student_id=seed.author_id, title="Pending review fixture",
+                          column_name="code_review", pr_number=suffix)
+        db.add(task)
+        db.flush()
+        db.add(PullRequest(id=pr_id, task_id=task_id, college_id=seed.college_id, author_id=seed.author_id,
+                           author_name=seed.author_name, title="Pending review fixture", pr_number=suffix))
         db.commit()
+    try:
+        response = client.post(f"/api/v1/trainer/reviews/{pr_id}/action", headers=TRAINER,
+                               json={"action": "request_changes", "review_feedback": "Add tests",
+                                     "code_quality_score": 3, "test_coverage_score": 2, "modularity_score": 3})
+        assert response.status_code == 200
+        with SessionLocal() as db:
+            audit = db.scalar(select(AuditLog).where(AuditLog.action == "code_review.request_changes",
+                                                     AuditLog.entity_id == pr_id))
+            assert audit is not None and audit.actor_user_id == "usr_arun_01"
+            note = db.scalar(select(Notification).where(Notification.user_id == author,
+                                                         Notification.title_en == f"Changes requested on PR {suffix}"))
+            assert note is not None
+            assert db.get(SprintTask, task_id).column_name == "in_progress"
     finally:
-        db.close()
+        with SessionLocal.begin() as db:
+            db.execute(delete(PullRequest).where(PullRequest.id == pr_id))
+            db.execute(delete(SprintTask).where(SprintTask.id == task_id))
 
 
 @pytest.mark.parametrize("env,provider", [("staging", "local"), ("prod", "local"), ("Production", "local"), ("development", "keycloak")])

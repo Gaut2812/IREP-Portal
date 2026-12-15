@@ -3,20 +3,22 @@ import { loginAs } from "./helpers/auth";
 
 /** Screens 41 (college messages) and 40 (parent survey, set up on 02). Spec: docs/screens/41-40-messages-surveys.md */
 test.describe("Screens 41 and 40: college messages and parent surveys", () => {
-  test("the college chats with a trainer", { tag: "@L20" }, async ({ page }) => {
-    await loginAs(page, "college");
+  test("college trainer chat is retired", { tag: "@L20" }, async ({ page }) => {
+    const { token } = await loginAs(page, "college");
     await page.goto("/college/messages");
-    await page.getByTestId("cmsg-new").selectOption({ label: "Arun Kumar" });
-    await page.getByTestId("cmsg-input").fill("Can we move Friday's lab to 2 pm?");
-    await page.getByTestId("cmsg-send").click();
-    await expect(page.getByTestId("cmsg-chat")).toContainText("Friday's lab");
+    await expect(page).toHaveURL(/\/college$/);
+    await expect(page.getByTestId("cmsg-chat")).toHaveCount(0);
+    const api = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
+    const denied = await page.request.post(`${api}/college/threads`, {
+      headers: { Authorization: `Bearer ${token}` }, data: { trainer_user_id: "usr_arun_01" },
+    });
+    expect(denied.status()).toBe(403);
   });
 
   test("an announcement reaches parents' overview", { tag: "@L30" }, async ({ page, browser }) => {
     const title = `Parents' meeting ${Date.now().toString(36).slice(-5)}`;
-    await loginAs(page, "college");
-    await page.goto("/college/messages");
-    await page.getByTestId("cmsg-tab-announcements").click();
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/announcements");
     await page.getByTestId("ann-send").click();
     await expect(page.getByTestId("cmsg-error")).toContainText("Add a title");
     await page.getByTestId("ann-title").fill(title);
@@ -30,14 +32,14 @@ test.describe("Screens 41 and 40: college messages and parent surveys", () => {
     const parent = await ctx.newPage();
     await loginAs(parent, "parent");
     await parent.goto("/parent");
-    await expect(parent.getByTestId("announcement").filter({ hasText: title })).toContainText("From the college");
+    await expect(parent.getByTestId("announcement").filter({ hasText: title })).toContainText("From IREP");
     await ctx.close();
   });
 
   test("a survey goes out and a parent answers it", { tag: "@L26" }, async ({ page, browser }) => {
     const title = `Lab week feedback ${Date.now().toString(36).slice(-5)}`;
-    await loginAs(page, "college");
-    await page.goto("/college/surveys");
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/surveys");
     await page.getByTestId("survey-title").fill(title);
     await page.getByTestId("survey-title-ta").fill("ஆய்வக வாரக் கருத்து");
     await page.getByTestId("q-en").fill("How useful were the labs?");

@@ -30,7 +30,9 @@ ARUN = _token("usr_arun_01", "trainer", name="Arun Kumar")
 
 
 @pytest.fixture(autouse=True)
-def demo_state():
+def demo_state(monkeypatch):
+    from core.config import settings
+    monkeypatch.setattr(settings, "LAB_ADAPTER", "fake")  # server provisioning must fail closed in this suite
     db = SessionLocal()
     try:
         seed_screen29(db)
@@ -57,7 +59,7 @@ def test_catalog_matches_pdf5_state():
                                                  "SQL Playground", "Python Playground"]   # PDF 5 order, then the browser labs
     assert [c["label"] for c in _lab(d, "lab_cloud")["chips"]] == ["Sem 5+", "Credits: 68%"]
     assert _lab(d, "lab_docker_k8s")["footer"] == "Last used: yesterday"
-    assert [c["label"] for c in _lab(d, "lab_ai_notebook")["chips"]] == ["AI & DS", "Ready"]
+    assert [c["label"] for c in _lab(d, "lab_ai_notebook")["chips"]] == ["AI & DS", "Unavailable"]
     cyber = _lab(d, "lab_cyber_range")
     assert cyber["action"] == "request" and cyber["footer"] == "Trainer approval needed"
     assert [c["label"] for c in cyber["chips"]] == ["Cybersecurity", "Track access"]
@@ -67,13 +69,15 @@ def test_catalog_matches_pdf5_state():
 
 
 def test_one_running_lab_then_stop_records_usage():
-    r = client.post("/api/v1/student/labs/lab_linux/launch", headers=PRIYA)
+    blocked = client.post("/api/v1/student/labs/lab_linux/launch", headers=PRIYA)
+    assert blocked.status_code == 503 and blocked.json()["detail"]["reason"] == "provider_unavailable"
+    r = client.post("/api/v1/student/labs/lab_sql_browser/launch", headers=PRIYA)
     assert r.status_code == 409 and r.json()["detail"]["reason"] == "already_running"
     assert client.post("/api/v1/student/lab-sessions/ls_demo_priya_notebook/stop", headers=PRIYA).json()["minutes"] == 38
-    r = client.post("/api/v1/student/labs/lab_linux/launch", headers=PRIYA)
+    r = client.post("/api/v1/student/labs/lab_sql_browser/launch", headers=PRIYA)
     assert r.status_code == 200
     sess = r.json()["session"]
-    assert sess["lab_name"] == "Linux Sandbox" and sess["status"] == "running" and sess["open_url"].startswith("/lab/")
+    assert sess["lab_name"] == "SQL Playground" and sess["provider"] == "browser" and sess["status"] == "running" and sess["open_url"].startswith("/lab/")
     assert client.post(f"/api/v1/student/lab-sessions/{sess['id']}/heartbeat", headers=PRIYA).status_code == 200
     assert client.get(f"/api/v1/student/lab-sessions/{sess['id']}", headers=PRIYA).json()["status"] == "running"
     db = SessionLocal()
@@ -105,7 +109,9 @@ def test_cyber_range_approval_gate():
 
     client.post("/api/v1/student/lab-sessions/ls_demo_priya_notebook/stop", headers=PRIYA)
     r = client.post("/api/v1/student/labs/lab_cyber_range/launch", headers=PRIYA)
-    assert r.status_code == 200 and r.json()["session"]["lab_name"] == "Cyber Range"
+    assert r.status_code == 503 and r.json()["detail"]["reason"] == "provider_unavailable"
+    with SessionLocal() as db:
+        assert not db.scalar(select(LabSession.id).where(LabSession.student_id == "std_priya_01", LabSession.lab_id == "lab_cyber_range", LabSession.status.in_(["running", "starting"])))
 
 
 def test_semester_and_track_locks():

@@ -34,6 +34,7 @@ PRIYA, ARUN = _h("usr_priya_01", "student"), _h("usr_arun_01", "trainer")
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.setattr(sb_router, "MIN_GAP_SECONDS", 0)
+    monkeypatch.setattr(sb_router, "provider_configured", lambda: True)
     db = SessionLocal()
     try:   # attempts other tests left running would lock Study Buddy
         for att in db.execute(select(TestAttempt).where(TestAttempt.student_id == "std_priya_01", TestAttempt.status == "in_progress")).scalars():
@@ -50,6 +51,12 @@ def clean(monkeypatch):
         db.commit()
     finally:
         db.close()
+
+
+def test_unconfigured_provider_refuses_an_answer(monkeypatch):
+    monkeypatch.setattr(sb_router, "provider_configured", lambda: False)
+    response = client.post("/api/v1/student/buddy/ask", headers=PRIYA, json={"question": "How does recursion work?"})
+    assert response.status_code == 503
 
 
 class Capture(sb.BuddyAdapter):

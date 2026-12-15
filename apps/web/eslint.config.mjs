@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    "public/monaco/**", // generated third-party distribution
+    "public/pglite/**", // generated third-party distribution
     "out/**",
     "build/**",
     "next-env.d.ts",

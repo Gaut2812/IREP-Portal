@@ -81,7 +81,7 @@ def test_only_the_sender_in_their_own_college_can_change_it():
     assert client.patch(f"/api/v1/direct-messages/{mid}", json={"text": ""}, headers=ARUN).status_code == 422
 
 
-def test_college_admin_edits_own_message_in_a_college_thread():
-    mid = _send("th_kavitha", "Meeting at 3", KAVITHA)
-    assert client.patch(f"/api/v1/direct-messages/{mid}", json={"text": "Meeting at 4"}, headers=KAVITHA).status_code == 200
-    assert _msg("th_kavitha", mid, KAVITHA)["edited"]
+def test_college_admin_cannot_send_or_edit_a_retired_college_thread():
+    assert client.post("/api/v1/threads/th_kavitha/messages", json={"text": "Meeting at 3"}, headers=KAVITHA).status_code == 403
+    assert client.get("/api/v1/threads/th_kavitha/messages", headers=KAVITHA).status_code == 403
+    assert client.patch("/api/v1/direct-messages/old-college-message", json={"text": "Meeting at 4"}, headers=KAVITHA).status_code == 403

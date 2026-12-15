@@ -1,9 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers/records";
 import { loginAs } from "./helpers/auth";
 
 /** Screen 04 · Trainer batches. Spec: docs/screens/04-trainer-batches.md */
 test.describe("Screen 04: Trainer batches (/trainer/batches)", () => {
-  test("roster, student profile, private note, roster request rejected by the college", { tag: "@L24" }, async ({ page, browser }) => {
+  test("roster, student profile, private note, roster request rejected by IREP", { tag: "@L24" }, async ({ records, page, browser }) => {
+    await records();
     await loginAs(page, "trainer");
     await page.goto("/trainer/batches");
     await page.getByTestId("batch-card-AI&DS").click();
@@ -24,11 +26,11 @@ test.describe("Screen 04: Trainer batches (/trainer/batches)", () => {
     await page.getByTestId("request-send").click();
     await expect(page.getByTestId("request-pending")).toBeVisible();
 
-    // the college sees it on screen 03 and rejects it (leaves the demo roster unchanged)
+    // IREP staff see it on screen 03 and rejects it (leaves the demo roster unchanged)
     const ctx = await browser.newContext();
     const cp = await ctx.newPage();
-    await loginAs(cp, "college");
-    await cp.goto("/college/structure");
+    await loginAs(cp, "admin");
+    await cp.goto("/admin/colleges/col_demo_001/structure");
     const req = cp.getByTestId("roster-request").filter({ hasText: "Vikram" });
     await expect(req).toBeVisible();
     cp.once("dialog", (d) => d.accept("Keep him in the batch until the end of the semester"));

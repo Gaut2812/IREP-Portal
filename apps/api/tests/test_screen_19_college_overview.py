@@ -12,7 +12,7 @@ from sqlalchemy import select, func
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import Student, Branch, Certificate, Internship, ReportRun
+from models.schema import Student, Branch, User
 
 client = TestClient(app)
 
@@ -28,36 +28,23 @@ def test_overview_matches_source_tables():
     res = client.get("/api/v1/college/overview", headers=ADMIN)
     assert res.status_code == 200
     d = res.json()
-    db = SessionLocal()
-    try:
-        total = db.execute(select(func.count(Student.id)).filter_by(college_id="col_demo_001")).scalar_one()
-        assert d["kpis"]["students_enrolled"]["value"] == total == 612
-        assert d["kpis"]["students_enrolled"]["branches"] == 4
-        avg_att = db.execute(select(func.avg(Student.attendance_pct)).filter_by(college_id="col_demo_001")).scalar_one()
-        assert d["kpis"]["avg_attendance"]["value"] == round(avg_att)
-        certs = db.execute(select(func.count(Certificate.id)).filter_by(college_id="col_demo_001", status="earned")).scalar_one()
-        assert d["kpis"]["certifications"]["value"] == certs == 184
-        interns = db.execute(select(func.count(Internship.id)).filter_by(college_id="col_demo_001")).scalar_one()
-        assert d["kpis"]["internships"]["value"] == interns == 73
-        bands = dict(db.execute(select(Student.readiness_band, func.count(Student.id)).where(Student.college_id == "col_demo_001").group_by(Student.readiness_band)).all())
+    with SessionLocal() as db:
+        students = list(db.scalars(select(Student).join(User, User.id == Student.user_id).where(
+            Student.college_id == "col_demo_001", User.college_id == Student.college_id,
+            User.role == "student", User.is_active.is_(True))))
+        assert d["kpis"]["students_enrolled"]["value"] == len(students) == d["readiness_total"]
+        assert d["kpis"]["students_enrolled"]["branches"] == len({st.branch_id for st in students})
+        assert sum(r["count"] for r in d["readiness_distribution"]) == len(students)
+        known = {"Placement Ready", "Nearly Ready", "Needs Support"}
         for row in d["readiness_distribution"]:
-            assert row["count"] == bands.get(row["band"], 0)
-        assert sum(r["percentage"] for r in d["readiness_distribution"]) in (99, 100, 101)
-        per_branch = dict(db.execute(
-            select(Branch.name, func.count(Student.id)).join(Student, Student.branch_id == Branch.id).group_by(Branch.name)
-        ).all())
-        for row in d["branch_readiness"]:
-            assert row["students"] == per_branch[row["branch"]]
-        assert [r["branch"] for r in d["branch_readiness"]] == ["CSE", "IT", "AI & DS", "Cybersecurity"]
-        assert [c["count"] for c in d["cumulative_certifications"]] == [28, 54, 92, 143, 184]
-    finally:
-        db.close()
-    titles = [e["title"] for e in d["upcoming_events"]]
-    assert "Project Demo Day" in titles
-    assert len(d["mou_reports"]) >= 3
-    all_reports = client.get("/api/v1/college/reports", headers=ADMIN).json()["reports"]
-    assert any(r["id"] == "rep_sep_progress" for r in all_reports)
-    assert all(r["generated_at"] and r["data_as_of"] for r in d["mou_reports"])
+            assert row["count"] == sum((st.readiness_band if st.readiness_band in known else "Not evaluated") == row["band"] for st in students)
+        for branch in d["branch_readiness"]:
+            members = [st for st in students if st.branch_id == branch["branch_id"]]
+            evaluated = [st for st in members if st.readiness_band in known]
+            assert branch["students"] == len(members)
+            assert branch["avg_score"] == (round(sum(st.readiness_score for st in evaluated) / len(evaluated)) if evaluated else None)
+    assert set(d["kpis"]) == {"students_enrolled"}
+    assert not {"mou_reports", "upcoming_events", "cumulative_certifications", "labs"} & d.keys()
 
 
 def test_semester_filter():
@@ -75,7 +62,7 @@ def test_semester_filter():
 def test_tamil_labels():
     d = client.get("/api/v1/college/overview?lang=ta", headers=ADMIN).json()
     assert d["readiness_distribution"][0]["label"] == "வேலைவாய்ப்புக்கு தயார்"
-    assert d["mou_reports"][0]["title"] != ""
+    assert len(d["readiness_distribution"]) == 4
 
 
 def test_trainer_and_parent_cannot_open():
@@ -87,35 +74,15 @@ def test_trainer_and_parent_cannot_open():
 def test_other_college_is_empty():
     d = client.get("/api/v1/college/overview", headers=_token("usr_x", "college_admin", college_id="col_other_999")).json()
     assert d["kpis"]["students_enrolled"]["value"] == 0
-    assert d["branch_readiness"] == [] and d["mou_reports"] == []
+    assert d["branch_readiness"] == [] and sum(r["count"] for r in d["readiness_distribution"]) == 0
 
 
-def test_report_download_and_generate():
-    res = client.get("/api/v1/college/reports/rep_sep_progress/download", headers=ADMIN)
-    assert res.status_code == 200
-    assert res.headers["content-type"].startswith("application/pdf")
-    assert res.content.startswith(b"%PDF")
-    assert client.get("/api/v1/college/reports/rep_sep_progress/download", headers=_token("usr_arun_01", "trainer")).status_code == 403
-    assert client.get("/api/v1/college/reports/rep_sep_progress/download", headers=_token("usr_x", "college_admin", college_id="col_other_999")).status_code == 404
+def test_college_report_routes_are_retired():
+    assert client.get("/api/v1/college/reports", headers=ADMIN).status_code == 403
+    assert client.get("/api/v1/college/reports/rep_sep_progress/download", headers=ADMIN).status_code == 403
+    assert client.post("/api/v1/college/reports/generate", json={"report_type": "readiness"}, headers=ADMIN).status_code == 403
 
-    gen = client.post("/api/v1/college/reports/generate", json={"report_type": "readiness"}, headers=ADMIN)
-    assert gen.status_code == 200
-    rid = gen.json()["report"]["id"]
-    dl = client.get(f"/api/v1/college/reports/{rid}/download", headers=ADMIN)
-    assert dl.status_code == 200 and dl.content.startswith(b"%PDF")
-    db = SessionLocal()
-    try:
-        run = db.execute(select(ReportRun).filter_by(id=rid)).scalar_one()
-        assert run.status == "ready" and run.generated_at and run.data_as_of
-    finally:
-        db.close()
-
-
-def test_upcoming_events_leave_out_events_that_already_happened():
-    """The seeded mock drive 5 days ago must not be listed under "Upcoming events"."""
-    import datetime
+def test_college_events_are_not_disclosed_on_overview():
     d = client.get("/api/v1/college/overview", headers=ADMIN).json()
-    today = datetime.datetime.combine(datetime.date.today(), datetime.time.min)
-    assert d["upcoming_events"], "seed has upcoming events"
-    assert all(datetime.datetime.fromisoformat(e["starts_at"]) >= today for e in d["upcoming_events"])
-    assert "Mock drive: service-company pattern" not in [e["title"] for e in d["upcoming_events"]]
+    assert "upcoming_events" not in d
+    assert client.get("/api/v1/college/events", headers=ADMIN).status_code == 403

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import student_records
 from core.database import get_db
 from core.security import TokenPayload, is_super_admin, normalize_role, require_role
 from core.tenant import get_child_for_parent, get_student_for_user
@@ -231,8 +232,8 @@ class DobIn(BaseModel):
 
 
 @router.put("/college/students/{student_id}/dob")
-def set_dob(student_id: str, req: DobIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
-    """S16 DPDP: the college records the date of birth (it decides who is a minor)."""
+def set_dob(student_id: str, req: DobIn, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
+    """S16 DPDP: IREP staff record the date of birth (it decides who is a minor)."""
     s = db.execute(select(Student).where(Student.id == student_id, Student.college_id == current_user.college_id)).scalar_one_or_none()
     if s is None:
         raise HTTPException(status_code=404, detail="Student not found in your college")
@@ -389,6 +390,13 @@ def _anonymise(db: Session, s: Student) -> dict:
             "kept": ["attendance and score aggregates", "audit trail"]}
 
 
+def _request_notification_link(db: Session, request: DataRequest) -> Optional[str]:
+    user = db.get(User, request.requested_by)
+    role = normalize_role(user.role) if user else None
+    return {"student": "/student/privacy", "parent": "/parent/consent",
+            "irep_admin": "/admin/audit/requests", "super_admin": "/admin/audit/requests"}.get(role)
+
+
 @router.post("/admin/data-requests/{request_id}/complete")
 def complete_request(request_id: str, current_user: TokenPayload = Depends(STAFF), db: Session = Depends(get_db)):
     r = _open_request(db, request_id, current_user)
@@ -405,7 +413,7 @@ def complete_request(request_id: str, current_user: TokenPayload = Depends(STAFF
         r.status = "completed"
         record_audit(db, current_user, "data_request.completed", "data_request", r.id, r.result_summary, college_id=r.college_id)
         notify_user(db, r.requested_by, "Deletion request completed", "The student's personal data was anonymised.",
-                    title_ta="நீக்கக் கோரிக்கை முடிந்தது", kind="approval", link="/college/settings", college_id=r.college_id)
+                    title_ta="நீக்கக் கோரிக்கை முடிந்தது", kind="approval", link=_request_notification_link(db, r))
     db.commit()
     return {"id": r.id, "status": r.status}
 
@@ -416,7 +424,7 @@ def reject_request(request_id: str, req: DecisionIn, current_user: TokenPayload 
     r.status, r.decision_note, r.decided_by, r.decided_at = "rejected", req.reason.strip(), current_user.sub, datetime.datetime.utcnow()
     record_audit(db, current_user, "data_request.rejected", "data_request", r.id, {"reason": r.decision_note}, college_id=r.college_id)
     notify_user(db, r.requested_by, f"{r.kind.capitalize()} request rejected", r.decision_note,
-                title_ta="தரவுக் கோரிக்கை நிராகரிக்கப்பட்டது", kind="approval", link="/college/settings", college_id=r.college_id)
+                title_ta="தரவுக் கோரிக்கை நிராகரிக்கப்பட்டது", kind="approval", link=_request_notification_link(db, r))
     db.commit()
     return {"id": r.id, "status": r.status}
 
@@ -458,8 +466,8 @@ def _build_export(db: Session, event) -> None:
     r.result_ref, r.status = key, "completed"
     r.result_summary = {"file": "json", "sections": ["profile", "readiness", "attendance", "coding_submissions", "test_attempts", "certificates", "consents"]}
     record_audit(db, None, "data_request.completed", "data_request", r.id, {"kind": "export"}, college_id=r.college_id)
-    notify_user(db, r.requested_by, "Data export ready", "Download it from College settings > Data requests.",
-                title_ta="தரவு ஏற்றுமதி தயார்", kind="approval", link="/college/settings", college_id=r.college_id)
+    notify_user(db, r.requested_by, "Data export ready", "Your export is available in your authorized data-request workspace. Contact IREP support if you cannot access it.",
+                title_ta="தரவு ஏற்றுமதி தயார்", kind="approval", link=_request_notification_link(db, r))
 
 
 def _download(db: Session, r: DataRequest, user: TokenPayload) -> Response:
@@ -524,10 +532,6 @@ def self_service_request(req: SelfRequestIn, current_user: TokenPayload = Depend
     for uid in db.execute(select(User.id).where(User.role.in_(roles), User.is_active.is_(True))).scalars():
         notify_user(db, uid, f"New {r.kind} request (from a {role})", f"Due by {r.due_on.isoformat()}",
                     title_ta="புதிய தரவுக் கோரிக்கை", kind="approval", link="/admin/audit/requests")
-    for uid in db.execute(select(User.id).where(User.college_id == s.college_id, User.role == "college_admin",
-                                                User.is_active.is_(True))).scalars():
-        notify_user(db, uid, f"A {role} asked for a data {r.kind}", f"Due by {r.due_on.isoformat()}",
-                    title_ta="தரவுக் கோரிக்கை பெறப்பட்டது", kind="approval", link="/college/settings", college_id=s.college_id)
     db.commit()
     return {"id": r.id, "kind": r.kind, "status": r.status, "due_on": r.due_on.isoformat(), "student_id": s.id}
 

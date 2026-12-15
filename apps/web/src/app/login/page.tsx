@@ -46,6 +46,7 @@ export default function LoginPage() {
     { id: "parent" as Role, title: t("login.roles.parent"), icon: Users, defaultEmail: "ramesh.k@example.com" },
     { id: "trainer" as Role, title: t("login.roles.trainer"), icon: UserCheck, defaultEmail: "arun.k@demo.edu" },
     { id: "college" as Role, title: t("login.roles.college"), icon: Building2, defaultEmail: "admin@demo.edu" },
+    { id: "employer" as Role, title: "Employer", icon: Building2, defaultEmail: "recruiter@demo.edu" },
     // IREP staff (screens 45-49): reached from the small link under the grid, not a card
     { id: "admin" as Role, title: t("login.roles.admin"), icon: ShieldCheck, defaultEmail: "staff@irep.demo" },
   ];
@@ -193,7 +194,7 @@ export default function LoginPage() {
                   <div>
                     <div className="text-xs font-semibold leading-none">{r.title}</div>
                     <div className="text-caption text-muted font-normal mt-0.5">
-                      {r.id === "student" ? t("login.sem_hint") : (r.id === "parent" ? t("login.otp_hint") : t("login.staff_hint"))}
+                      {r.id === "student" ? t("login.sem_hint") : (r.id === "parent" ? t("login.otp_hint") : r.id === "employer" ? "Recruiter" : t("login.staff_hint"))}
                     </div>
                   </div>
                 </button>
@@ -322,6 +323,8 @@ export default function LoginPage() {
             </button>
           </form>
 
+          <div className="pt-2 text-center"><a href="/register" className="text-xs font-semibold text-brand hover:underline">New student? Apply for training</a></div>
+          <div className="text-center"><a href="/register/employer" className="text-xs font-semibold text-brand hover:underline">New employer? Register company</a></div>
           {/* Footer remark */}
           <div className="pt-2 text-center text-caption text-muted">
             {t("login.parent_help")}

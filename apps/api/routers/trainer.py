@@ -19,6 +19,7 @@ import uuid
 from core.tenant import get_trainer_for_user, get_trainer_batch_ids, get_user_name
 from models.schema import AtRiskFlag, FlagAction, Student as StudentModel, User as UserModel
 from services.trainer_dashboard import build_trainer_dashboard
+from services.training_scope import trainer_flag_scope
 from services.at_risk import ACTION_LABEL, RENOTIFY_AFTER, reason_text, request_parent_call
 from services.audit import record_audit
 from services.notifications import notify_user
@@ -53,10 +54,9 @@ def get_trainer_dashboard(
 
 def _flag_for_trainer(flag_id: str, current_user: TokenPayload, db: Session) -> AtRiskFlag:
     trainer = get_trainer_for_user(current_user, db)
-    batch_ids = get_trainer_batch_ids(trainer, db)
-    flag = db.execute(select(AtRiskFlag).filter_by(id=flag_id, college_id=current_user.college_id)).scalar_one_or_none()
-    # the flag's mentor may be a trainer of another batch of the same college
-    if not flag or (flag.batch_id and flag.batch_id not in batch_ids and flag.mentor_user_id != current_user.sub):
+    flag = db.scalar(select(AtRiskFlag).where(AtRiskFlag.id == flag_id,
+        trainer_flag_scope(trainer, include_mentor=True)))
+    if flag is None:
         raise HTTPException(status_code=404, detail="Flag not found")
     return flag
 
@@ -69,8 +69,7 @@ def list_at_risk_flags(
     db: Session = Depends(get_db),
 ):
     trainer = get_trainer_for_user(current_user, db)
-    batch_ids = get_trainer_batch_ids(trainer, db) or ["__none__"]
-    q = select(AtRiskFlag).where(AtRiskFlag.college_id == current_user.college_id, AtRiskFlag.batch_id.in_(batch_ids))
+    q = select(AtRiskFlag).where(trainer_flag_scope(trainer))
     if status and status != "all":
         q = q.where(AtRiskFlag.status == status) if status != "open" else q.where(AtRiskFlag.status != "resolved")
     flags = db.execute(q.order_by(AtRiskFlag.flagged_on.desc())).scalars().all()
@@ -142,10 +141,12 @@ def add_flag_action(
             raise HTTPException(status_code=422, detail="Say how the call went: reached, no_answer or call_back")
         req.note = f"{PHONE_OUTCOMES[req.outcome]}" + (f": {req.note.strip()}" if req.note and req.note.strip() else "")
     flag = _flag_for_trainer(flag_id, current_user, db)
+    if req.action_type == "parent_call" and flag.college_id != current_user.college_id:
+        raise HTTPException(status_code=409, detail="Cross-college parent messaging is not yet supported. Record a private support note instead.")
     student = db.execute(select(StudentModel).filter_by(id=flag.student_id)).scalar_one()
     student_name = get_user_name(db, student.user_id, "Student")
     action = FlagAction(
-        id=f"fa_{uuid.uuid4().hex[:18]}", college_id=current_user.college_id, flag_id=flag.id,
+        id=f"fa_{uuid.uuid4().hex[:18]}", college_id=flag.college_id, flag_id=flag.id,
         action_type=req.action_type, note=req.note, actor_user_id=current_user.sub, actor_name=current_user.name,
     )
     db.add(action)
@@ -157,7 +158,7 @@ def add_flag_action(
         record_audit(db, current_user, "at_risk.parent_call", "at_risk_flag", flag.id,
                      {"student_id": flag.student_id, "outcome": call})
     record_audit(db, current_user, "at_risk.action", "at_risk_flag", flag.id,
-                 {"action_type": req.action_type, "student_id": flag.student_id, "parent_call": call})
+                 {"action_type": req.action_type, "student_id": flag.student_id, "parent_call": call}, college_id=flag.college_id)
     db.commit()
     return {"success": True, "flag_id": flag.id, "status": flag.status, "action_id": action.id,
             "parent_notified": flag.parent_notified, "notified_now": call == "sent", "parent_call": call, "student": student_name}
@@ -189,6 +190,8 @@ def assign_mentor(flag_id: str, req: MentorRequest, current_user: TokenPayload =
     student_name = get_user_name(db, student.user_id, "Student")
     mentor = None
     if req.user_id:
+        if flag.college_id != current_user.college_id:
+            raise HTTPException(status_code=409, detail="Cross-college mentor delegation is not yet supported")
         mentor = db.execute(select(UserModel).join(Trainer, Trainer.user_id == UserModel.id)
                             .where(UserModel.id == req.user_id, Trainer.college_id == current_user.college_id)).scalar_one_or_none()
         if mentor is None:
@@ -197,7 +200,7 @@ def assign_mentor(flag_id: str, req: MentorRequest, current_user: TokenPayload =
     flag.mentor_assigned_at = datetime.datetime.utcnow() if mentor else None
     if flag.status == "open":
         flag.status = "in_progress"
-    db.add(FlagAction(id=f"fa_{uuid.uuid4().hex[:18]}", college_id=current_user.college_id, flag_id=flag.id, action_type="mentor",
+    db.add(FlagAction(id=f"fa_{uuid.uuid4().hex[:18]}", college_id=flag.college_id, flag_id=flag.id, action_type="mentor",
                       note=f"Mentor: {mentor.name}" if mentor else "Mentor removed", actor_user_id=current_user.sub, actor_name=current_user.name))
     if mentor:
         if mentor.id != current_user.sub:
@@ -208,18 +211,19 @@ def assign_mentor(flag_id: str, req: MentorRequest, current_user: TokenPayload =
             notify_user(db, student.user_id, f"{mentor.name} is your mentor", "They will check in with you about your progress.",
                         title_ta=f"{mentor.name} உங்கள் வழிகாட்டி", body_ta="உங்கள் முன்னேற்றம் பற்றி அவர் உங்களுடன் பேசுவார்.",
                         kind="info", link="/student", college_id=flag.college_id)
-    record_audit(db, current_user, "at_risk.mentor", "at_risk_flag", flag.id, {"student_id": flag.student_id, "mentor": flag.mentor_user_id})
+    record_audit(db, current_user, "at_risk.mentor", "at_risk_flag", flag.id, {"student_id": flag.student_id, "mentor": flag.mentor_user_id}, college_id=flag.college_id)
     db.commit()
     return {"success": True, "mentor": _mentor_out(db, flag), "status": flag.status}
 
 
 @router.get("/mentees")
 def my_mentees(lang: str = "en", current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
-    """Students I mentor (open flags where I am the mentor), any batch of my college."""
+    """Students I mentor with a valid current membership."""
+    trainer = get_trainer_for_user(current_user, db)
     lg = lang if lang in ("en", "ta") else "en"
     rows = db.execute(select(AtRiskFlag, StudentModel, UserModel.name).join(StudentModel, StudentModel.id == AtRiskFlag.student_id)
                       .join(UserModel, UserModel.id == StudentModel.user_id)
-                      .where(AtRiskFlag.college_id == current_user.college_id, AtRiskFlag.mentor_user_id == current_user.sub,
+                      .where(trainer_flag_scope(trainer, include_mentor=True), AtRiskFlag.mentor_user_id == current_user.sub,
                              AtRiskFlag.status != "resolved").order_by(AtRiskFlag.mentor_assigned_at.desc())).all()
     return {"mentees": [{"flag_id": f.id, "student_id": st.id, "name": name, "batch": st.batch_name, "issue": reason_text(f.reason_key, f.reason_text, lg),
                          "score": st.readiness_score, "attendance_pct": st.attendance_pct,
@@ -240,9 +244,9 @@ def resolve_flag(
     flag.resolution_note = req.note.strip()
     flag.resolved_by = current_user.sub
     flag.resolved_at = datetime.datetime.utcnow()
-    db.add(FlagAction(id=f"fa_{uuid.uuid4().hex[:18]}", college_id=current_user.college_id, flag_id=flag.id,
+    db.add(FlagAction(id=f"fa_{uuid.uuid4().hex[:18]}", college_id=flag.college_id, flag_id=flag.id,
                       action_type="resolve", note=req.note.strip(), actor_user_id=current_user.sub, actor_name=current_user.name))
-    record_audit(db, current_user, "at_risk.resolve", "at_risk_flag", flag.id, {"student_id": flag.student_id})
+    record_audit(db, current_user, "at_risk.resolve", "at_risk_flag", flag.id, {"student_id": flag.student_id}, college_id=flag.college_id)
     db.commit()
     return {"success": True, "flag_id": flag.id, "status": flag.status}
 

@@ -52,3 +52,9 @@ SQLite: 739 passed, 54 failed, 7 skipped; PostgreSQL: 740 passed, 54 failed, 6 s
 
 ## CI run 98 follow-up
 SQLite 744 passed / 49 failed / 7 skipped. OpenAPI test now passes; web CI stopped before browser tests because its generated client description was stale. Synchronized that exact generated-client diff. Privacy regression tests now exercise the supported student/linked-parent self-service endpoint, staff review, super-admin deletion, ownership checks, support-session controls and notification destination. The former college request route remains denied. L27 now describes this workflow, with API and browser coverage (not yet executed). No CI settings changed. Remaining college administration/retired workflows and browser failures remain open.
+
+## Run 99 remediation on PR 12
+
+The [verification report](../IMPLEMENTATION_STATUS.md#pr-12-verification) and [failure register](CI_FAILURE_REGISTER.md) supersede the older ownership and failure notes. IREP staff manage retained workflows in the selected college directory. Student-level operations require scoped authorization and protected records require logged support sessions. College access remains limited to overview, placement readiness and recruitment coordination. L20 is retired with mandatory denial coverage. L27 is student and linked-parent self-service. Trainer scheduling and group messaging stay with the trainer.
+
+The original unversioned database was unavailable to this cloud checkout. The read-only preflight, data rehearsal and staging provider requirements remain release checks. Never apply demo seeding or an inferred Alembic revision to the original.

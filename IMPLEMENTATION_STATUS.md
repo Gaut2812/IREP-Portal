@@ -1,5 +1,60 @@
 # IREP Portal native integration status
 
+## PR 12 verification
+
+This section supersedes the earlier failure counts, ownership notes and release assessments below. [The failure register](docs/CI_FAILURE_REGISTER.md) records the original names, errors, root causes, classification, application changes and replacement assertions for every failure on [run 99](https://github.com/Gaut2812/IREP-Portal/actions/runs/49498135192). No workflow, skip rule or retry policy changed.
+
+### Local verification
+
+| Check | Run 99 | Corrected local result | Reproduction in the CI environment |
+| --- | --- | --- | --- |
+| SQLite API | 750 passed, 43 failed, 7 skipped | 808 passed, 7 skipped | From apps/api run `LINK_REPORT=/tmp/api-links.json python -m pytest tests -q` |
+| Workers | Blocked by API | 3 passed | `python -m pytest ../workers/tests -q -p no:cacheprovider` |
+| PostgreSQL 16 API | 751 passed, 43 failed, 6 skipped | 809 passed, 6 skipped | Use the PostgreSQL test URL and run `python -m pytest tests -q` |
+| OpenAPI and client | Passed after the run 98 repair | Regenerated, no drift | Run the live FastAPI export and pinned generator below. The API suite includes `test_openapi_current.py` |
+| Web | 222 passed, 32 failed, 2 skipped | Typecheck, UI standards and production build passed. 256 passed, 2 skipped | From apps/web run `pnpm exec tsc --noEmit`, `python scripts/ui_codemod.py --check src`, `pnpm build` and `PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e-links.json pnpm exec playwright test --reporter=line,json` |
+| Link gate | 11 IDs failed | 39 active and one retired passed, four existing planned | From the repository root run `python scripts/link_gate.py --pytest /tmp/api-links.json --playwright /tmp/e2e-links.json` |
+| Keycloak | Passed | 5 real token and 4 browser cases passed | Import the dev realm and run `seed/sync_keycloak.py`, `ops/configure_keycloak.py`, `KEYCLOAK_IT=1 python -m pytest tests/test_keycloak_live.py -q` and the Keycloak Playwright config |
+| Deployment | Passed | 10 passed with age and Caddy | Build `irep-caddy:test` from `infra/prod/caddy.Dockerfile` and run `CADDY_IT=1 python -m pytest infra/prod/tests -q -p no:cacheprovider` |
+| Separate ESLint check | 191 errors and 38 warnings at da07c12 | 189 errors and 37 warnings, no new rule counts per file after mapping moved pages | Run `pnpm lint` in apps/web. Existing lint debt remains outside the six CI jobs |
+
+Use a fresh disposable database for each job, including a separate browser seed. Follow [.github/workflows/ci.yml](.github/workflows/ci.yml) for dependency pins and environment. On this cloud machine the local API and Keycloak used ports 8100 and 8181. The Caddy build used a temporary BuildKit trust mount and local Docker service names bypassed the outbound proxy. Repository deployment configuration was unchanged.
+
+Run these generation steps from the root with the API environment active.
+
+```sh
+(cd apps/api && python -c "import json; from main import app; json.dump(app.openapi(), open('openapi.json','w',encoding='utf-8'), indent=2, ensure_ascii=False)")
+npx --yes openapi-typescript@7.13.0 apps/api/openapi.json -o packages/api-client/src/schema.d.ts
+git diff --exit-code -- apps/api/openapi.json packages/api-client/src/schema.d.ts
+```
+
+### Database evidence and hold
+
+Both engines ran `python -m alembic upgrade head`, `python -m alembic check` and `python seed/run_seed.py` on empty databases. PostgreSQL also ran `python -m alembic downgrade base` and upgraded again before seeding. Both reached `0046_project_task_submissions`. PostgreSQL 16.16 reported 161 foreign keys, 38 unique constraints, 132 primary keys, six check constraints and 496 indexes, all valid. SQLite reported 132 tables, a clean integrity check and zero foreign-key violations. A second seed on a disposable copy preserved the identities and password hashes for 626 users, the 614 student IDs, 26 batches, two colleges and one program. Demo seeding can reset activity and times. Never use it as a production migration.
+
+The cloud checkout had no original venv, .env or irep.db. Testing used a temporary Python 3.12 environment with repository constraints. A populated versioned fixture upgraded from 0007 while preserving linked rows. A separate populated fixture with empty revision history refused an upgrade and kept its contents. These establish the guard behavior only.
+
+**Original database compatibility remains unverified.** Create a consistent offline backup using SQLite backup tools, then run `python scripts/compare_sqlite.py fresh-at-head.db offline-backup.db`. Both files are opened read-only. Local checks verified unchanged hashes and detected missing history, a renamed column, an extra table and a foreign-key violation. An empty or mismatched revision requires an explicit, reviewed mapping into a fresh versioned database. Reconcile tables, constraints, row counts, IDs, credentials, affiliations, consent and audit history, then exercise sign-in and rollback on copies. Never infer a stamp from matching columns or run the demo seed on the original.
+
+### Role and integration evidence
+
+- College navigation is limited to Overview, Placement Readiness and Recruitment Requests. The existing route allowlist remains in force. Attempts by college roles to create accounts, departments, events, reports or private trainer threads leave the tested records unchanged. Old URLs redirect. Trainer scheduling stays direct.
+- The existing IREP college detail links to settings, structure, announcements, surveys, events, drives, moderation, reports and certifications. Retained API paths require an authenticated platform actor and explicit `X-IREP-College`. Private lookups, invitations for learners, DOB, CSV imports, roster reviews, named holders and drives need logged, time-limited support. Tests cover wrong tenants, expiry, revocation, unauthenticated headers and inactive users. Two simultaneous roster submissions create exactly one pending request.
+- The native training tests cover application verification, preserved college affiliation in shared programs, assignment boundaries, course publication, completion, assessment scoring, group creation, unread counts and removal of access. Browser checks cover messages after refresh and fresh login, real-time submission review, feedback and sprint totals. Live-class tests cover conflicts, authorization, notifications and attendance. Media transport still needs provider verification.
+- Recruitment tests cover verified discovery, consent, college forwarding, student decision, employer notification and revocation. Readiness checks cover approved evidence and distinguish unevaluated learners. Privacy tests cover student and verified parent requests, audit visibility, authorized downloads, support limits and super-admin deletion controls.
+- L20 is retired and must have passing denial tests. The remaining transfers are listed in [INTERCONNECT](docs/INTERCONNECT.md). L27 uses student and parent self-service. Only Parent offers English and Tamil in the portal. Some legacy API fields still supply localized content.
+
+### Provider and release boundaries
+
+Run the browser job with `ENVIRONMENT=development`, `PLAYWRIGHT_ISOLATED_SERVERS=1` and `DATABASE_URL` pointing to its own seeded SQLite file. CI selects this mode automatically. The test entry point copies that seed and opens an independent attendance window. Only explicitly opted-in test requests use the existing Judge0 and Buddy doubles. The normal application does not install this middleware. Provider refusal tests require no grade, fabricated answer or server workspace when unavailable. Browser SQL executes in PGlite. Monaco and PGlite are served locally. The Python browser engine still loads Pyodide through jsDelivr.
+
+The five live Keycloak tests run separately. SQLite omits one PostgreSQL locking test. Live ClamAV and two LiveKit browser tests require infrastructure. Real Teams, OpenVidu, LiveKit media, Judge0, AI, remote notebook/GPU provisioning, email, SMS and antivirus must be verified with staging infrastructure before enabling them. The demo Keycloak realm had no SMTP. Local Keycloak and Caddy checks do not certify production credentials, DNS, backups or delivery.
+
+Before merging, verify the six required checks on the current PR head, review the authorization changes and confirm that the base is still master. Stop if the head changes. Require explicit approval and a tested data migration and restore plan. Keep production rollout separate and retain a rollback snapshot.
+
+## Historical integration notes
+
+
 Baseline on 15 December 2026 is `5d639ba` on `feature/irep-native-integration`. The GitHub integration ref matched the local commit. The earlier preview work is present as untracked material. The previous contents of this ledger describe that work and are archived in `docs/verification` for reference. The current brief governs the native implementation.
 
 I inspected the native App Router tree, sidebar entries, FastAPI router and service registrations, permissions, existing tests and seeds, the plain-text 63-screen engineering specification and the native integration status. The module findings below are a source audit. Runtime coverage is recorded separately. The original SQLite file passed `quick_check` and reported zero foreign-key violations. It contains 155 tables, 629 users, 612 students, four trainers, one college and 25 batches. The Alembic version table exists and has no rows.

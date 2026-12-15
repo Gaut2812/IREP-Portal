@@ -152,6 +152,9 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     record_audit(db, current_user, "chat.group_created", "discussion_group", group.id,
                  {"batch_id": batch.id, "student_count": len(students)})
     group_id = group.id
+    # Notifications belong to each recipient's affiliation, not the training tenant.
+    for uid in students:
+        notify_user(db, uid, "New discussion group", name, kind="message", link="/student/discussions")
     db.commit()
     return {"id": group_id}
 
@@ -164,7 +167,7 @@ def list_groups(current_user: TokenPayload = Depends(require_role(GROUP_ROLES)),
     for g, m in sorted(rows, key=lambda r: (order.index(r[0].kind) if r[0].kind in order else 99, r[0].name)):
         last = db.execute(select(GroupMessage).where(GroupMessage.group_id == g.id, GroupMessage.is_removed.is_(False),
                                                      GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
-        unread_q = select(func.count(GroupMessage.id)).where(GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub)
+        unread_q = select(func.count(GroupMessage.id)).where(GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub, GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None))
         if m.last_read_at:
             unread_q = unread_q.where(GroupMessage.created_at > m.last_read_at)
         out.append({

@@ -143,10 +143,11 @@ def trainer_threads(category: str = "All", current_user: TokenPayload = Depends(
     groups = []
     if category in ("All", "Groups"):
         for g, member in db.execute(group_memberships(db, current_user).where(GroupMember.role == "moderator")):
-            last = db.execute(select(GroupMessage).filter_by(group_id=g.id).order_by(GroupMessage.created_at.desc())).scalars().first()
+            last = db.execute(select(GroupMessage).where(GroupMessage.group_id == g.id, GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
             members = sum(role == "student" for _, role in eligible_recipients(db, g))
             unseen = select(func.count(GroupMessage.id)).where(
                 GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub,
+                GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None),
             )
             if member.last_read_at:
                 unseen = unseen.where(GroupMessage.created_at > member.last_read_at)

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { RoleGuard } from "@/components/RoleGuard";
@@ -11,7 +10,7 @@ import { ApiError, fetchApi } from "@/lib/api";
 import { watchMessages } from "@/lib/messageSocket";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ThreadMessageBody, type ThreadMsg } from "@/components/messages/ThreadMessageBody";
-import { Search, Send, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users, ExternalLink } from "lucide-react";
+import { Search, Send, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users } from "lucide-react";
 
 interface ThreadRow { id: string; kind: "thread" | "group"; name: string; category: string; role_chip: string; avatar: string; unread: number; last_message: string; time: string }
 interface Child { id: string; name: string; batch: string; readiness: number | null; band: string | null }
@@ -84,6 +83,7 @@ export default function TrainerMessageHubPage() {
       if (row.kind === "group") {
         const res = await fetchApi<{ messages: GroupMsg[] }>(`/groups/${row.id}/messages`);
         setGroupMsgs(res.messages.slice(-30)); setDetail(null);
+        setThreads((prev) => prev.map((x) => x.id === row.id ? { ...x, unread: 0 } : x));
       } else {
         const res = await fetchApi<ThreadDetail>(`/threads/${row.id}/messages?lang=en`);
         setDetail(res); setGroupMsgs(null);
@@ -183,10 +183,12 @@ export default function TrainerMessageHubPage() {
           const form = event.currentTarget;
           setCreatingGroup(true);
           try {
-            await fetchApi("/trainer/groups", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+            const created = await fetchApi<{ id: string }>("/trainer/groups", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
             form.reset();
             setCategory("Groups");
-            await loadThreads();
+            const result = await fetchApi<{ threads: ThreadRow[] }>("/trainer/threads?category=Groups");
+            setThreads(result.threads);
+            setSelected(result.threads.find((row) => row.id === created.id) || result.threads[0] || null);
             setToast({ text: "Group created for the assigned batch.", ok: true });
           } catch (error) {
             setToast({ text: error instanceof ApiError ? error.detail : "Unable to create the group.", ok: false });
@@ -261,7 +263,6 @@ export default function TrainerMessageHubPage() {
                       </p>
                     </div>
                     {th?.child && <button onClick={() => setShowCard(!showCard)} aria-expanded={showCard} className="px-3 py-1 bg-line-soft hover:bg-line text-brand text-xs font-semibold rounded-tile border border-line-strong flex-shrink-0" data-testid="progress-toggle">{t("hub.progress")}</button>}
-                    {selected.kind === "group" && <Link href="/student/discussions" className="px-3 py-1 bg-line-soft text-brand text-xs font-semibold rounded-tile border border-line-strong flex items-center gap-1 flex-shrink-0"><ExternalLink className="w-3 h-3" />{t("hub.open_group")}</Link>}
                     {showCard && th?.child && (
                       <div className="absolute right-3 top-full mt-1 z-10 bg-white border border-line rounded-card shadow-pop p-3 text-xs w-60 space-y-1" data-testid="progress-card">
                         <div className="font-semibold text-ink">{th.child.name}</div>

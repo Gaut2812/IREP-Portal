@@ -147,6 +147,10 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
             raise HTTPException(status_code=422, detail=f"A session lasts {MIN_MINUTES} to {MAX_MINUTES} minutes")
         if req.start < datetime.datetime.now():
             raise HTTPException(status_code=422, detail="The new time is in the past")
+    if not batch.is_active:
+        raise HTTPException(409, "Choose an active assigned batch")
+    if len(req.reason.strip()) < 5:
+        raise HTTPException(422, "Enter a reason of at least five characters")
     if req.kind == "substitute":
         substitute = db.execute(active_batch_trainers(batch).where(Trainer.id == req.substitute_trainer_id)).first()
         if substitute is None or substitute[0].id == trainer.id:

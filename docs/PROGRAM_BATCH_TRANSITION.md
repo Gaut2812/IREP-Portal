@@ -7,3 +7,5 @@ Existing college-owned batches are retained until each learner's actual choice i
 Trainer dashboard and roster labels use actual training batch records; the roster displays program names for program batches and distinguishes older batches. Old academic cohort labels will remain in legacy records until allocation is complete. This change does not claim every legacy module has been converted or every past assignment safely migrated.
 
 Migration 0050 adds a nullable program preference to existing applications. Back up databases and verify on disposable copies. Never blindly stamp or upgrade an unversioned existing SQLite database. Generated API schema/client changes require CI consistency checks. No production deployment or automatic data migration was performed.
+
+College overview and readiness now display affiliated students by training batch instead of academic department. Existing branch-based API responses remain available for backwards compatibility, but the college screens use the batch groups. Unassigned students remain counted, without leaking cross-college rosters. Shared-batch grouping and drill-down are covered by new tests, pending CI.

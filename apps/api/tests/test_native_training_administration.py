@@ -13,6 +13,7 @@ from routers import admin_colleges, assessments, content_library, discussions, l
 from routers import student as student_routes
 from routers import student_onboarding, trainer_batches, trainer_courses, training_administration, trainer as trainer_routes
 from services.courses import visible_courses
+from services.college_overview import build_college_monitoring
 from services.live_sessions import build_student_live
 from services.readiness import refresh_readiness
 
@@ -96,6 +97,10 @@ def test_cross_college_onboarding_courses_and_discussions():
 
         assert {row["id"] for row in trainer_batches.roster(batch_id, trainer, db)["students"]} == {s.id for s in students}
         college_actor = TokenPayload(sub="coordinator", college_id="college_b", role="college_admin")
+        overview=build_college_monitoring(db,"college_b")
+        assert len(overview["batch_readiness"])==1 and overview["batch_readiness"][0]["students"]==1
+        grouped=placement_readiness.readiness(current_user=college_actor,db=db,band=None)
+        assert [(g["id"],g["students"]) for g in grouped["batch_groups"]]==[(batch_id,1)]
         report = placement_readiness.readiness(batch_id=batch_id, band=None, current_user=college_actor, db=db)
         assert [row["id"] for row in report["students"]] == [students[1].id]
         assert report["summary"]["not_evaluated"] == 1

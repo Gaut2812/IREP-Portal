@@ -1,12 +1,11 @@
 "use client";
 
-/** Screen 39 · Placement readiness (college): drill down college → branch → batch → student. The one
+/** Screen 39 · Placement readiness (college): drill down college → training batch → student. The one
  *  readiness score and band (L34), as aggregates and bands (L35): per student only score, band and the
  *  monthly change; never trainer notes or chats. Spec: docs/screens/37-38-39-interviews-drives-readiness.md */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { HowItWorks } from "@/components/ui/HowItWorks";
 import { RoleGuard } from "@/components/RoleGuard";
 import {
   Badge, Card, CardHeader, DistributionBar, MetricBar, Select, StatTile, Table, THead, Th, Tr, Td, deltaTone,
@@ -18,10 +17,10 @@ import { cn } from "@/lib/cn";
 
 type BandKey = "ready" | "nearly" | "support";
 interface Agg { students: number; not_evaluated: number; avg_score: number | null; avg_delta: number | null; bands: Record<BandKey, number> }
-interface Group extends Agg { id: string; name: string; level: "branch" | "batch" }
+interface Group extends Agg { id: string; name: string; program?:string|null; level: "batch" | "unassigned" }
 interface StudentRow { id: string; name: string; register_no: string; score: number | null; band: BandKey | "not_evaluated"; band_label: string; delta: number | null }
 interface Data { scope: { branch: { id: string; name: string } | null; batch: { id: string; name: string } | null }; summary: Agg;
-  components: { key: string; label: string; avg: number }[]; band_labels: Record<BandKey, string>; groups?: Group[]; students?: StudentRow[] }
+  components: { key: string; label: string; avg: number }[]; band_labels: Record<BandKey, string>; batch_groups?: Group[]; students?: StudentRow[] }
 
 const BANDS: BandKey[] = ["ready", "nearly", "support"];
 const BAND_TONE: Record<BandKey, Tone> = { ready: "success", nearly: "warning", support: "danger" };
@@ -38,7 +37,7 @@ const componentTone = (avg: number): Tone => (avg < 70 ? "warning" : avg >= 85 ?
 
 export default function ReadinessPage() {
   const { t, language } = useLanguage();
-  const [scope, setScope] = useState<{ branch?: string; batch?: string }>({});
+  const [scope, setScope] = useState<{ batch?: string }>({});
   const [band, setBand] = useState<"" | BandKey>("");
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
@@ -48,7 +47,6 @@ export default function ReadinessPage() {
   const load = useCallback(async () => {
     const req = ++latest.current;
     const q = new URLSearchParams({ lang: language });
-    if (scope.branch) q.set("branch_id", scope.branch);
     if (scope.batch) q.set("batch_id", scope.batch);
     if (scope.batch && band) q.set("band", band);
     try {
@@ -65,17 +63,12 @@ export default function ReadinessPage() {
 
   return (
     <RoleGuard allowedRoles={["college"]}>
-      <AppShell pageTitle={t("readiness.title")} pageSubtitle={t("readiness.help")}>
-        <HowItWorks topic="readiness" steps={4} className="mb-4 max-w-6xl" />
+      <AppShell pageTitle={t("readiness.title")} pageSubtitle="Monitor your affiliated students by IREP training batch.">
         <div className="space-y-6 max-w-6xl">
           {error && <p className="text-body text-danger" role="alert">{error}</p>}
 
           <nav className="flex flex-wrap items-center gap-1.5 text-body" aria-label={t("readiness.path")} data-testid="readiness-path">
             <button type="button" onClick={() => { setScope({}); setBand(""); }} className={crumb}>{t("readiness.college")}</button>
-            {data?.scope.branch && <>
-              <ChevronRight className="w-4 h-4 text-subtle" aria-hidden />
-              <button type="button" onClick={() => { setScope({ branch: data.scope.branch!.id }); setBand(""); }} className={crumb}>{data.scope.branch.name}</button>
-            </>}
             {data?.scope.batch && <>
               <ChevronRight className="w-4 h-4 text-subtle" aria-hidden />
               <span className="font-medium text-ink">{data.scope.batch.name}</span>
@@ -105,14 +98,14 @@ export default function ReadinessPage() {
             </Card>
           )}
 
-          {data?.groups && (
+          {data?.batch_groups && (
             <Card padded={false} data-testid="readiness-groups">
-              <CardHeader className="px-5 pt-5" title={data.scope.branch ? t("readiness.by_batch") : t("readiness.by_branch")}
+              <CardHeader className="px-5 pt-5" title="By training batch"
                 subtitle={t("readiness.open_hint")} />
               <Table>
                 <THead>
                   <tr>
-                    <Th>{data.scope.branch ? t("readiness.batch") : t("readiness.branch")}</Th>
+                    <Th>Training batch</Th>
                     <Th align="right">{t("readiness.students_title")}</Th>
                     <Th align="right">{t("readiness.avg_col")}</Th>
                     <Th align="right">{t("readiness.change")}</Th>
@@ -120,9 +113,9 @@ export default function ReadinessPage() {
                   </tr>
                 </THead>
                 <tbody>
-                  {data.groups.map((g) => {
-                    const open = () => { setBand(""); setScope(g.level === "branch" ? { branch: g.id } : { branch: data.scope.branch?.id, batch: g.id }); };
-                    const empty = g.students === 0;
+                  {data.batch_groups.map((g) => {
+                    const open = () => { setBand(""); setScope({ batch:g.id }); };
+                    const empty = g.students === 0 || g.level==="unassigned";
                     return (
                       <Tr key={g.id} onClick={empty ? undefined : open}
                         className={cn(empty ? "opacity-50" : "cursor-pointer hover:bg-surface-2 transition-colors")}>
@@ -131,6 +124,7 @@ export default function ReadinessPage() {
                             className="font-medium text-ink text-left hover:text-brand disabled:hover:text-ink">
                             {g.name}
                           </button>
+                          {g.program&&<div className="text-caption text-muted">{g.program}</div>}
                         </Td>
                         <Td align="right">{g.students}</Td>
                         <Td align="right" className="font-medium">{g.avg_score ?? "–"}</Td>

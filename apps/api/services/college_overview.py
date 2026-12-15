@@ -137,7 +137,8 @@ def build_college_overview(db: Session, college_id: str, semester: Optional[int]
 
 def build_college_monitoring(db: Session, college_id: str, semester: Optional[int] = None, lang: str = "en") -> dict:
     """College-facing readiness only. Use the same active affiliation scope as drill-down."""
-    from models.schema import College, User
+    from models.schema import College, User, Batch, ProgramBatch, TrainingProgram
+    from core.security import PLATFORM_TENANT
     cfg = get_config(db, college_id)
     college = db.get(College, college_id)
     base = select(Student).join(User, User.id == Student.user_id).where(
@@ -167,12 +168,31 @@ def build_college_monitoring(db: Session, college_id: str, semester: Optional[in
                          "avg_score": round(sum(st.readiness_score for st in scored) / len(scored)) if scored else None,
                          "trend": round(sum(st.readiness_delta or 0 for st in scored) / len(scored)) if scored else None})
     branches.sort(key=lambda x: (-x["students"], x["branch"]))
+    # Read only names for batches that contain this college’s own students.
+    batch_ids = {st.batch_id for st in rows if st.batch_id}
+    batch_meta = {b.id: (b,p) for b,p in db.execute(select(Batch,TrainingProgram.name)
+        .outerjoin(ProgramBatch,ProgramBatch.batch_id==Batch.id)
+        .outerjoin(TrainingProgram,TrainingProgram.id==ProgramBatch.program_id)
+        .where(Batch.id.in_(batch_ids))) if b.college_id==college_id or (b.college_id==PLATFORM_TENANT and p is not None)}
+    batch_groups = {}
+    for st in rows:
+        batch_groups.setdefault(st.batch_id if st.batch_id in batch_meta else None,[]).append(st)
+    batch_readiness = []
+    for bid,members in batch_groups.items():
+        b,p = batch_meta.get(bid,(None,None))
+        scored=[st for st in members if st.readiness_band in bands[:3]]
+        batch_readiness.append({"batch_id":bid,"batch":b.name if b else "Unassigned", "program":p,
+            "legacy":bool(b and p is None), "students":len(members),
+            "attendance":round(sum(st.attendance_pct or 0 for st in members)/len(members)),
+            "avg_score":round(sum(st.readiness_score for st in scored)/len(scored)) if scored else None,
+            "trend":round(sum(st.readiness_delta or 0 for st in scored)/len(scored)) if scored else None})
+    batch_readiness.sort(key=lambda x:(x["batch_id"] is None,-x["students"],x["batch"]))
     actual_semesters = [st.semester for st in rows if st.semester is not None]
     return {
         "college": {"name": college.name if college else "", "title": "Program Overview"},
         "filters": {"semester": semester, "semesters": semesters},
-        "kpis": {"students_enrolled": {"value": total, "branches": len(groups),
+        "kpis": {"students_enrolled": {"value": total, "branches": len(groups), "batches": len([bid for bid in batch_groups if bid is not None]),
                  "semesters": f"Sem {min(actual_semesters)} to {max(actual_semesters)}" if actual_semesters else ""}},
-        "readiness_distribution": distribution, "readiness_total": total, "branch_readiness": branches,
+        "readiness_distribution": distribution, "readiness_total": total, "branch_readiness": branches, "batch_readiness":batch_readiness,
         "thresholds": {"ready_min": cfg.band_ready_min, "nearly_min": cfg.band_nearly_min},
     }

@@ -14,14 +14,14 @@ interface Overview {
   college: { name: string; title: string };
   filters: { semester: number | null; semesters: number[] };
   kpis: {
-    students_enrolled: { value: number; semesters: string; branches: number };
+    students_enrolled: { value: number; semesters: string; batches: number };
     avg_attendance: { value: number; target: number; above_target: boolean };
     certifications: { value: number; this_semester: number };
     internships: { value: number; sem6_pct: number; sem6_total: number };
   };
   readiness_distribution: { band: string; label: string; count: number; percentage: number; color: string }[];
   readiness_total: number;
-  branch_readiness: { branch_id: string; branch: string; students: number; attendance: number; avg_score: number | null; trend: number | null }[];
+  batch_readiness: { batch_id: string|null; batch: string; program:string|null; legacy:boolean; students: number; attendance: number; avg_score: number | null; trend: number | null }[];
   cumulative_certifications: { month: string; year: number; count: number; new: number }[];
   upcoming_events: { id: string; title: string; kind: string; date: string }[];
   mou_reports: { id: string; title: string; type: string; period: string; generated_at: string | null; data_as_of: string | null; size_kb: number; download_url: string }[];
@@ -30,10 +30,6 @@ interface Overview {
 // chart colours match the status fills in globals.css (recharts needs literal values)
 const BAND_HEX: Record<string, string> = { green: "#1F9D6B", amber: "#E6A23C", red: "#E05252", neutral: "#94A3B8" };
 const BAND_TONE: Record<string, Tone> = { green: "success", amber: "warning", red: "danger" };
-
-function fill(template: string, vars: Record<string, string | number>) {
-  return Object.entries(vars).reduce((acc, [k, v]) => acc.replace(`{${k}}`, String(v)), template);
-}
 
 export default function CollegeDashboardPage() {
   const { t, language } = useLanguage();
@@ -96,7 +92,7 @@ export default function CollegeDashboardPage() {
               {/* Row 1 KPIs (PDF 9) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="college-kpis">
                 <StatTile label={t("college_dashboard.students_enrolled")} value={data.kpis.students_enrolled.value}
-                  hint={fill(t("college_dashboard.sem_branches"), { s: data.kpis.students_enrolled.semesters, b: data.kpis.students_enrolled.branches })} />
+                  hint={`${data.kpis.students_enrolled.semesters} · ${data.kpis.students_enrolled.batches} training batches`} />
                 {data.readiness_distribution.map(b => (
                   <StatTile key={b.band} label={b.label} value={b.count}
                     hint={b.percentage + "% of enrolled students"} tone={BAND_TONE[b.color] ?? "neutral"} />
@@ -127,12 +123,12 @@ export default function CollegeDashboardPage() {
                 </Card>
 
                 <Card padded={false} className="lg:col-span-7">
-                  <CardHeader className="px-5 pt-5" title={t("college_dashboard.branch_readiness")}
-                    subtitle={fill(t("college_dashboard.branch_count"), { n: data.branch_readiness.length })} />
-                  <Table data-testid="branch-table">
+                  <CardHeader className="px-5 pt-5" title="Batch readiness"
+                    subtitle="Affiliated students only" />
+                  <Table data-testid="batch-table">
                     <THead>
                       <tr>
-                        <Th>{t("college_dashboard.branch")}</Th>
+                        <Th>Training batch</Th>
                         <Th align="right">{t("college_dashboard.students_col")}</Th>
                         <Th align="right">{t("college_dashboard.attendance")}</Th>
                         <Th align="right">{t("college_dashboard.avg_score")}</Th>
@@ -140,9 +136,9 @@ export default function CollegeDashboardPage() {
                       </tr>
                     </THead>
                     <tbody>
-                      {data.branch_readiness.map((b) => (
-                        <Tr key={b.branch_id} className="hover:bg-surface-2">
-                          <Td className="font-medium">{b.branch}</Td>
+                      {data.batch_readiness.map((b) => (
+                        <Tr key={b.batch_id??"unassigned"} className="hover:bg-surface-2">
+                          <Td className="font-medium">{b.batch}<div className="text-caption text-muted">{b.program ?? (b.legacy?"Legacy batch":"Not allocated")}</div></Td>
                           <Td align="right">{b.students}</Td>
                           <Td align="right">{b.attendance}%</Td>
                           <Td align="right" className="font-medium">{b.avg_score ?? "Not evaluated"}</Td>
@@ -156,7 +152,7 @@ export default function CollegeDashboardPage() {
 
               <div className="grid gap-4 md:grid-cols-2">
                 <Card>
-                  <CardHeader title="Placement readiness" subtitle="View readiness by department, batch and student." />
+                  <CardHeader title="Placement readiness" subtitle="View readiness by training batch and student." />
                   <p className="text-body text-muted">Monitor recorded skills, scores and placement preparation. Training and batch management remain with IREP and its trainers.</p>
                   <Link href="/college/readiness" className="mt-3 inline-flex rounded-tile bg-brand px-4 py-2 text-body font-medium text-white hover:bg-brand-hover">View readiness</Link>
                 </Card>

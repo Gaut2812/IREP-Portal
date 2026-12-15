@@ -147,12 +147,11 @@ test.describe("Screen 38: mock drives (/college/drives)", () => {
 });
 
 test.describe("Screen 39: placement readiness (/college/readiness)", () => {
-  test("drill down college, branch, batch to students: score, band and change only", { tag: ["@L34", "@L35"] }, async ({ page }) => {
+  test("drill down college and training batch to students: score, band and change only", { tag: ["@L34", "@L35"] }, async ({ page }) => {
     await loginAs(page, "college");
     await page.goto("/college/readiness");
     await expect(page.getByTestId("avg-score")).not.toHaveText("–");
-    await page.getByTestId("group-br_aids").click();
-    await expect(page.getByTestId("readiness-path")).toContainText("AI & DS");
+    await expect(page.getByTestId("group-br_aids")).toHaveCount(0);
     await page.getByTestId("group-bat_aids_s5_aids").click();
     const priya = page.getByTestId("readiness-student").filter({ hasText: "Priya R" });
     await expect(priya).toBeVisible();
@@ -166,7 +165,7 @@ test.describe("Screen 39: placement readiness (/college/readiness)", () => {
     await page.goto("/college/readiness");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { level: 1, name: "Placement readiness" })).toBeVisible();
-    await expect(page.getByTestId("readiness-groups")).toContainText("By branch");
+    await expect(page.getByTestId("readiness-groups")).toContainText("By training batch");
   });
 
   test("blocks the parent role", async ({ page }) => {

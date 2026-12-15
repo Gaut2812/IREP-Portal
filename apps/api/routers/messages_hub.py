@@ -83,7 +83,7 @@ def _ago(dt: datetime.datetime) -> str:
 def _thread_for(db: Session, thread_id: str, user: TokenPayload) -> TrainerDirectThread:
     """Only the trainer and the contact of a thread may see it; anyone else gets 404."""
     t = db.execute(select(TrainerDirectThread).filter_by(id=thread_id, college_id=user.college_id)).scalar_one_or_none()
-    if not t or user.sub not in (t.trainer_user_id, t.contact_user_id):
+    if not t or t.contact_category == "College" or user.sub not in (t.trainer_user_id, t.contact_user_id):
         raise HTTPException(status_code=404, detail="Thread not found")
     return t
 

@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import case, distinct, or_, select
+from sqlalchemy import case, distinct, or_, select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -114,6 +114,9 @@ def trainer_week(week: Optional[datetime.date] = None, current_user: TokenPayloa
 @router.post("/trainer/schedule/requests", status_code=status.HTTP_201_CREATED)
 def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
+    # Serialize scheduling changes within the existing tenant before checking clashes.
+    from models.schema import College
+    db.execute(update(College).where(College.id==current_user.college_id).values(id=College.id))
     mine = set(get_trainer_batch_ids(trainer, db))
     session = None
     if req.kind == "new":
@@ -126,21 +129,30 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
         session = db.execute(select(SessionItem).where(SessionItem.id == req.session_id, SessionItem.college_id == current_user.college_id)).scalar_one_or_none()
         if session is None or session.batch_id not in mine:
             raise HTTPException(status_code=404, detail="Session not found in your batches")
-        if session.status == CANCELLED:
-            raise HTTPException(status_code=409, detail="This session is already cancelled")
+        if session.status == CANCELLED or session.scheduled_start <= datetime.datetime.now():
+            raise HTTPException(status_code=409, detail="Only future, non-cancelled sessions may be changed")
+        if db.scalar(select(LiveMeeting.id).where(LiveMeeting.session_id==session.id, LiveMeeting.started_at.is_not(None))):
+            raise HTTPException(409,"A started session cannot be changed")
         batch_id = session.batch_id
     if req.kind in ("new", "reschedule"):
         if not req.start or not req.end:
             raise HTTPException(status_code=422, detail="Give the start and end time")
+        if req.start.tzinfo is not None or req.end.tzinfo is not None:
+            raise HTTPException(422,"Use the existing campus-local date and time format")
         minutes = (req.end - req.start).total_seconds() / 60
         if not (MIN_MINUTES <= minutes <= MAX_MINUTES):
             raise HTTPException(status_code=422, detail=f"A session lasts {MIN_MINUTES} to {MAX_MINUTES} minutes")
         if req.start < datetime.datetime.now():
             raise HTTPException(status_code=422, detail="The new time is in the past")
+    batch = db.get(Batch,batch_id)
+    if not batch or batch.college_id != current_user.college_id or not batch.is_active:
+        raise HTTPException(409,"Choose an active assigned batch")
+    if len(req.reason.strip()) < 5:
+        raise HTTPException(422,"Enter a reason of at least five characters")
     if req.kind == "substitute":
         sub = db.execute(select(Trainer).where(Trainer.id == req.substitute_trainer_id, Trainer.college_id == current_user.college_id)).scalar_one_or_none()
-        if sub is None or sub.id == trainer.id:
-            raise HTTPException(status_code=404, detail="Substitute trainer not found in your college")
+        if sub is None or sub.id == trainer.id or batch_id not in get_trainer_batch_ids(sub,db) or not db.scalar(select(User.id).where(User.id==sub.user_id,User.is_active.is_(True),User.role=="trainer")):
+            raise HTTPException(status_code=404, detail="Substitute must be an active trainer assigned to this batch")
     if db.execute(select(ScheduleChangeRequest.id).where(ScheduleChangeRequest.session_id == req.session_id, ScheduleChangeRequest.status == "pending")).first() and req.session_id:
         raise HTTPException(status_code=409, detail="This session already has a pending change")
     r = ScheduleChangeRequest(id=f"scr_{uuid.uuid4().hex[:16]}", college_id=current_user.college_id, kind=req.kind, batch_id=batch_id,
@@ -152,12 +164,9 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
     db.flush()
     r.clashes = _clashes_for(db, r)
     record_audit(db, current_user, "schedule.change_proposed", "schedule_request", r.id, {"kind": r.kind, "clashes": len(r.clashes)})
-    for admin_id in db.execute(select(User.id).where(User.college_id == current_user.college_id, User.role == "college_admin",
-                                                     User.is_active.is_(True))).scalars():
-        notify_user(db, admin_id, "Schedule change to approve", r.reason, title_ta="ஒப்புதலுக்கு அட்டவணை மாற்றம்", kind="approval",
-                    link="/college/timetable", college_id=current_user.college_id)
-    db.commit()
-    return {"id": r.id, "status": r.status, "clashes": r.clashes}
+    # Trainer owns the timetable. Reuse the original session/notification transaction.
+    return _apply_change(db, r, current_user, override=False)
+
 
 
 # ---------------------------------------------------------------------------
@@ -196,12 +205,17 @@ def _pending(db: Session, user: TokenPayload, request_id: str) -> ScheduleChange
 
 
 def _batch_student_users(db: Session, batch_id: str):
-    return list(db.execute(select(Student.user_id).where(Student.batch_id == batch_id)).scalars())
+    batch=db.get(Batch,batch_id)
+    if not batch:return []
+    return list(db.scalars(select(Student.user_id).join(User,User.id==Student.user_id).where(Student.batch_id==batch_id,Student.college_id==batch.college_id,User.college_id==batch.college_id,User.role=="student",User.is_active.is_(True)).distinct()))
 
 
 @router.post("/college/schedule-requests/{request_id}/approve")
 def approve(request_id: str, override: bool = Query(False), current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
     r = _pending(db, current_user, request_id)
+    return _apply_change(db,r,current_user,override)
+
+def _apply_change(db: Session, r: ScheduleChangeRequest, current_user: TokenPayload, override: bool=False):
     clashes = _clashes_for(db, r)
     if clashes and not override:
         db.rollback()
@@ -243,7 +257,7 @@ def approve(request_id: str, override: bool = Query(False), current_user: TokenP
                  {"kind": r.kind, "session_id": r.session_id, "override": bool(clashes), "clashes": clashes})
     t = db.get(Trainer, r.requested_by_trainer_id)
     if t:
-        notify_user(db, t.user_id, "Schedule change approved", f"{r.kind}: {s.title if s else ''}", title_ta="அட்டவணை மாற்றம் ஏற்கப்பட்டது",
+        notify_user(db, t.user_id, "Schedule updated", f"{r.kind}: {s.title if s else ''}", title_ta="அட்டவணை மாற்றம் ஏற்கப்பட்டது",
                     kind="approval", link="/trainer/schedule", college_id=r.college_id)
     if r.kind in ("new", "reschedule", "cancel"):           # students see it on 08 and are told (flow step 5)
         title = {"new": "New class", "reschedule": "Class moved", "cancel": "Class cancelled"}[r.kind]

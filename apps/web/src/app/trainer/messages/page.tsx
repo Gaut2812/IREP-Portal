@@ -22,7 +22,7 @@ interface ModItem { id: string; group: string; reason: string; author: string; s
 interface Delivery { students: number; parents: number; parents_sms: number; total_recipients: number }
 interface BroadcastRow { id: string; title: string; audience: string; delivery: Delivery; time: string }
 
-const CATS = ["All", "Parents", "College", "Groups"] as const;
+const CATS = ["All", "Parents", "Groups"] as const;
 
 function fill(template: string, vars: Record<string, string | number>) {
   return Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), template);
@@ -52,6 +52,16 @@ export default function TrainerMessageHubPage() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const [groupName,setGroupName]=useState("");
+  const [groupBatch,setGroupBatch]=useState("");
+  const [creatingGroup,setCreatingGroup]=useState(false);
+  async function createGroup(e:React.FormEvent){
+    e.preventDefault();if(creatingGroup||!groupName.trim()||!groupBatch)return;
+    setCreatingGroup(true);
+    try{const result=await fetchApi<{id:string}>("/trainer/groups",{method:"POST",body:JSON.stringify({name:groupName.trim(),batch_id:groupBatch})});
+      setCategory("Groups");const data=await fetchApi<{threads:ThreadRow[]}>("/trainer/threads?category=Groups");setThreads(data.threads);setSelected(data.threads.find(t=>t.id===result.id)||null);setGroupName("");setToast({text:"Group created for the assigned students.",ok:true});
+    }catch(err:any){setToast({text:err?.detail||"Could not create group",ok:false});}finally{setCreatingGroup(false);}
+  }
 
   const loadThreads = useCallback(async () => {
     try {
@@ -81,6 +91,7 @@ export default function TrainerMessageHubPage() {
       if (row.kind === "group") {
         const res = await fetchApi<{ messages: GroupMsg[] }>(`/groups/${row.id}/messages`);
         setGroupMsgs(res.messages.slice(-30)); setDetail(null);
+        setThreads(prev=>prev.map(x=>x.id===row.id?{...x,unread:0}:x));
       } else {
         const res = await fetchApi<ThreadDetail>(`/threads/${row.id}/messages${tamil ? "?lang=ta" : ""}`);
         setDetail(res); setGroupMsgs(null);
@@ -98,12 +109,12 @@ export default function TrainerMessageHubPage() {
   useEffect(() => { setShowCard(false); }, [selected?.id]);
 
   useEffect(() => {
-    if (!selected || selected.kind !== "thread") return;
+    if (!selected) return;
     const id = setInterval(() => loadSelected(selected, showTamil), 10000);
     let ws: WebSocket | null = null;
     if (token && !token.startsWith("mock")) {
       try {
-        ws = new WebSocket(`${WS_BASE}/ws/threads/${selected.id}?token=${encodeURIComponent(token)}`);
+        ws = new WebSocket(`${WS_BASE}/ws/${selected.kind === "group" ? "groups" : "threads"}/${selected.id}?token=${encodeURIComponent(token)}`);
         ws.onmessage = () => loadSelected(selected, showTamil);
       } catch { /* polling only */ }
     }
@@ -171,6 +182,11 @@ export default function TrainerMessageHubPage() {
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("hub.title")}>
         <HowItWorks topic="moderation" steps={5} className="mb-4 max-w-6xl" />
+        <form onSubmit={createGroup} className="mb-4 bg-white rounded-card border border-line p-3 flex flex-wrap items-end gap-2">
+          <label className="text-xs font-semibold">Group name<input required maxLength={128} value={groupName} onChange={e=>setGroupName(e.target.value)} className="block mt-1 rounded-tile border border-line p-2 text-xs" placeholder="Python doubts"/></label>
+          <label className="text-xs font-semibold">Assigned batch<select required value={groupBatch} onChange={e=>setGroupBatch(e.target.value)} className="block mt-1 rounded-tile border border-line p-2 text-xs"><option value="">Select batch</option>{batches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+          <button disabled={creatingGroup||!groupName.trim()||!groupBatch} className="rounded-tile bg-brand text-white px-3 py-2 text-xs font-semibold disabled:opacity-50">Create group</button>
+        </form>
         {loading && <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 max-w-7xl mx-auto animate-pulse" aria-busy="true" aria-label={t("hub.loading")}><div className="lg:col-span-3 h-96 bg-white rounded-card" /><div className="lg:col-span-6 h-96 bg-white rounded-card" /><div className="lg:col-span-3 h-96 bg-white rounded-card" /></div>}
 
         {!loading && error && (
@@ -229,7 +245,7 @@ export default function TrainerMessageHubPage() {
                       </p>
                     </div>
                     {th?.child && <button onClick={() => setShowCard(!showCard)} aria-expanded={showCard} className="px-3 py-1 bg-line-soft hover:bg-line text-brand text-xs font-semibold rounded-tile border border-line-strong flex-shrink-0" data-testid="progress-toggle">{t("hub.progress")}</button>}
-                    {selected.kind === "group" && <Link href="/student/discussions" className="px-3 py-1 bg-line-soft text-brand text-xs font-semibold rounded-tile border border-line-strong flex items-center gap-1 flex-shrink-0"><ExternalLink className="w-3 h-3" />{t("hub.open_group")}</Link>}
+                    {false && selected.kind === "group" && <Link href="/student/discussions" className="px-3 py-1 bg-line-soft text-brand text-xs font-semibold rounded-tile border border-line-strong flex items-center gap-1 flex-shrink-0"><ExternalLink className="w-3 h-3" />{t("hub.open_group")}</Link>}
                     {showCard && th?.child && (
                       <div className="absolute right-3 top-full mt-1 z-10 bg-white border border-line rounded-card shadow-pop p-3 text-xs w-60 space-y-1" data-testid="progress-card">
                         <div className="font-semibold text-ink">{th.child.name}</div>

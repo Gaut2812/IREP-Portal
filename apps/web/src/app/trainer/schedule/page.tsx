@@ -50,10 +50,10 @@ export default function TrainerSchedulePage() {
     const end = new Date(start.getTime() + Number(form.minutes) * 60000);
     const local = (d: Date) => `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:00`;
     const body: Record<string, unknown> = { kind: form.kind, reason: form.reason.trim() };
-    if (form.kind === "new") Object.assign(body, { batch_id: form.batch_id || data?.my_batches[0]?.id, title: form.title.trim(), start: local(start), end: local(end), room: form.room.trim() || null });
-    else body.session_id = form.session_id || upcoming[0]?.id;
+    if (form.kind === "new") Object.assign(body, { batch_id: form.batch_id, title: form.title.trim(), start: local(start), end: local(end), room: form.room.trim() || null });
+    else body.session_id = form.session_id;
     if (form.kind === "reschedule") Object.assign(body, { start: local(start), end: local(end), room: form.room.trim() || null });
-    if (form.kind === "substitute") body.substitute_trainer_id = form.substitute_trainer_id || data?.substitutes[0]?.id;
+    if (form.kind === "substitute") body.substitute_trainer_id = form.substitute_trainer_id;
     setBusy(true);
     try {
       const r = await fetchApi<{ clashes: Clash[] }>("/trainer/schedule/requests", { method: "POST", body: JSON.stringify(body) });
@@ -78,7 +78,7 @@ export default function TrainerSchedulePage() {
           {data && <WeekView week={data.week} sessions={data.sessions} onWeek={setWeek} />}
 
           <form onSubmit={submit} noValidate className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="proposal-form">
-            <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><CalendarPlus className="w-4 h-4 text-brand" />{t("schedule.propose")}</h2>
+            <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><CalendarPlus className="w-4 h-4 text-brand" />Manage class schedule</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
               <select className={cls} value={form.kind} data-testid="proposal-kind" onChange={(e) => setForm({ ...form, kind: e.target.value })} aria-label={t("schedule.kind")}>
                 {["new", "reschedule", "cancel", "substitute"].map((k) => <option key={k} value={k}>{t(`schedule.kind_${k}`)}</option>)}
@@ -86,12 +86,14 @@ export default function TrainerSchedulePage() {
               {form.kind === "new" ? (
                 <>
                   <select className={cls} value={form.batch_id} data-testid="proposal-batch" onChange={(e) => setForm({ ...form, batch_id: e.target.value })} aria-label={t("schedule.batch")}>
+                    <option value="">Select batch</option>
                     {data?.my_batches.map((b) => <option key={b.id} value={b.id}>{b.short_name}</option>)}
                   </select>
                   <input className={`${cls} md:col-span-2`} placeholder={t("schedule.title")} value={form.title} data-testid="proposal-title" onChange={(e) => setForm({ ...form, title: e.target.value })} />
                 </>
               ) : (
                 <select className={`${cls} md:col-span-3`} value={form.session_id} data-testid="proposal-session" onChange={(e) => setForm({ ...form, session_id: e.target.value })} aria-label={t("schedule.session")}>
+                  <option value="">Select class</option>
                   {upcoming.map((s) => <option key={s.id} value={s.id}>{s.start.slice(0, 16).replace("T", " ")} · {s.batch} · {s.title}</option>)}
                 </select>
               )}
@@ -107,19 +109,20 @@ export default function TrainerSchedulePage() {
               )}
               {form.kind === "substitute" && (
                 <select className={`${cls} md:col-span-2`} value={form.substitute_trainer_id} onChange={(e) => setForm({ ...form, substitute_trainer_id: e.target.value })} aria-label={t("schedule.substitute")}>
+                  <option value="">Select substitute</option>
                   {data?.substitutes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               )}
               <input className={`${cls} md:col-span-3`} placeholder={t("schedule.reason")} value={form.reason} data-testid="proposal-reason" onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-              <button type="submit" disabled={busy} data-testid="proposal-send" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("schedule.send")}</button>
+              <button type="submit" disabled={busy} data-testid="proposal-send" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">Save schedule</button>
             </div>
             {lastClashes && (lastClashes.length ? (
               <div className="p-2 rounded-tile bg-warning-faint border border-warning-line"><p className="text-caption font-semibold text-warning">{t("schedule.sent_with_clashes")}</p><ClashList clashes={lastClashes} /></div>
-            ) : <p className="text-caption text-success font-semibold" data-testid="proposal-sent">{t("schedule.sent")}</p>)}
+            ) : <p className="text-caption text-success font-semibold" data-testid="proposal-sent">Schedule saved. Assigned students can see the updated class.</p>)}
           </form>
 
           <section className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="my-requests">
-            <h2 className="text-sm font-semibold text-ink">{t("schedule.my_requests")}</h2>
+            <h2 className="text-sm font-semibold text-ink">Schedule history</h2>
             {data?.requests.length === 0 && <p className="text-xs text-muted">{t("schedule.no_requests")}</p>}
             <ul className="divide-y divide-line-soft text-xs">
               {data?.requests.map((r) => (

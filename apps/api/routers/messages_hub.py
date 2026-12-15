@@ -135,17 +135,23 @@ def trainer_threads(category: str = "All", current_user: TokenPayload = Depends(
         raise HTTPException(status_code=422, detail="Unknown category")
     threads = db.execute(select(TrainerDirectThread).filter_by(trainer_user_id=current_user.sub, college_id=current_user.college_id)).scalars().all()
     unread = _unread(db, [t.id for t in threads], current_user.sub)
-    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads if category in ("All", t.contact_category)]
+    rows = [_thread_row(db, t, current_user.sub, unread, True) for t in threads if t.contact_category != "College" and category in ("All", t.contact_category)]
     rows.sort(key=lambda r: r["sort"], reverse=True)
 
     groups = []
     if category in ("All", "Groups"):
         gids = db.execute(select(GroupMember.group_id).filter_by(user_id=current_user.sub, role="moderator")).scalars().all()
         for g in db.execute(select(DiscussionGroup).where(DiscussionGroup.id.in_(gids or ["_"]), DiscussionGroup.college_id == current_user.college_id)).scalars().all():
-            last = db.execute(select(GroupMessage).filter_by(group_id=g.id).order_by(GroupMessage.created_at.desc())).scalars().first()
+            from routers.discussions import _membership
+            try:_, membership=_membership(db,g.id,current_user)
+            except HTTPException:continue
+            last = db.execute(select(GroupMessage).where(GroupMessage.group_id==g.id,GroupMessage.is_removed.is_(False),GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
+            unread_q=select(func.count(GroupMessage.id)).where(GroupMessage.group_id==g.id,GroupMessage.sender_user_id!=current_user.sub,GroupMessage.is_removed.is_(False),GroupMessage.deleted_at.is_(None))
+            if membership.last_read_at:unread_q=unread_q.where(GroupMessage.created_at>membership.last_read_at)
+            group_unread=db.scalar(unread_q)
             members = db.execute(select(func.count(GroupMember.id)).filter_by(group_id=g.id, role="member")).scalar_one()
             groups.append({"id": g.id, "kind": "group", "name": g.name, "category": "Groups", "role_chip": f"Group · {members}", "avatar": g.name[:2].upper(),
-                           "unread": 0, "last_message": (last.message_text if last and not last.is_removed else "") or "", "time": _when(last.created_at if last else None),
+                           "unread": group_unread, "last_message": (last.message_text if last and not last.is_removed else "") or "", "time": _when(last.created_at if last else None),
                            "sort": (last.created_at if last else g.created_at).isoformat()})
         groups.sort(key=lambda r: r["sort"], reverse=True)
     return {"threads": rows + groups, "permission_matrix": MATRIX, "moderation_open": len(_open_reports(db, current_user))}

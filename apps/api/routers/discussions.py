@@ -53,8 +53,15 @@ class ThreadIn(BaseModel):
 def _membership(db: Session, group_id: str, user: TokenPayload) -> tuple:
     g = db.execute(select(DiscussionGroup).filter_by(id=group_id, college_id=user.college_id)).scalar_one_or_none()
     m = db.execute(select(GroupMember).filter_by(group_id=group_id, user_id=user.sub)).scalar_one_or_none() if g else None
-    if not g or not m:
+    if not g or not m or m.college_id != user.college_id or normalize_role(user.role) not in GROUP_ROLES:
         raise HTTPException(status_code=404, detail="Group not found")
+    if g.batch_id and g.kind == "batch":
+        if normalize_role(user.role)=="student":
+            valid=db.scalar(select(Student.id).where(Student.user_id==user.sub,Student.college_id==g.college_id,Student.batch_id==g.batch_id))
+        else:
+            trainer=get_trainer_for_user(user,db)
+            valid=g.batch_id in get_trainer_batch_ids(trainer,db)
+        if not valid:raise HTTPException(404,"Group not found")
     return g, m
 
 
@@ -128,7 +135,7 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     trainer = get_trainer_for_user(current_user, db)
     cid = trainer.college_id
     batch = db.get(Batch, req.batch_id)
-    if not batch or batch.college_id != cid or batch.id not in get_trainer_batch_ids(trainer, db):
+    if not batch or not batch.is_active or batch.college_id != cid or batch.id not in get_trainer_batch_ids(trainer, db):
         raise HTTPException(status_code=404, detail="Assigned batch not found")
     name = req.name.strip()
     if not name:
@@ -151,6 +158,8 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     record_audit(db, current_user, "chat.group_created", "discussion_group", group.id,
                  {"batch_id": batch.id, "student_count": len(students)})
     group_id = group.id
+    for uid in students:
+        notify_user(db,uid,"New discussion group",name,kind="message",link="/student/discussions")
     db.commit()
     return {"id": group_id}
 
@@ -164,6 +173,8 @@ def list_groups(current_user: TokenPayload = Depends(require_role(GROUP_ROLES)),
     order = ["batch", "track_doubts", "daily_dsa", "team", "announcements", "gd"]
     out = []
     for g, m in sorted(rows, key=lambda r: (order.index(r[0].kind) if r[0].kind in order else 99, r[0].name)):
+        try:_membership(db,g.id,current_user)
+        except HTTPException:continue
         last = db.execute(select(GroupMessage).where(GroupMessage.group_id == g.id, GroupMessage.is_removed.is_(False),
                                                      GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
         unread_q = select(func.count(GroupMessage.id)).where(GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub)

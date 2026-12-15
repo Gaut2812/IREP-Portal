@@ -34,3 +34,6 @@ College sidebar now retains Overview, Placement Readiness and Recruitment Reques
 
 ## Employer notifications
 Restored the original notification bell and shared notification centre for employer accounts, with unread counts refreshed every 30 seconds while visible and on window focus. Recruitment creation, college decisions, student responses, withdrawal and verification create in-app notifications in the existing transaction. Notification API access is limited to personal endpoints; no additional data tables or external delivery providers required. The explicit local demo seed adds a single idempotent welcome notification. Tests added; runtime execution remains pending.
+
+## Cross-role continuation: schedule and messaging
+Trainer schedule changes now apply directly to original SessionItem records and notify assigned active students; clashes and past/started session edits are rejected. Existing pending college approvals are not automatically applied. Trainer Messages now creates assigned-batch groups, receives group WebSocket updates with polling fallback, and displays unread group counts. Old college chat category is removed from the trainer list. Batch-specific group access rechecks current membership. No schema changes. Same-college training scope remains until broader authorization migration. Actual browser, provider and full test execution pending.

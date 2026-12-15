@@ -59,18 +59,40 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
     await expect(page.getByTestId("assess-tab-tests")).toHaveAttribute("aria-selected", "true");
   });
 
-  test("the weekly DSA widget opens the trainer's view of a problem, not the student's", async ({ page }) => {
-    await loginAs(page, "trainer");
+  test("Active Batches opens the authorized batch list and its roster", async ({ page }) => {
+    const { token } = await loginAs(page, "trainer");
+    const response = await page.request.get(`${API}/trainer/batches`, { headers: bearer(token) });
+    expect(response.ok()).toBeTruthy();
+    const { batches } = await response.json() as { batches: { id: string; short_name: string; students: number }[] };
+    expect(batches.length).toBeGreaterThan(0);
+    const codingRequests: string[] = [];
+    page.on("request", request => {
+      if (request.url().includes("/trainer/coding-problems")) codingRequests.push(request.url());
+    });
     await page.goto("/trainer");
-    const open = page.getByTestId("trainer-dsa-widget").getByRole("link").first();
-    await expect(open).toHaveAttribute("href", /^\/trainer\/assessments\?problem=/);
+    const active = page.getByTestId("active-batches-link");
+    await expect(active).toHaveAttribute("href", "/trainer/batches");
+    await expect(active).toContainText(String(batches.length));
+    await expect(page.getByTestId("trainer-dsa-widget")).toHaveCount(0);
+    await expect(page.getByText("Weekly DSA Curriculum", { exact: false })).toHaveCount(0);
+    expect(codingRequests).toEqual([]);
+    await active.click();
+    await expect(page).toHaveURL(/\/trainer\/batches\/?$/);
+    const cards = page.getByTestId("batch-cards").getByRole("button");
+    await expect(cards).toHaveCount(batches.length);
+    const first = page.getByTestId(`batch-card-${batches[0].short_name}`).first();
+    await expect(first).toBeVisible();
+    await first.click();
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("roster-table")).toBeVisible();
+    await expect(page.getByTestId("roster-row")).toHaveCount(batches[0].students);
   });
 
   test("trainer dashboard scrolls internally without scrolling the document", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.setViewportSize({ width: 1440, height: 600 });
     await loginAs(page, "trainer");
     await page.goto("/trainer");
-    await expect(page.getByTestId("trainer-dsa-widget")).toBeVisible();
+    await expect(page.getByTestId("quick-actions")).toBeVisible();
     const content = page.getByTestId("app-scroll");
     await expect.poll(() => content.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
     const bar = page.getByTestId("top-bar");

@@ -102,7 +102,9 @@ def test_minor_request_then_parent_approves_with_fresh_otp_sign_in():
     assert client.get("/api/v1/consent", headers=VINOTH).json()["purposes"]["ai_hints"]["effective"] is True
 
 
-def test_study_buddy_waits_for_the_parent_for_a_minor_in_english_and_tamil():
+def test_study_buddy_waits_for_the_parent_for_a_minor_in_english_and_tamil(monkeypatch):
+    from routers import study_buddy
+    monkeypatch.setattr(study_buddy, "provider_configured", lambda: True)
     r = client.post("/api/v1/student/buddy/ask", json={"question": "What is a linked list?"}, headers=VINOTH)
     assert r.status_code == 403 and r.json()["detail"]["code"] == "parental_consent_required"
     assert "18" in r.json()["detail"]["message_ta"]

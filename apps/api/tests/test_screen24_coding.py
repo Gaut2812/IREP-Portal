@@ -90,7 +90,7 @@ def test_run_sample_code_empty_code(db, student_user):
     result = student.run_code_sample("prob_connected_components", req=req, current_user=student_user, db=db)
     assert result["status"] == "Compile Error"
 
-def test_submit_code_persistence_and_scoring(db, student_user):
+def test_submit_code_persistence_and_scoring(db, student_user, stub_judge0_result):
     """Test submitting solution, saving submission, and updating student readiness score."""
     import datetime
     from sqlalchemy import update

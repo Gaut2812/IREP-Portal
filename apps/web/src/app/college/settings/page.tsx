@@ -8,7 +8,6 @@ import { downloadWithAuth } from "@/components/admin/AuditTabs";
 import { useLanguage } from "@/lib/LanguageContext";
 import { API_BASE, ApiError, authHeaders, fetchApi } from "@/lib/api";
 import { InviteLinkBox, InvitationsPanel, type InviteResult } from "@/components/invitations/Invitations";
-import { ProfileRequests } from "@/components/college/ProfileRequests";
 import { Copy, FileDown, Palette, Users } from "lucide-react";
 
 interface CollegeUser { id: string; name: string; email: string; phone: string | null; role: "college_admin" | "placement_officer"; is_active: boolean; is_me: boolean }
@@ -173,7 +172,6 @@ export default function CollegeSettingsPage() {
           </form>
 
           {/* Student profile change requests (L44) */}
-          <ProfileRequests />
 
           {/* Data requests (L27 -> screen 48) */}
           <section className="bg-white rounded-card border border-line p-4 space-y-3" data-testid="requests-section">

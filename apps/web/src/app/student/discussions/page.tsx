@@ -165,7 +165,7 @@ export default function DiscussionGroupsPage() {
   const isModerator = thread?.me.role === "moderator";
 
   return (
-    <RoleGuard allowedRoles={["student", "trainer"]}>
+    <RoleGuard allowedRoles={["student"]}>
       <AppShell pageTitle={t("discussions.title")}>
         <div className="space-y-6 max-w-7xl mx-auto lg:h-[calc(100vh-120px)] flex flex-col" data-testid="discussions">
           <div className="bg-warning-soft border border-warning-line p-3 rounded-card flex items-center gap-2.5 text-xs text-warning flex-shrink-0">

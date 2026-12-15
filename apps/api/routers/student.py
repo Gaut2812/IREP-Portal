@@ -835,10 +835,10 @@ def _test_deadline(test: PracticeTest) -> Optional[datetime.datetime]:
 
 
 def _release_answer_key(test: PracticeTest, now: datetime.datetime) -> bool:
-    if not test.batch_ids:
+    if not test.single_attempt:
         return True
     deadline = _test_deadline(test)
-    return test.status != "published" or (deadline is not None and now >= deadline)
+    return deadline is not None and now >= deadline
 
 
 def _credit_pause(db: Session, attempt: TestAttempt, now: datetime.datetime) -> int:
@@ -918,7 +918,7 @@ def start_or_resume_attempt(
             **_attempt_rules(db, active_attempt),
         }
 
-    if test.batch_ids and db.scalar(select(TestAttempt.id).where(
+    if test.single_attempt and db.scalar(select(TestAttempt.id).where(
         TestAttempt.test_id == test.id, TestAttempt.student_id == student.id,
     ).limit(1)):
         raise HTTPException(409, "This assessment allows one attempt")
@@ -1391,7 +1391,9 @@ def _lab_card(db: Session, student: Student, lab: VirtualLabItem, running: Optio
         elig = {"label": lab.category, "type": "red"}
     else:
         elig = {"label": f"Sem {lab.min_semester}+", "type": "blue"}
-    if lab.meter == "cloud_credits":
+    if locked and locked[0] == "provider_unavailable":
+        status = {"label": "Unavailable", "type": "red"}
+    elif lab.meter == "cloud_credits":
         left = max(0, round(100 * (1 - usage(db, student, "cloud_credits", period_of(now)) / quota_for("cloud_credits"))))
         status = {"label": f"Credits: {left}%", "type": "amber" if left < 80 else "green"}
     elif lab.requires_approval and (not approval or approval.status != "approved"):

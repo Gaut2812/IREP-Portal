@@ -51,9 +51,17 @@ def uid(prefix):
 
 def active_college(db,cid):
     college=db.get(College,cid)
-    if not college or college.id==PLATFORM_TENANT or college.status!="active":
-        raise HTTPException(409,"An active college is required")
+    if not college or college.id == PLATFORM_TENANT or not db.scalar(
+        select(College.id).where(College.id == cid, registration_enabled())
+    ):
+        raise HTTPException(409, "An eligible college is required")
     return college
+
+def registration_enabled():
+    enabled = College.features["affiliation_directory"].as_boolean()
+    return and_(College.status != "suspended", or_(
+        enabled.is_(True), and_(College.status == "active", enabled.is_(None))
+    ))
 
 def department(db,cid,bid):
     branch=db.get(Branch,bid)
@@ -79,7 +87,7 @@ def transition(db,row,old,new,**values):
 
 @router.get("/registration/directory")
 def directory(db:Session=Depends(get_db)):
-    colleges=db.scalars(select(College).where(College.status=="active",College.id!=PLATFORM_TENANT).order_by(College.name)).all()
+    colleges=db.scalars(select(College).where(registration_enabled(), College.id != PLATFORM_TENANT).order_by(College.name)).all()
     branches=db.scalars(select(Branch).where(Branch.college_id.in_([c.id for c in colleges])).order_by(Branch.name)).all()
     return {"colleges":[{"id":c.id,"name":c.name} for c in colleges],
         "departments":[{"id":b.id,"college_id":b.college_id,"name":b.name} for b in branches]}

@@ -16,6 +16,7 @@ from core.tenant import get_student_for_user
 from models.schema import Course, Lesson, LessonProgress, NotificationTemplate, Student
 from services.audit import record_audit
 from services.courses import feed_skill_bar, visible_courses
+from services.readiness import refresh_readiness
 from services.notifications import notify_users
 from services.storage import get_storage
 
@@ -427,5 +428,8 @@ def complete_lesson(lesson_id: str, current_user: TokenPayload = Depends(STUDENT
         db.add(LessonProgress(id=f"lp_{uuid.uuid4().hex[:16]}", college_id=st.college_id, student_id=st.id, lesson_id=l.id))
         db.flush()
     skill = feed_skill_bar(db, st, c.skill_key)                     # L33: course progress -> dashboard skill bar
+    if existing is None:
+        db.flush()
+        refresh_readiness(db, st)
     db.commit()
     return {"lesson_id": l.id, "completed": True, "already": existing is not None, "skill_key": c.skill_key, "skill_pct": skill}

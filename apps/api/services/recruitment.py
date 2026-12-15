@@ -5,7 +5,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import select, update, delete, func, case, and_
 from sqlalchemy.orm import Session
-from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist, SessionAttendance
+from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, RecruitmentRequest, RecruitmentShortlist
 from core.security import TokenPayload, PLATFORM_TENANT
 from services.audit import record_audit
 from services.notifications import notify_user, notify_users
@@ -121,12 +121,7 @@ def profile_out(db,e,p,st):
     if p.share_readiness:
         snap=readiness.latest_snapshot(db,st)
         config=readiness.get_config(db,st.college_id)
-        weights=config.weights or readiness.DEFAULT_WEIGHTS
-        skills=readiness.student_skills(db,st)
-        has_attendance=db.scalar(select(func.count()).select_from(SessionAttendance).where(
-            SessionAttendance.student_id==st.id,SessionAttendance.college_id==st.college_id,
-            SessionAttendance.status.in_(["Present","Absent","Partial"])))
-        if snap and snap.config_version==config.version and all(k in skills for k in weights if k!="attendance") and ("attendance" not in weights or has_attendance):
+        if snap and snap.config_version == config.version and readiness.has_complete_inputs(db, st, config):
             score={"score":snap.score,"recorded_on":snap.snapshot_date.isoformat()}
     existing=db.scalar(select(RecruitmentRequest.id).where(
         RecruitmentRequest.employer_id==e.id,RecruitmentRequest.candidate_id==p.candidate_id))

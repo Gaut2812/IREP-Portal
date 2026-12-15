@@ -12199,6 +12199,207 @@
         }
       }
     },
+    "/api/v1/admin/colleges/{college_id}/directory": {
+      "get": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "College Directory",
+        "operationId": "college_directory_api_v1_admin_colleges__college_id__directory_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "Set Directory",
+        "operationId": "set_directory_api_v1_admin_colleges__college_id__directory_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectoryIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/colleges/{college_id}/directory/departments": {
+      "post": {
+        "tags": [
+          "Screen 45 · Colleges and MoU"
+        ],
+        "summary": "Create Department",
+        "operationId": "create_department_api_v1_admin_colleges__college_id__directory_departments_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/colleges/{college_id}/features": {
       "put": {
         "tags": [
@@ -25505,19 +25706,28 @@
         }
       }
     },
-    "/api/v1/college/profile-requests": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests": {
       "get": {
         "tags": [
           "Student profile"
         ],
         "summary": "College Profile Requests",
-        "operationId": "college_profile_requests_api_v1_college_profile_requests_get",
+        "operationId": "college_profile_requests_api_v1_admin_colleges__college_id__profile_requests_get",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "X-Demo-Role",
             "in": "header",
@@ -25557,20 +25767,29 @@
         }
       }
     },
-    "/api/v1/college/profile-requests/{request_id}/approve": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests/{request_id}/approve": {
       "post": {
         "tags": [
           "Student profile"
         ],
         "summary": "Approve Profile Request",
         "description": "Apply the change. Email: sign-in changes to the new address (Keycloak updated through the outbox).\nDepartment: the student's branch changes; moving them to a batch of that branch stays on screen 03.\nCollege name: a student cannot change tenant, so approving records the decision for IREP support.",
-        "operationId": "approve_profile_request_api_v1_college_profile_requests__request_id__approve_post",
+        "operationId": "approve_profile_request_api_v1_admin_colleges__college_id__profile_requests__request_id__approve_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "request_id",
             "in": "path",
@@ -25629,19 +25848,28 @@
         }
       }
     },
-    "/api/v1/college/profile-requests/{request_id}/reject": {
+    "/api/v1/admin/colleges/{college_id}/profile-requests/{request_id}/reject": {
       "post": {
         "tags": [
           "Student profile"
         ],
         "summary": "Reject Profile Request",
-        "operationId": "reject_profile_request_api_v1_college_profile_requests__request_id__reject_post",
+        "operationId": "reject_profile_request_api_v1_admin_colleges__college_id__profile_requests__request_id__reject_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
           }
         ],
         "parameters": [
+          {
+            "name": "college_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "College Id"
+            }
+          },
           {
             "name": "request_id",
             "in": "path",
@@ -26880,6 +27108,47 @@
           "reason"
         ],
         "title": "DataRequestIn"
+      },
+      "DepartmentIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Name"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{2,32}$",
+            "title": "Code"
+          },
+          "track": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 2,
+            "title": "Track"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "code",
+          "track"
+        ],
+        "title": "DepartmentIn"
+      },
+      "DirectoryIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "DirectoryIn"
       },
       "DobIn": {
         "properties": {

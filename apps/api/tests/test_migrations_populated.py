@@ -62,6 +62,6 @@ def test_a_database_on_the_old_migration_chain_is_refused_with_what_to_do(tmp_pa
         conn.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
         conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('0013_screen35_message_hub')")
         conn.commit()
-        with pytest.raises(RuntimeError, match="old migration chain.*0013_screen35_message_hub.*upgrade head"):
+        with pytest.raises(RuntimeError, match="old migration chain.*0013_screen35_message_hub.*copy-based migration"):
             command.upgrade(_cfg(conn), "head")
         assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0013_screen35_message_hub"   # untouched

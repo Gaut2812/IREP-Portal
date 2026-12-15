@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import PLATFORM_TENANT
 from models.schema import Batch, BatchTrainer, Branch, College, EmployerProfile, ProgramBatch, Student, StudentApplication, Trainer, TrainingProgram, User
-from routers.student_onboarding import active_college, department, staff_only
+from routers.student_onboarding import department, staff_only
 from services.audit import record_audit
 from services.discussion_access import add_allocated_student
 from services.notifications import notify_user
@@ -178,7 +178,7 @@ def students(search: str = Query(min_length=2, max_length=100), db: Session = De
         select(Student, User.name, College.name).join(User, User.id == Student.user_id)
         .join(College, College.id == Student.college_id)
         .where(User.role == "student", User.is_active.is_(True), User.college_id == Student.college_id,
-               College.status == "active",
+               College.status != "suspended",
                func.lower(User.name).contains(term, autoescape=True) |
                func.lower(Student.register_no).contains(term, autoescape=True))
         .order_by(User.name, Student.id).limit(50)
@@ -194,7 +194,9 @@ def allocate_student(batch_id: str, student_id: str, user=Depends(staff_only), d
     if db.execute(update(Student).where(Student.id == student_id).values(id=Student.id)).rowcount != 1:
         raise HTTPException(404, "Student not found")
     student = db.get(Student, student_id)
-    active_college(db, student.college_id)
+    college = db.get(College, student.college_id)
+    if not college or college.status == "suspended" or college.id == PLATFORM_TENANT:
+        raise HTTPException(409, "An eligible student affiliation is required")
     department(db, student.college_id, student.branch_id)
     account = db.get(User, student.user_id)
     if not account or not account.is_active or account.role != "student" or account.college_id != student.college_id:

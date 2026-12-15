@@ -11,7 +11,7 @@ import { ApiError, fetchApi } from "@/lib/api";
 import { watchMessages } from "@/lib/messageSocket";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { ThreadMessageBody, type ThreadMsg } from "@/components/messages/ThreadMessageBody";
-import { Search, Send, Languages, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users, ExternalLink } from "lucide-react";
+import { Search, Send, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users, ExternalLink } from "lucide-react";
 
 interface ThreadRow { id: string; kind: "thread" | "group"; name: string; category: string; role_chip: string; avatar: string; unread: number; last_message: string; time: string }
 interface Child { id: string; name: string; batch: string; readiness: number | null; band: string | null }
@@ -31,7 +31,7 @@ function fill(template: string, vars: Record<string, string | number>) {
 }
 
 export default function TrainerMessageHubPage() {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { token } = useAuth();
   const [category, setCategory] = useState<(typeof CATS)[number]>("All");
   const [query, setQuery] = useState("");
@@ -39,7 +39,6 @@ export default function TrainerMessageHubPage() {
   const [selected, setSelected] = useState<ThreadRow | null>(null);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [groupMsgs, setGroupMsgs] = useState<GroupMsg[] | null>(null);
-  const [showTamil, setShowTamil] = useState(false);
   const [showCard, setShowCard] = useState(false);
   const [reply, setReply] = useState("");
   const [autoTranslate, setAutoTranslate] = useState(true);
@@ -80,13 +79,13 @@ export default function TrainerMessageHubPage() {
     } catch { /* optional panel */ }
   }, []);
 
-  const loadSelected = useCallback(async (row: ThreadRow, tamil: boolean) => {
+  const loadSelected = useCallback(async (row: ThreadRow) => {
     try {
       if (row.kind === "group") {
         const res = await fetchApi<{ messages: GroupMsg[] }>(`/groups/${row.id}/messages`);
         setGroupMsgs(res.messages.slice(-30)); setDetail(null);
       } else {
-        const res = await fetchApi<ThreadDetail>(`/threads/${row.id}/messages${tamil ? "?lang=ta" : ""}`);
+        const res = await fetchApi<ThreadDetail>(`/threads/${row.id}/messages?lang=en`);
         setDetail(res); setGroupMsgs(null);
         setThreads((prev) => prev.map((x) => (x.id === row.id ? { ...x, unread: 0 } : x)));
       }
@@ -104,15 +103,15 @@ export default function TrainerMessageHubPage() {
       .catch(() => { if (current) setToast({ text: "Unable to load batches for group creation.", ok: false }); });
     return () => { current = false; };
   }, []);
-  useEffect(() => { if (selected) loadSelected(selected, showTamil); }, [selected?.id, showTamil, loadSelected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selected) loadSelected(selected); }, [selected?.id, loadSelected]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [detail?.messages.length, groupMsgs?.length]);
   useEffect(() => { setShowCard(false); }, [selected?.id]);
 
   useEffect(() => {
     if (!selected) return;
-    const id = setInterval(() => loadSelected(selected, false), 10000);
+    const id = setInterval(() => loadSelected(selected), 10000);
     const kind = selected.kind === "group" ? "groups" : "threads";
-    const stop = watchMessages(`/ws/${kind}/${selected.id}`, token, () => void loadSelected(selected, false));
+    const stop = watchMessages(`/ws/${kind}/${selected.id}`, token, () => void loadSelected(selected));
     return () => { clearInterval(id); stop(); };
   }, [selected, token, loadSelected]);
 
@@ -135,7 +134,7 @@ export default function TrainerMessageHubPage() {
         await fetchApi(`/threads/${selected.id}/messages`, { method: "POST", body: JSON.stringify({ text: reply.trim(), auto_translate: autoTranslate }) });
       }
       setReply("");
-      await loadSelected(selected, showTamil);
+      await loadSelected(selected);
       loadThreads();
     } catch (err: any) {
       setToast({ text: err?.detail || t("hub.send_failed"), ok: false });
@@ -271,19 +270,13 @@ export default function TrainerMessageHubPage() {
                       </div>
                     )}
                   </div>
-                  {selected.kind === "thread" && (
-                    <div className="bg-brand-soft border-b border-brand-line px-4 py-1.5 flex items-center justify-between text-xs text-info flex-shrink-0">
-                      <span className="flex items-center gap-1.5 font-medium"><Languages className="w-3.5 h-3.5 text-brand" />{t("hub.translate_available")}</span>
-                      <button onClick={() => setShowTamil(!showTamil)} aria-pressed={showTamil} className="text-caption font-semibold underline hover:text-info" data-testid="toggle-tamil">{showTamil ? t("hub.show_original") : t("hub.show_tamil")}</button>
-                    </div>
-                  )}
                   <div className="flex-1 overflow-y-auto p-4 space-y-3.5" data-testid="messages">
                     {detail && detail.messages.length === 0 && <p className="text-xs text-muted text-center py-10">{t("hub.no_messages")}</p>}
                     {detail?.messages.map((m) => (
                       <div key={m.id} className={`flex flex-col ${m.is_mine ? "items-end" : "items-start"}`}>
                         <div className={`max-w-[80%] p-3.5 rounded-card text-xs space-y-1 ${m.is_mine ? "bg-brand text-white" : "bg-line-soft text-ink"}`}>
                           {m.translated && !m.deleted && <p className={`text-caption italic ${m.is_mine ? "text-white/70" : "text-muted"}`} title={m.original_text}>{t("hub.translated")} · {t("hub.original")}: {m.original_text}</p>}
-                          <ThreadMessageBody m={m} meta={m.time} onChanged={() => selected ? loadSelected(selected, showTamil) : undefined} />
+                          <ThreadMessageBody m={m} meta={m.time} onChanged={() => selected ? loadSelected(selected) : undefined} />
                         </div>
                       </div>
                     ))}

@@ -144,7 +144,7 @@ export default function StudentDashboardPage() {
   const tile = "bg-surface p-5 rounded-card border border-line shadow-card min-w-0";
 
   return (
-    <RoleGuard allowedRoles={["student", "trainer"]}>
+    <RoleGuard allowedRoles={["student"]}>
       <AppShell pageTitle={t("dashboard.title")} titleInTopBar>
         <div className="space-y-6 max-w-7xl" data-testid="student-dashboard">
           {loading && (

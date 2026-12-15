@@ -6,7 +6,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.database import get_db
@@ -105,6 +105,7 @@ def _new_test(db: Session, college_id: str, req: TestIn, status_: str) -> Practi
         sections[q.section_name] = sections.get(q.section_name, 0) + 1
     t = PracticeTest(id=tid, college_id=college_id, title=req.title.strip(), category=req.category, duration_min=req.duration_min,
                      total_questions=len(req.questions), sections_json=sections, status=status_,
+                     single_attempt=status_ == "draft",
                      batch_ids=None if status_ == "published" else [],
                      published_at=datetime.datetime.utcnow() if status_ == "published" else None)
     db.add(t)
@@ -129,6 +130,7 @@ def _copy(db: Session, kind: str, src, college_id: str):
                             is_hidden=c.is_hidden, name=c.name, input_data=c.input_data, expected_output=c.expected_output, explanation=c.explanation))
         return p
     t = PracticeTest(id=f"test_{uuid.uuid4().hex[:16]}", college_id=college_id, status="draft", batch_ids=[], source_id=src.id,
+                     single_attempt=True,
                      **{k: getattr(src, k) for k in ("title", "category", "duration_min", "total_questions", "sections_json")})
     db.add(t)
     db.flush()
@@ -213,12 +215,25 @@ def set_notes(item_id: str, req: NotesIn, current_user: TokenPayload = Depends(T
 @router.post("/trainer/assessments/{kind}/{item_id}/publish")
 def publish(kind: str, item_id: str, req: PublishIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     item = _item(db, kind, item_id, current_user)
+    model = type(item)
+    db.execute(update(model).where(model.id == item.id).values(id=model.id))
+    db.refresh(item)
     mine = set(_mine(db, current_user))
     chosen = set(req.batch_ids)
     if not chosen <= mine:
         raise HTTPException(status_code=403, detail="You can publish only to your own batches")
-    if req.due_at and req.due_at <= datetime.datetime.now():
+    due_at = req.due_at
+    if due_at and due_at.tzinfo is not None:
+        due_at = due_at.astimezone().replace(tzinfo=None)
+    if due_at and due_at <= datetime.datetime.now():
         raise HTTPException(status_code=422, detail="The due date must be in the future")
+    if kind == "test" and item.single_attempt and db.scalar(
+        select(TestAttempt.id).where(TestAttempt.test_id == item.id).limit(1)
+    ):
+        if item.status != "published" or not chosen <= set(item.batch_ids or []) or (
+            due_at is not None and due_at != item.due_at
+        ):
+            raise HTTPException(409, "This assessment already has attempts. Create a new assessment to change availability.")
     if item.status == "published" and item.batch_ids is None:
         new_targets = set()                                    # already open to every batch
     else:
@@ -227,8 +242,8 @@ def publish(kind: str, item_id: str, req: PublishIn, current_user: TokenPayload 
         item.batch_ids = sorted(current | chosen)
     item.status = "published"
     item.published_at = item.published_at or datetime.datetime.utcnow()
-    if req.due_at:
-        item.due_at = req.due_at
+    if due_at:
+        item.due_at = due_at
     students = db.execute(select(Student.user_id).where(Student.college_id == current_user.college_id,
                                                          Student.batch_id.in_(sorted(new_targets) or ["_"]))).scalars().all()
     link = f"/student/coding/{item.id}" if kind == "problem" else f"/student/tests/{item.id}"

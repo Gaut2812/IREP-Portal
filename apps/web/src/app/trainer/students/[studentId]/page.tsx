@@ -1,6 +1,6 @@
 "use client";
 
-/** Screen 04 · student profile for trainers: private notes and roster change requests. */
+/** Screen 04 · student profile for trainers: private notes. */
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -8,14 +8,12 @@ import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { ApiError, fetchApi } from "@/lib/api";
-import { ArrowLeft, Lock, Shuffle } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 
 interface Profile {
   student: { id: string; name: string; register_no: string; branch: string; semester: number; batch: string; batch_id: string; readiness_score: number; readiness_band: string; attendance_pct: number; problems_solved: number };
   parents: { name: string; relationship: string }[];
   notes: { id: string; text: string; author: string; mine: boolean; at: string }[];
-  open_roster_request: { id: string; kind: string; to_batch_id: string | null } | null;
-  move_targets: { id: string; short_name: string }[];
 }
 
 export default function TrainerStudentPage() {
@@ -23,7 +21,6 @@ export default function TrainerStudentPage() {
   const { studentId } = useParams<{ studentId: string }>();
   const [p, setP] = useState<Profile | null>(null);
   const [note, setNote] = useState("");
-  const [req, setReq] = useState({ kind: "move", to_batch_id: "", reason: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -48,17 +45,6 @@ export default function TrainerStudentPage() {
     e.preventDefault();
     if (!note.trim()) return;
     run(async () => { await fetchApi(`/trainer/students/${studentId}/notes`, { method: "POST", body: JSON.stringify({ text: note.trim() }) }); setNote(""); });
-  };
-
-  const requestChange = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (req.reason.trim().length < 10) return setError(t("trainer_batches.err_reason"));
-    const to = req.kind === "move" ? (req.to_batch_id || p?.move_targets[0]?.id || "") : null;
-    if (req.kind === "move" && !to) return setError(t("trainer_batches.err_target"));
-    run(async () => {
-      await fetchApi("/trainer/roster-requests", { method: "POST", body: JSON.stringify({ student_id: studentId, kind: req.kind, to_batch_id: to, reason: req.reason.trim() }) });
-      setReq({ kind: "move", to_batch_id: "", reason: "" });
-    });
   };
 
   const s = p?.student;
@@ -100,30 +86,7 @@ export default function TrainerStudentPage() {
                 </ul>
               </section>
 
-              <section className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="roster-request-section">
-                <h3 className="text-sm font-semibold text-ink flex items-center gap-2"><Shuffle className="w-4 h-4 text-brand" />{t("trainer_batches.roster_change")}</h3>
-                {p.open_roster_request ? (
-                  <p className="text-xs text-warning font-semibold" data-testid="request-pending">{t("trainer_batches.request_pending")}</p>
-                ) : (
-                  <form onSubmit={requestChange} className="grid grid-cols-1 md:grid-cols-4 gap-2" data-testid="roster-request-form">
-                    <select value={req.kind} onChange={(e) => setReq({ ...req, kind: e.target.value })} data-testid="request-kind" aria-label={t("trainer_batches.change")}
-                      className="px-2.5 py-1.5 border border-line rounded-tile text-xs bg-white">
-                      <option value="move">{t("trainer_batches.kind_move")}</option>
-                      <option value="remove">{t("trainer_batches.kind_remove")}</option>
-                    </select>
-                    {req.kind === "move" && (
-                      <select value={req.to_batch_id} onChange={(e) => setReq({ ...req, to_batch_id: e.target.value })} data-testid="request-target" aria-label={t("trainer_batches.to_batch")}
-                        className="px-2.5 py-1.5 border border-line rounded-tile text-xs bg-white">
-                        {p.move_targets.map((b) => <option key={b.id} value={b.id}>{b.short_name}</option>)}
-                      </select>
-                    )}
-                    <input value={req.reason} onChange={(e) => setReq({ ...req, reason: e.target.value })} placeholder={t("trainer_batches.reason")} data-testid="request-reason"
-                      className="px-2.5 py-1.5 border border-line rounded-tile text-xs md:col-span-1" />
-                    <button type="submit" disabled={busy} data-testid="request-send" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("trainer_batches.send_request")}</button>
-                  </form>
-                )}
-                <p className="text-caption text-muted">{t("trainer_batches.request_help")}</p>
-              </section>
+
             </>
           )}
         </div>

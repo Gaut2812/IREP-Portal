@@ -265,6 +265,7 @@ class PracticeTest(TenantModel):
     due_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     source_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # bank item it was imported from
+    single_attempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 class PracticeQuestion(TenantModel):
     __tablename__ = "practice_questions"

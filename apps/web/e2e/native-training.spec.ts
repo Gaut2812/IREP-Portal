@@ -36,6 +36,10 @@ test("a cross-college learner can see the program, published course and group me
     await expect(student.getByText(message, { exact: true })).toBeVisible();
     await student.reload();
     await expect(student.getByText(message, { exact: true })).toBeVisible();
+    const reply = `Thanks, I found the materials ${Date.now()}`;
+    await student.getByTestId("message-input").fill(reply);
+    await student.getByTestId("send").click();
+    await expect(trainer.getByText(reply, { exact: true })).toBeVisible();
   } finally {
     await Promise.all([trainer.close(), student.close()]);
   }

@@ -16,7 +16,7 @@ interface Overview {
   consent?: { purpose: string; title: string; body: string };
   ward: { id: string; name: string; semester: number; branch: string; track: string; details: string; batch: string; college: string };
   kpis: {
-    readiness_score: number; readiness_delta: number; readiness_band: string; readiness_band_label: string;
+    readiness_score: number | null; readiness_delta: number; readiness_band: string; readiness_band_label: string;
     attendance_pct: number; attendance_note: string; attendance_good: boolean; sessions_attended: number; sessions_total: number;
     problems_solved: number; certifications: number; cert_note: string;
   };
@@ -234,8 +234,8 @@ export default function ParentViewPage() {
                   <span className={BAND_CHIP[k.readiness_band] || "chip-blue"}>{k.readiness_band_label}</span>
                 </div>
                 <div className="text-kpi font-semibold text-ink tabular mt-2">
-                  {k.readiness_score}
-                  <span className={`text-label font-medium ml-2 ${k.readiness_delta >= 0 ? "text-success" : "text-danger"}`}>{k.readiness_delta >= 0 ? "▲" : "▼"} {Math.abs(k.readiness_delta)}</span>
+                  {k.readiness_score ?? "–"}
+                  {k.readiness_score !== null && <span className={`text-label font-medium ml-2 ${k.readiness_delta >= 0 ? "text-success" : "text-danger"}`}>{k.readiness_delta >= 0 ? "▲" : "▼"} {Math.abs(k.readiness_delta)}</span>}
                 </div>
               </div>
 

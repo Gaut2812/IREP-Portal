@@ -45,6 +45,7 @@ class Capture(sb.BuddyAdapter):
 @pytest.fixture
 def cap(monkeypatch):
     monkeypatch.setattr(sb_router, "MIN_GAP_SECONDS", 0)
+    monkeypatch.setattr(sb_router, "provider_configured", lambda: True)
     adapter = Capture()
     monkeypatch.setattr(sb_router, "get_adapter", lambda: adapter)
     with SessionLocal() as db:   # a running practice test would lock Study Buddy

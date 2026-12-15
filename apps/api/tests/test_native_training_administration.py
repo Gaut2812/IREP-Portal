@@ -8,10 +8,13 @@ from starlette.requests import Request
 
 from core.database import Base
 from core.security import PLATFORM_TENANT, TokenPayload
-from models.schema import Branch, College, Notification, Student, StudentApplication, Trainer, User
-from routers import content_library, discussions, live, schedule, student_onboarding, trainer_batches, trainer_courses, training_administration
+from models.schema import Batch, BatchTrainer, Branch, College, Notification, Student, StudentApplication, Trainer, User
+from routers import admin_colleges, assessments, content_library, discussions, live, placement_readiness, schedule
+from routers import student as student_routes
+from routers import student_onboarding, trainer_batches, trainer_courses, training_administration
 from services.courses import visible_courses
 from services.live_sessions import build_student_live
+from services.readiness import refresh_readiness
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -81,6 +84,12 @@ def test_cross_college_onboarding_courses_and_discussions():
             students.append(student)
 
         assert {row["id"] for row in trainer_batches.roster(batch_id, trainer, db)["students"]} == {s.id for s in students}
+        college_actor = TokenPayload(sub="coordinator", college_id="college_b", role="college_admin")
+        report = placement_readiness.readiness(batch_id=batch_id, band=None, current_user=college_actor, db=db)
+        assert [row["id"] for row in report["students"]] == [students[1].id]
+        assert report["summary"]["not_evaluated"] == 1
+        assert report["students"][0]["score"] is None
+        assert refresh_readiness(db, students[1]) is False
         with pytest.raises(HTTPException) as error:
             trainer_batches.roster(batch_id, outsider, db)
         assert error.value.status_code == 404
@@ -140,4 +149,56 @@ def test_cross_college_onboarding_courses_and_discussions():
         with pytest.raises(HTTPException) as error:
             live._session_for_user(session_id, learner, db)
         assert error.value.status_code == 404
+    engine.dispose()
+
+
+def test_directory_can_open_without_mou_and_assessment_has_a_single_attempt():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        staff = TokenPayload(sub="staff", college_id=PLATFORM_TENANT, role="irep_admin")
+        cid = admin_colleges.create_college(admin_colleges.CollegeIn(
+            name="Fictional New College", code="NEW", city="Example City", state="Example State",
+        ), staff, db)["id"]
+        assert student_onboarding.directory(db)["colleges"] == []
+        department = admin_colleges.create_department(cid, admin_colleges.DepartmentIn(
+            name="Engineering", code="ENG", track="Engineering",
+        ), staff, db)
+        admin_colleges.set_directory(cid, admin_colleges.DirectoryIn(enabled=True), staff, db)
+        assert [college["id"] for college in student_onboarding.directory(db)["colleges"]] == [cid]
+        assert db.get(College, cid).status == "onboarding"
+        db.add_all([User(id="teacher", college_id=cid, name="Trainer", role="trainer",
+                         email="teacher@fixture.invalid", hashed_password="fixture"),
+                    User(id="learner", college_id=cid, name="Student", role="student",
+                         email="learner@fixture.invalid", hashed_password="fixture"),
+                    Batch(id="local_batch", college_id=cid, branch_id=department["id"], name="Batch", short_name="BAT")])
+        db.flush()
+        db.add_all([Trainer(id="tr", college_id=cid, user_id="teacher"),
+                    Student(id="st", college_id=cid, user_id="learner", batch_id="local_batch", register_no="LEARNER")])
+        db.flush()
+        db.add(BatchTrainer(id="bt", college_id=cid, trainer_id="tr", batch_id="local_batch"))
+        db.commit()
+        teacher = TokenPayload(sub="teacher", college_id=cid, role="trainer")
+        learner = TokenPayload(sub="learner", college_id=cid, role="student")
+        test_id = assessments.create_test(assessments.TestIn(
+            title="Fictional graded test", duration_min=10, questions=[assessments.QuestionIn(
+                question_text="Which number is even?", option_a="2", option_b="3", option_c="5",
+                option_d="7", correct_option="A",
+            )],
+        ), teacher, db)["id"]
+        assessments.publish("test", test_id, assessments.PublishIn(batch_ids=["local_batch"]), teacher, db)
+        initial = student_routes.start_or_resume_attempt(test_id, learner, db)
+        resumed = student_routes.start_or_resume_attempt(test_id, learner, db)
+        assert initial["attempt_id"] == resumed["attempt_id"]
+        assert "correct_option" not in student_routes.get_practice_test(test_id, learner, db)["questions"][0]
+        result = student_routes.submit_practice_test(
+            initial["attempt_id"], student_routes.SubmitTestRequest(answers={"1": "A"}), learner, db,
+        )
+        assert result["score"] == 1 and result["questions_review"] == []
+        assert student_routes.submit_practice_test(
+            initial["attempt_id"], student_routes.SubmitTestRequest(answers={"1": "B"}), learner, db,
+        )["score"] == 1
+        with pytest.raises(HTTPException) as error:
+            student_routes.start_or_resume_attempt(test_id, learner, db)
+        assert error.value.status_code == 409
     engine.dispose()

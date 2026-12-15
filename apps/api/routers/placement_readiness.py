@@ -9,12 +9,12 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from core.database import get_db
-from core.security import TokenPayload, require_role
-from models.schema import Batch, Branch, ReadinessSnapshot, Student, User
+from core.security import PLATFORM_TENANT, TokenPayload, require_role
+from models.schema import Batch, Branch, ProgramBatch, ReadinessSnapshot, Student, User
 from services.readiness import COMPONENT_LABELS
 
 router = APIRouter(prefix="/college/readiness", tags=["Screen 39 · Placement readiness"])
@@ -38,10 +38,15 @@ def _latest_snapshots(db: Session, college_id: str, student_ids: List[str]) -> D
 def _aggregate(rows: list, snaps: Dict[str, ReadinessSnapshot]) -> dict:
     n = len(rows)
     bands = {k: 0 for k in BAND_KEY.values()}
+    evaluated = []
     for st, _ in rows:
-        bands[BAND_KEY.get(st.readiness_band, "support")] += 1
+        key = BAND_KEY.get(st.readiness_band)
+        if key is not None:
+            bands[key] += 1
+            evaluated.append(st.readiness_score)
     deltas = [snaps[st.id].delta for st, _ in rows if st.id in snaps]
-    return {"students": n, "avg_score": round(sum(st.readiness_score for st, _ in rows) / n, 1) if n else None,
+    return {"students": n, "not_evaluated": n - len(evaluated),
+            "avg_score": round(sum(evaluated) / len(evaluated), 1) if evaluated else None,
             "avg_delta": round(sum(deltas) / len(deltas), 1) if deltas else None, "bands": bands}
 
 
@@ -61,17 +66,25 @@ def readiness(branch_id: Optional[str] = None, batch_id: Optional[str] = None,
               current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
     cid = current_user.college_id
     branch = batch = None
+    college_students = (
+        select(Student, User.name).join(User, User.id == Student.user_id)
+        .where(Student.college_id == cid, User.college_id == cid, User.role == "student", User.is_active.is_(True))
+    )
+    affiliated_batch = college_students.with_only_columns(Student.batch_id)
+    program_batch = and_(Batch.college_id == PLATFORM_TENANT, Batch.id.in_(select(ProgramBatch.batch_id)),
+                         Batch.id.in_(affiliated_batch))
     if batch_id:
-        batch = db.execute(select(Batch).where(Batch.id == batch_id, Batch.college_id == cid)).scalar_one_or_none()
+        batch = db.scalar(select(Batch).where(Batch.id == batch_id, or_(Batch.college_id == cid, program_batch)))
         if batch is None:
             raise HTTPException(status_code=404, detail="Batch not found")
-        branch_id = branch_id or batch.branch_id
+        if batch.college_id == cid:
+            branch_id = branch_id or batch.branch_id
     if branch_id:
         branch = db.execute(select(Branch).where(Branch.id == branch_id, Branch.college_id == cid)).scalar_one_or_none()
-        if branch is None or (batch is not None and batch.branch_id != branch.id):
+        if branch is None or (batch is not None and batch.college_id == cid and batch.branch_id != branch.id):
             raise HTTPException(status_code=404, detail="Branch not found")
 
-    q = select(Student, User.name).join(User, User.id == Student.user_id).where(Student.college_id == cid, User.is_active.is_(True))
+    q = college_students
     if branch:
         q = q.where(Student.branch_id == branch.id)
     if batch:
@@ -88,12 +101,17 @@ def readiness(branch_id: Optional[str] = None, batch_id: Optional[str] = None,
            "band_labels": {BAND_KEY[b]: band_label(b) for b in BANDS}}
     if batch:                                         # students of one batch: score, band, change only
         picked = [(st, name) for st, name in rows if not band or BAND_KEY.get(st.readiness_band) == band]
-        out["students"] = [{"id": st.id, "name": name, "register_no": st.register_no, "score": st.readiness_score,
-                            "band": BAND_KEY.get(st.readiness_band, "support"), "band_label": band_label(st.readiness_band),
+        out["students"] = [{"id": st.id, "name": name, "register_no": st.register_no,
+                            "score": st.readiness_score if st.readiness_band in BAND_KEY else None,
+                            "band": BAND_KEY.get(st.readiness_band, "not_evaluated"), "band_label": band_label(st.readiness_band),
                             "delta": snaps[st.id].delta if st.id in snaps else None} for st, name in picked]
         return out
     if branch:                                        # batches of one branch
-        groups = db.execute(select(Batch).where(Batch.branch_id == branch.id, Batch.college_id == cid).order_by(Batch.name)).scalars().all()
+        branch_batch = college_students.where(Student.branch_id == branch.id).with_only_columns(Student.batch_id)
+        groups = db.scalars(select(Batch).where(or_(
+            and_(Batch.branch_id == branch.id, Batch.college_id == cid),
+            and_(program_batch, Batch.id.in_(branch_batch)),
+        )).order_by(Batch.name)).all()
         key = "batch_id"
     else:                                             # branches of the college
         groups = db.execute(select(Branch).where(Branch.college_id == cid).order_by(Branch.name)).scalars().all()

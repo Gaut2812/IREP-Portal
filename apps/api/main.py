@@ -12,12 +12,16 @@ class _RedactSecrets(logging.Filter):
     _q = re.compile(r"((?:token|sig|signature|code|otp)=)[^&\s\"]+", re.I)
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = self._q.sub(r"\1[redacted]", record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(self._q.sub(r"\1[redacted]", a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(self._q.sub(r"\1[redacted]", arg) if isinstance(arg, str) else arg
+                                for arg in record.args)
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(_RedactSecrets())
+for logger_name in ("uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
+    logging.getLogger(logger_name).addFilter(_RedactSecrets())
 
 
 @asynccontextmanager

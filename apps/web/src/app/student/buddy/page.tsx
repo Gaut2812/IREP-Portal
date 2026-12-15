@@ -63,6 +63,7 @@ export default function StudyBuddyPage() {
   const [current, setCurrent] = useState<string | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [locked, setLocked] = useState(false);
+  const [available, setAvailable] = useState<boolean>();
   const [question, setQuestion] = useState("");
   const [topic, setTopic] = useState("");
   const [busy, setBusy] = useState(false);
@@ -77,11 +78,12 @@ export default function StudyBuddyPage() {
 
   const load = useCallback(async (conversationId: string | null) => {
     try {
-      const r = await fetchApi<{ messages: Msg[]; usage: Usage; locked: boolean; conversations: Conversation[]; courses: Course[] }>(
+      const r = await fetchApi<{ messages: Msg[]; usage: Usage; locked: boolean; available: boolean; conversations: Conversation[]; courses: Course[] }>(
         conversationId ? `/student/buddy?conversation_id=${conversationId}` : "/student/buddy");
       setMsgs(r.messages);
       setUsage(r.usage);
       setLocked(r.locked);
+      setAvailable(r.available);
       setConversations(r.conversations);
       setCourses(r.courses);
     } catch (e) {
@@ -252,15 +254,16 @@ export default function StudyBuddyPage() {
               <div ref={endRef} />
             </div>
             {error && <p className="text-xs text-danger" role="alert" data-testid="buddy-error">{error}</p>}
+            {available === false && <p className="text-xs text-muted" role="status">Study Buddy is unavailable until an AI provider is configured.</p>}
             <form onSubmit={ask} className="bg-white rounded-card border border-line p-2 space-y-2">
               <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={t("buddy.topic_ph")} maxLength={64}
                 className="w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile text-xs" aria-label={t("buddy.topic_ph")} data-testid="buddy-topic" />
               <div className="flex gap-2">
-                <textarea value={question} onChange={(e) => setQuestion(e.target.value)} rows={2} maxLength={2000} disabled={locked || busy}
+                <textarea value={question} onChange={(e) => setQuestion(e.target.value)} rows={2} maxLength={2000} disabled={locked || busy || available !== true}
                   placeholder={t("buddy.ask_ph")} aria-label={t("buddy.ask_ph")} data-testid="buddy-input"
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.currentTarget.form as HTMLFormElement).requestSubmit(); } }}
                   className="flex-1 px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile text-sm resize-none" />
-                <button type="submit" disabled={locked || busy || question.trim().length < 2} data-testid="buddy-send"
+                <button type="submit" disabled={locked || busy || available !== true || question.trim().length < 2} data-testid="buddy-send"
                   className="px-3 bg-brand text-white rounded-tile disabled:opacity-40" aria-label={t("buddy.send")}><Send className="w-4 h-4" /></button>
               </div>
             </form>

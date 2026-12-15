@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { CollegeDirectory } from "@/components/admin/CollegeDirectory";
+import { ProfileRequests } from "@/components/college/ProfileRequests";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { fetchApi, ApiError } from "@/lib/api";
@@ -150,6 +152,8 @@ export default function AdminCollegeDetailPage() {
                 </div>
               </div>
 
+              <CollegeDirectory collegeId={d.college.id} />
+              <ProfileRequests collegeId={d.college.id} />
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* MoU terms */}
                 <section className="bg-white rounded-card border border-line p-4 space-y-3" data-testid="mou-section">

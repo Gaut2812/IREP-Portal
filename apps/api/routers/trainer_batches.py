@@ -161,30 +161,8 @@ def delete_note(note_id: str, current_user: TokenPayload = Depends(TRAINER), db:
 
 @router.post("/trainer/roster-requests", status_code=status.HTTP_201_CREATED)
 def request_roster_change(req: RosterRequestIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
-    trainer, s = _my_student(db, current_user, req.student_id)
-    to = None
-    if req.kind == "move":
-        if not req.to_batch_id:
-            raise HTTPException(status_code=422, detail="Choose the batch to move the student to")
-        to = db.execute(select(Batch).where(Batch.id == req.to_batch_id, Batch.college_id == s.college_id)).scalar_one_or_none()
-        if to is None:
-            raise HTTPException(status_code=404, detail="Target batch not found")
-        if to.id == s.batch_id or to.semester != s.semester:
-            raise HTTPException(status_code=422, detail="Move to a different batch of the same semester")
-    if db.execute(select(RosterChangeRequest.id).where(RosterChangeRequest.student_id == s.id, RosterChangeRequest.status == "open")).first():
-        raise HTTPException(status_code=409, detail="This student already has an open roster request")
-    r = RosterChangeRequest(id=f"rcr_{uuid.uuid4().hex[:16]}", college_id=s.college_id, student_id=s.id, from_batch_id=s.batch_id,
-                            to_batch_id=to.id if to else None, kind=req.kind, reason=req.reason.strip(), requested_by_trainer_id=trainer.id)
-    db.add(r)
-    db.flush()
-    record_audit(db, current_user, "roster.change_requested", "student", s.id, {"request_id": r.id, "kind": r.kind, "to_batch_id": r.to_batch_id})
-    for admin_id in db.execute(select(User.id).where(User.college_id == s.college_id, User.role == "college_admin", User.is_active.is_(True))).scalars():
-        who = db.get(User, trainer.user_id)
-        notify_user(db, admin_id, "Roster change requested", f"{who.name if who else 'A trainer'} asked to {r.kind} a student",
-                    title_ta="தொகுதி மாற்றக் கோரிக்கை",
-                    kind="approval", link="/college/structure", college_id=s.college_id)
-    db.commit()
-    return {"id": r.id, "status": r.status}
+    _my_student(db, current_user, req.student_id)
+    raise HTTPException(410, "IREP staff manages batch allocations. Contact the support desk to request a change.")
 
 
 # ---- college: approve or reject (03 side of L24) ----

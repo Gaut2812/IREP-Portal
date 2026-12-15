@@ -55,6 +55,17 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "link(*ids): proves the listed interconnect links (L01..L44)")
 
 
+@pytest.fixture
+def stub_judge0_result(monkeypatch):
+    """Exercise storage and response filtering using a fixed provider response."""
+    from routers import student
+    from services.judge0_service import Judge0HttpAdapter, MockJudge0Adapter
+
+    adapter = Judge0HttpAdapter()
+    monkeypatch.setattr(adapter, "execute_suite", MockJudge0Adapter().execute_suite)
+    monkeypatch.setattr(student, "get_execution_engine", lambda: adapter)
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield

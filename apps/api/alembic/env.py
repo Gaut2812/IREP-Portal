@@ -48,16 +48,21 @@ LEGACY_REVISIONS = {
 
 def _refuse_legacy_chain(connection) -> None:
     from sqlalchemy import inspect, text
-    if "alembic_version" not in inspect(connection).get_table_names():
-        return
-    found = {r[0] for r in connection.execute(text("SELECT version_num FROM alembic_version"))} & LEGACY_REVISIONS
+    tables = set(inspect(connection).get_table_names())
+    versions = set()
+    if "alembic_version" in tables:
+        versions = set(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
     connection.rollback()
+    if not versions and tables.intersection({"users", "students", "batches", "colleges"}):
+        raise RuntimeError(
+            "The database contains portal tables but has no recorded migration revision. "
+            "Rehearse schema changes on a disposable copy and reconcile its actual schema before an Alembic upgrade."
+        )
+    found = versions & LEGACY_REVISIONS
     if found:
         raise RuntimeError(
             f"This database uses the old migration chain (revision {sorted(found)[0]}), which was replaced by "
-            "0001_baseline. It cannot be upgraded in place. Development database: delete it (SQLite: apps/api/irep.db; "
-            "PostgreSQL: drop and recreate the database), then run `alembic upgrade head` and `seed/run_seed.py`. "
-            "A database with real data: stop and ask for a reviewed data migration; do not stamp it.")
+            "0001_baseline. Use a reviewed, copy-based migration that preserves existing records and credentials.")
 
 
 def _run(connection) -> None:

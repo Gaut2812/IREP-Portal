@@ -58,7 +58,7 @@ def restore():
 
 
 @pytest.mark.link("L13")
-def test_problem_goes_down_to_the_batch_and_results_come_back():
+def test_problem_goes_down_to_the_batch_and_results_come_back(stub_judge0_result):
     pid = client.post("/api/v1/trainer/assessments/problems", json=PROBLEM, headers=ARUN).json()["id"]
     assert all(p["id"] != pid for p in client.get("/api/v1/student/coding", headers=PRIYA).json()["problems"])   # draft
     assert client.get(f"/api/v1/student/coding/{pid}", headers=PRIYA).status_code == 404

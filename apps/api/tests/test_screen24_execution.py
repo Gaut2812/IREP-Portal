@@ -198,7 +198,7 @@ def test_judge0_http_adapter_auth_token_and_security_limits():
 # ---------------------------------------------------------------------------
 # CONDITION 4 & 5: Allowlist response model & totals only, never hidden leaks
 # ---------------------------------------------------------------------------
-def test_hidden_results_dedicated_allowlist_model(db, student_user):
+def test_hidden_results_dedicated_allowlist_model(db, student_user, stub_judge0_result):
     """Verify hidden test results strictly use an allowlist model: only sample cases in cases array, totals only."""
     from sqlalchemy import update
     db.execute(
@@ -238,7 +238,7 @@ def test_hidden_results_dedicated_allowlist_model(db, student_user):
 # ---------------------------------------------------------------------------
 # CONDITION 5b: Rate-limiting per student per problem
 # ---------------------------------------------------------------------------
-def test_submission_rate_limiting(db, student_user):
+def test_submission_rate_limiting(db, student_user, stub_judge0_result):
     """Verify that submitting code twice in rapid succession triggers HTTP 429 rate limit."""
     from sqlalchemy import update
     # Reset cooldown from any prior test submissions

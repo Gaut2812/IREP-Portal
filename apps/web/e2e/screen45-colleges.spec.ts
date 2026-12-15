@@ -65,7 +65,7 @@ test.describe("Screen 45: Colleges and MoU terms (/admin/colleges)", () => {
     await expect(page.getByTestId("login-identifier")).toHaveValue("staff@irep.demo");
     await page.getByTestId("login-password").fill("password123");
     await page.getByTestId("login-submit").click();
-    await page.waitForURL("**/admin/colleges");
+    await page.waitForURL("**/admin");
   });
 
   test("remains English with a legacy Tamil preference", async ({ page }) => {

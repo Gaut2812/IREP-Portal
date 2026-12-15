@@ -74,7 +74,7 @@ Screen specs live in `docs/screens/` (one file per screen, written before the sc
 | L37 | 46 Content library | 22, 24, 44 | One way | Question bank, problem bank, notification templates | Content published | Gap fix | active |
 | L38 | Every sensitive action | 48 Audit; consent records for 15 and 32 | One way | Audit trail and consent | Every sensitive action | Gap fix | active |
 | L39 | Every screen | 44 Notification centre, 49 Support | One way | Alerts in; report-a-problem out | Any alert or report | Gap fix | active |
-| L44 | Student profile (`/student/profile`) | 02 College settings | Both | Email, college name or department change request up; approve or reject (with reason) down | Student asks; college admin decides | Gap fix | active |
+| L44 | Student profile (`/student/profile`) | 45 IREP college administration | Both | Email, college name or department change request up; approve or reject (with reason) down | Student asks; IREP staff decides | Gap fix | active |
 
 L38 is `active` for the audit writer that already records sensitive actions. Screen 48 and the consent records stay to be built in S2.
 
@@ -138,7 +138,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 
 ### College
 
-- **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion · ← student profile · L44 profile change requests
+- **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion
 - **03 Branches and batches** (S2): ← 45 · L25 · ↔ 04 · L24
 - **06 College timetable** (S4): retired from college role; L11 is now trainer-to-student scheduling
 - **19 College overview** (built): ← 01 · L01 · ← L34 · ← L35 aggregates only
@@ -254,3 +254,5 @@ Event names are derived from the flows in the source document. Confirm any new o
 | Practice lab activity | Own | No | Assigned batches: live status and minutes | Total hours | Support access, logged |
 | Lab files | Own | No | Submitted assessment files of assigned batches | No | No |
 | Trainer views of a student's lab | Own list (`/student/privacy`) | No | Own views | No | Audit (48) |
+
+- **45 IREP college administration**: ↔ student profile · L44 profile change requests (staff review only).

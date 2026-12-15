@@ -148,17 +148,21 @@ def test_parent_overview_endpoint_scoped_per_parent():
 def test_cohort_matches_mockup_figures():
     db = SessionLocal()
     try:
-        assert db.execute(select(func.count(Student.id)).filter_by(college_id="col_demo_001")).scalar_one() == 612
+        assert db.execute(select(func.count(Student.id)).filter_by(college_id="col_demo_001").where(Student.id != "std_fictional_coast")).scalar_one() == 612
+        coast = db.get(Student, "std_fictional_coast")
+        harbour = db.get(Student, "std_fictional_harbour")
+        assert coast and harbour and coast.college_id != harbour.college_id
+        assert coast.batch_id == harbour.batch_id == "batch_fictional_foundations"
         per_branch = dict(db.execute(
             select(Branch.name, func.count(Student.id)).join(Student, Student.branch_id == Branch.id)
-            .where(Branch.college_id == "col_demo_001").group_by(Branch.name)
+            .where(Branch.college_id == "col_demo_001", Student.id != "std_fictional_coast").group_by(Branch.name)
         ).all())
         assert per_branch == {"CSE": 228, "IT": 164, "AI & DS": 142, "Cybersecurity": 78}
         arun = db.execute(
             select(Batch.short_name, func.count(Student.id), func.avg(Student.readiness_score))
             .join(BatchTrainer, BatchTrainer.batch_id == Batch.id)
             .join(Student, Student.batch_id == Batch.id)
-            .where(BatchTrainer.trainer_id == "trn_arun_01")
+            .where(BatchTrainer.trainer_id == "trn_arun_01", Batch.college_id == "col_demo_001")
             .group_by(Batch.short_name)
         ).all()
         by_name = {row[0]: (row[1], round(row[2])) for row in arun}

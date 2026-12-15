@@ -73,7 +73,10 @@ def test_staff_create_and_list_a_college(code):
     assert len(_audit(cid, "college.created")) == 1
     # the demo college is listed too, with its real student count
     demo = next(c for c in client.get("/api/v1/admin/colleges", headers=STAFF).json()["colleges"] if c["id"] == "col_demo_001")
-    assert demo["students"] == 612
+    from models.schema import Student
+    from sqlalchemy import func
+    with SessionLocal() as db:
+        assert demo["students"] == db.scalar(select(func.count(Student.id)).where(Student.college_id == "col_demo_001"))
 
 
 def test_duplicate_code_and_bad_input(code):

@@ -65,3 +65,19 @@ def test_a_database_on_the_old_migration_chain_is_refused_with_what_to_do(tmp_pa
         with pytest.raises(RuntimeError, match="old migration chain.*0013_screen35_message_hub.*copy-based migration"):
             command.upgrade(_cfg(conn), "head")
         assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0013_screen35_message_hub"   # untouched
+
+
+def test_unversioned_database_is_refused_without_changing_existing_data(tmp_path):
+    import pytest
+
+    engine = create_engine(f"sqlite:///{(tmp_path / 'unversioned.db').as_posix()}")
+    with engine.connect() as conn:
+        conn.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+        conn.exec_driver_sql("CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL)")
+        conn.exec_driver_sql("INSERT INTO users VALUES ('original', 'Keep this record')")
+        conn.commit()
+        with pytest.raises(RuntimeError, match="no recorded migration revision"):
+            command.upgrade(_cfg(conn), "head")
+        assert conn.exec_driver_sql("SELECT * FROM users").all() == [("original", "Keep this record")]
+        assert conn.exec_driver_sql("SELECT count(*) FROM alembic_version").scalar() == 0
+    engine.dispose()

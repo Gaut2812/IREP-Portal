@@ -40,7 +40,7 @@ Screen specs live in `docs/screens/` (one file per screen, written before the sc
 | L08 | 29 Virtual labs | 43 Approvals | Both | Cyber Range access request; approve or deny | Student requests a lab | PDF, Gap fix | active |
 | L09 | 10 Parent attendance | 43 Approvals | Both | Leave request; decision | Parent submits | Gap fix | active |
 | L10 | 26 Student certificates | 43 Approvals | Both | External certificate proof; decision | Student uploads proof | Gap fix | active |
-| L11 | 05 Schedule | 06 Timetable | Both | Proposed sessions; approval or clash warning | Any schedule change | Inferred | active |
+| L11 | 05 Trainer schedule | 08 Student live sessions | Down | Direct trainer scheduling; clashes rejected | Any schedule change | Inferred | active |
 | L12 | 46 Content library | 11 My courses | One way | Curriculum, lessons, notes by semester and track | Content published | Gap fix | active |
 | L13 | 22 Assessments | 24 Coding Lab, 23 Practice tests | Both | Problems, tests, trainer notes; results back to 22 | Trainer publishes | PDF | active |
 | L14 | 30 Sprint board | 31 Code reviews | Both | Pull-request queue; review result and change requests | Pull request opened | PDF | active |
@@ -112,7 +112,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 ### Trainer
 
 - **04 Batches** (S3): ↔ 03 · L24 structure down, roster changes up
-- **05 Schedule** (S4): ↔ 06 · L11 proposals up, approval or clash back
+- **05 Schedule** (S4): → 08 · L11 trainer saves schedule directly; assigned students see sessions
 - **07 Live classroom** (built): ↔ 08 · L04 · → 09 · L06 Present at 75%
 - **09 Attendance** (S4): ← 07 · L06 · ↔ 10 · L07 · → L34 readiness input. *Release rule: leave changes attendance only after approval.*
 - **13 Trainer dashboard** (built): ↔ 12 · L02 · → 15 · L03 · ← 25 · L21 · ← L34
@@ -140,7 +140,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 
 - **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion · ← student profile · L44 profile change requests
 - **03 Branches and batches** (S2): ← 45 · L25 · ↔ 04 · L24
-- **06 Timetable** (S4): ↔ 05 · L11
+- **06 College timetable** (S4): retired from college role; L11 is now trainer-to-student scheduling
 - **19 College overview** (built): ← 01 · L01 · ← L34 · ← L35 aggregates only
 - **20 MoU reports** (built; L23 usage figures with 47): ← 47 · L23 · ← L35 aggregates only
 - **28 Certifications** (built): ← L35 counts, proofs and vouchers as aggregates

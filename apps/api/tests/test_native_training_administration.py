@@ -128,6 +128,8 @@ def test_cross_college_onboarding_courses_and_discussions():
         assert [row["completed"] for row in trainer_courses.detail(draft["id"], trainer, db)["progress"]] == [0, 1]
 
         group_id = discussions.create_group(discussions.GroupIn(name="Engineering discussion", batch_id=batch_id), trainer, db)["id"]
+        assert db.scalar(select(func.count(Notification.id)).where(Notification.user_id == learner.sub,
+            Notification.kind == "info", Notification.title_en == "New discussion group")) == 1
         msg = discussions.MessageIn(message_text="Read the first lesson.",
                                    client_message_id="5428a8b0-cdd5-4a43-98ec-830157227265")
         first = discussions.post_message(group_id, msg, trainer, db)

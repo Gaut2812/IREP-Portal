@@ -154,7 +154,7 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     group_id = group.id
     # Notifications belong to each recipient's affiliation, not the training tenant.
     for uid in students:
-        notify_user(db, uid, "New discussion group", name, kind="message", link="/student/discussions")
+        notify_user(db, uid, "New discussion group", name, kind="info", link="/student/discussions")
     db.commit()
     return {"id": group_id}
 

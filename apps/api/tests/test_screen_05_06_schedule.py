@@ -61,8 +61,10 @@ def _propose(**body):
 
 def _new_session(title="RAG lab drill", hour=6, room="Lab 3", batch=AIDS):
     start, end = _slot(hour)
-    rid = _propose(kind="new", batch_id=batch, title=title, start=start.isoformat(), end=end.isoformat(), room=room).json()["id"]
-    return client.post(f"/api/v1/college/schedule-requests/{rid}/approve", headers=KAVITHA).json()["session_id"]
+    response = _propose(kind="new", batch_id=batch, title=title, start=start.isoformat(), end=end.isoformat(), room=room)
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "approved"
+    return response.json()["session_id"]
 
 
 def test_trainer_week_shows_only_mapped_batches():
@@ -89,7 +91,7 @@ def test_proposals_are_validated():
 
 
 @pytest.mark.link("L11")
-def test_new_session_approved_reaches_the_students_week():
+def test_trainer_scheduled_session_reaches_the_students_week():
     sid = _new_session()
     db = SessionLocal()
     try:
@@ -105,29 +107,24 @@ def test_new_session_approved_reaches_the_students_week():
     assert any(w["id"] == sid for w in trainer_week)
 
 
-def test_clashes_are_warnings_the_college_can_override():
+def test_clashes_are_rejected_without_college_override():
     first = _new_session(hour=6, room="Lab 3")
     start, end = _slot(hour=6, minutes=90)
-    r = _propose(kind="new", batch_id=AIDS, title="Overlapping", start=start.isoformat(), end=end.isoformat(), room="lab 3").json()
-    kinds = {c["kind"] for c in r["clashes"] if c["session_id"] == first}
+    response = _propose(kind="new", batch_id=AIDS, title="Overlapping", start=start.isoformat(), end=end.isoformat(), room="lab 3")
+    assert response.status_code == 409, response.text
+    kinds = {c["kind"] for c in response.json()["detail"]["clashes"] if c["session_id"] == first}
     assert kinds == {"batch", "room"}
-    blocked = client.post(f"/api/v1/college/schedule-requests/{r['id']}/approve", headers=KAVITHA)
-    assert blocked.status_code == 409 and blocked.json()["detail"]["clashes"]
-    ok = client.post(f"/api/v1/college/schedule-requests/{r['id']}/approve?override=true", headers=KAVITHA).json()
-    assert ok["override"] is True
-    db = SessionLocal()
-    try:
-        audit = db.execute(select(AuditLog).where(AuditLog.entity_id == r["id"], AuditLog.action == "schedule.change_approved")).scalar_one()
-        assert audit.detail["override"] is True and audit.detail["clashes"]
-    finally:
-        db.close()
+    with SessionLocal() as db:
+        assert not db.scalar(select(SessionItem.id).where(SessionItem.title == "Overlapping"))
 
 
 def test_trainer_clash_across_batches():
     first = _new_session(hour=6, room=None)
     cse_a = next(b["id"] for b in client.get("/api/v1/trainer/schedule", headers=ARUN).json()["my_batches"] if b["short_name"] == "CSE-A")
     start, end = _slot(hour=6)
-    clashes = _propose(kind="new", batch_id=cse_a, title="CSE-A extra", start=start.isoformat(), end=end.isoformat()).json()["clashes"]
+    response = _propose(kind="new", batch_id=cse_a, title="CSE-A extra", start=start.isoformat(), end=end.isoformat())
+    assert response.status_code == 409, response.text
+    clashes = response.json()["detail"]["clashes"]
     assert any(c["kind"] == "trainer" and c["session_id"] == first for c in clashes)
 
 
@@ -142,16 +139,18 @@ def test_reschedule_moves_the_session_and_the_teams_event(monkeypatch):
     finally:
         db.close()
     start, end = _slot(hour=7)
-    rid = _propose(kind="reschedule", session_id=sid, start=start.isoformat(), end=end.isoformat()).json()["id"]
-    assert client.post(f"/api/v1/college/schedule-requests/{rid}/approve", headers=KAVITHA).status_code == 200
+    response = _propose(kind="reschedule", session_id=sid, start=start.isoformat(), end=end.isoformat())
+    assert response.status_code == 201, response.text
+    assert response.json()["session_id"] == sid
     db = SessionLocal()
     try:
         assert db.get(SessionItem, sid).scheduled_start == start
         assert db.execute(select(OutboxEvent).where(OutboxEvent.entity_id == sid, OutboxEvent.event_type == "teams.update_event")).first()
     finally:
         db.close()
-    rid2 = _propose(kind="cancel", session_id=sid).json()["id"]
-    client.post(f"/api/v1/college/schedule-requests/{rid2}/approve", headers=KAVITHA)
+    response = _propose(kind="cancel", session_id=sid)
+    assert response.status_code == 201, response.text
+    assert response.json()["session_id"] == sid
     db = SessionLocal()
     try:
         assert db.get(SessionItem, sid).status == "Cancelled"
@@ -161,12 +160,13 @@ def test_reschedule_moves_the_session_and_the_teams_event(monkeypatch):
     assert _propose(kind="cancel", session_id=sid).status_code == 409
 
 
-def test_reject_needs_a_reason_and_tenancy():
+def test_college_cannot_control_trainer_schedule():
     start, end = _slot(hour=6)
-    rid = _propose(kind="new", batch_id=AIDS, title="Maybe", start=start.isoformat(), end=end.isoformat()).json()["id"]
-    assert client.post(f"/api/v1/college/schedule-requests/{rid}/reject", json={"reason": ""}, headers=KAVITHA).status_code == 422
-    assert client.post(f"/api/v1/college/schedule-requests/{rid}/approve", headers=OTHER_ADMIN).status_code == 404
-    assert client.post(f"/api/v1/college/schedule-requests/{rid}/reject", json={"reason": "Lab 3 is under maintenance"}, headers=KAVITHA).json()["status"] == "rejected"
-    assert client.get("/api/v1/college/timetable", headers=ARUN).status_code == 403
-    tt = client.get("/api/v1/college/timetable", headers=KAVITHA).json()
-    assert any(r["id"] == rid and r["status"] == "rejected" for r in tt["requests"])
+    response = _propose(kind="new", batch_id=AIDS, title="Trainer-led class", start=start.isoformat(), end=end.isoformat())
+    assert response.status_code == 201, response.text
+    rid = response.json()["id"]
+    assert client.post(f"/api/v1/college/schedule-requests/{rid}/reject", json={"reason": "Not permitted"}, headers=KAVITHA).status_code == 403
+    assert client.post(f"/api/v1/college/schedule-requests/{rid}/approve", headers=KAVITHA).status_code == 403
+    assert client.get("/api/v1/college/timetable", headers=KAVITHA).status_code == 403
+    with SessionLocal() as db:
+        assert db.get(ScheduleChangeRequest, rid).status == "approved"

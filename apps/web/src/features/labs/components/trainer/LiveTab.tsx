@@ -25,6 +25,19 @@ const SpectateTerminal = dynamic(() => import("./SpectateTerminal"), { ssr: fals
 type Filter = "all" | "assessment" | "practice" | "idle";
 type Say = (text: string, tone?: "info" | "error") => void;
 
+/** One "Ask to view" per lab session at a time: the panel's effect can run twice (React Strict Mode, a quick reopen),
+ * and two requests sent together both reach the API before either is saved, so the student could answer one while
+ * the panel waits on the other. Callers share the request in flight. */
+const asksInFlight = new Map<string, Promise<{ requestId: string } | null>>();
+function askOnce(sessionId: string) {
+  let p = asksInFlight.get(sessionId);
+  if (!p) {
+    p = labsApi.askToView(sessionId).catch(() => null).finally(() => asksInFlight.delete(sessionId));
+    asksInFlight.set(sessionId, p);
+  }
+  return p;
+}
+
 const isLost = (r: LiveRow) => r.attemptState === "interrupted" || r.failReason === "host_lost";
 const isDone = (r: LiveRow) => r.attemptState === "submitted" || r.attemptState === "graded";
 
@@ -175,7 +188,7 @@ function SidePanel({ row, onClose, say, onChanged }: { row: LiveRow; onClose: ()
     let alive = true;
     let opened: SpectateLink | null = null;
     const ask = async () => {
-      const req = await labsApi.askToView(row.sessionId).catch(() => null);
+      const req = await askOnce(row.sessionId);
       if (alive && req) { setAsking(req.requestId); setAskState("pending"); }
     };
     (async () => {

@@ -4,6 +4,8 @@
 
 This section supersedes the earlier failure counts, ownership notes and release assessments below. [The failure register](docs/CI_FAILURE_REGISTER.md) records the original names, errors, root causes, classification, application changes and replacement assertions for every failure on [run 99](https://github.com/Gaut2812/IREP-Portal/actions/runs/49498135192). No workflow, skip rule or retry policy changed.
 
+[Run 100](https://github.com/Gaut2812/IREP-Portal/actions/runs/49510603311) passed all six jobs at `0bce4f7` with the counts below. The subsequent opt-in LiveKit correction changes only its browser spec and documentation. Use the [PR checks](https://github.com/Gaut2812/IREP-Portal/pull/12/checks) to confirm the final head before merging.
+
 ### Local verification
 
 | Check | Run 99 | Corrected local result | Reproduction in the CI environment |
@@ -40,7 +42,7 @@ The cloud checkout had no original venv, .env or irep.db. Testing used a tempora
 
 - College navigation is limited to Overview, Placement Readiness and Recruitment Requests. The existing route allowlist remains in force. Attempts by college roles to create accounts, departments, events, reports or private trainer threads leave the tested records unchanged. Old URLs redirect. Trainer scheduling stays direct.
 - The existing IREP college detail links to settings, structure, announcements, surveys, events, drives, moderation, reports and certifications. Retained API paths require an authenticated platform actor and explicit `X-IREP-College`. Private lookups, invitations for learners, DOB, CSV imports, roster reviews, named holders and drives need logged, time-limited support. Tests cover wrong tenants, expiry, revocation, unauthenticated headers and inactive users. Two simultaneous roster submissions create exactly one pending request.
-- The native training tests cover application verification, preserved college affiliation in shared programs, assignment boundaries, course publication, completion, assessment scoring, group creation, unread counts and removal of access. Browser checks cover messages after refresh and fresh login, real-time submission review, feedback and sprint totals. Live-class tests cover conflicts, authorization, notifications and attendance. Media transport still needs provider verification.
+- The native training tests cover application verification, preserved college affiliation in shared programs, assignment boundaries, course publication, completion, assessment scoring, group creation, unread counts and removal of access. Browser checks cover messages after refresh and fresh login, real-time submission review, feedback and sprint totals. Live-class tests cover conflicts, authorization, notifications and attendance. LiveKit media transport also passed separately on loopback. Production connectivity remains unverified.
 - Recruitment tests cover verified discovery, consent, college forwarding, student decision, employer notification and revocation. Readiness checks cover approved evidence and distinguish unevaluated learners. Privacy tests cover student and verified parent requests, audit visibility, authorized downloads, support limits and super-admin deletion controls.
 - L20 is retired and must have passing denial tests. The remaining transfers are listed in [INTERCONNECT](docs/INTERCONNECT.md). L27 uses student and parent self-service. Only Parent offers English and Tamil in the portal. Some legacy API fields still supply localized content.
 
@@ -48,7 +50,12 @@ The cloud checkout had no original venv, .env or irep.db. Testing used a tempora
 
 Run the browser job with `ENVIRONMENT=development`, `PLAYWRIGHT_ISOLATED_SERVERS=1` and `DATABASE_URL` pointing to its own seeded SQLite file. CI selects this mode automatically. The test entry point copies that seed and opens an independent attendance window. Only explicitly opted-in test requests use the existing Judge0 and Buddy doubles. The normal application does not install this middleware. Provider refusal tests require no grade, fabricated answer or server workspace when unavailable. Browser SQL executes in PGlite. Monaco and PGlite are served locally. The Python browser engine still loads Pyodide through jsDelivr.
 
-The five live Keycloak tests run separately. SQLite omits one PostgreSQL locking test. Live ClamAV and two LiveKit browser tests require infrastructure. Real Teams, OpenVidu, LiveKit media, Judge0, AI, remote notebook/GPU provisioning, email, SMS and antivirus must be verified with staging infrastructure before enabling them. The demo Keycloak realm had no SMTP. Local Keycloak and Caddy checks do not certify production credentials, DNS, backups or delivery.
+The five live Keycloak tests run separately. SQLite omits one PostgreSQL locking test. All infrastructure skips in the standard suites were also exercised locally in separate jobs.
+
+- `CLAMAV_IT=1 python -m pytest tests/test_antivirus.py -q` passed all nine cases against local ClamAV 1.4, including live detection and clean-file checks.
+- The [isolated LiveKit job](docs/deploy/LIVEKIT.md#isolated-chromium-check) passed both browser cases against a local v1.9 server using Chromium test devices. The original opt-in test expected Tamil controls and defaulted to a preexisting meeting with another provider. The corrected test uses a fresh session and requires English despite a legacy preference. It verified camera delivery, webhook attendance, hand raise, screen permissions, mute, room closure and parent denial.
+
+Real Teams, OpenVidu, LiveKit media, Judge0, AI, remote notebook/GPU provisioning, email, SMS and antivirus must be verified with staging infrastructure before enabling them. The demo Keycloak realm had no SMTP. Local Keycloak and Caddy checks do not certify production credentials, DNS, backups or delivery.
 
 Before merging, verify the six required checks on the current PR head, review the authorization changes and confirm that the base is still master. Stop if the head changes. Require explicit approval and a tested data migration and restore plan. Keep production rollout separate and retain a rollback snapshot.
 

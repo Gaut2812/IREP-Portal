@@ -5,9 +5,11 @@ import { loginAs } from "./helpers/auth";
  * Screen 07 on a real LiveKit server (open-source audio and video).
  * Opt-in: needs `docker compose -f infra/livekit/docker-compose.yml up -d` and an API started with
  * LIVE_CLASS_ADAPTER=livekit, then LIVEKIT_E2E=1. The default suite stays on the fake adapter.
- * The session must have no LiveMeeting yet (re-seed, or delete it), so the room is created as LiveKit.
+ * The isolated server provides a fresh session without a meeting. For a separately
+ * hosted test API, select a new class using LIVEKIT_E2E_SESSION.
  */
-const SESSION = process.env.LIVEKIT_E2E_SESSION || "sess_thu_rag";
+const isolated = !!process.env.CI || process.env.PLAYWRIGHT_ISOLATED_SERVERS === "1";
+const SESSION = process.env.LIVEKIT_E2E_SESSION || (isolated ? "pw_attendance" : "sess_thu_rag");
 const ROOM = `/live/${SESSION}`;
 
 test.skip(!process.env.LIVEKIT_E2E, "set LIVEKIT_E2E=1 with a LiveKit server and an API on LIVE_CLASS_ADAPTER=livekit");
@@ -21,7 +23,7 @@ async function asRole(browser: Browser, role: "student" | "trainer", lang: "en" 
 }
 
 test.describe("Screen 07 on LiveKit", () => {
-  test("trainer goes live on camera, student joins in Tamil, moderation and attendance work, end disconnects everyone",
+  test("trainer goes live on camera, student joins in English despite a legacy Tamil preference, moderation and attendance work, end disconnects everyone",
     { tag: ["@L04", "@L06"] }, async ({ browser }) => {
       test.setTimeout(120_000);
       const trainer = await asRole(browser, "trainer");
@@ -39,11 +41,12 @@ test.describe("Screen 07 on LiveKit", () => {
       await expect(student.page.getByTestId("lk-main-video")).toBeVisible({ timeout: 15_000 });
       await expect(student.page.getByTestId("lk-cam")).toHaveAttribute("aria-pressed", "false");
       await expect(student.page.getByTestId("lk-mic")).toHaveAttribute("aria-pressed", "false");
-      await expect(student.page.getByTestId("lk-audio-only")).toHaveAttribute("aria-label", "ஒலி மட்டும் (டேட்டா சேமிப்பு)");
+      await expect(student.page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(student.page.getByTestId("lk-audio-only")).toHaveAttribute("aria-label", "Audio only (saves data)");
       await expect(student.page.getByTestId("lk-screen")).toBeDisabled();             // not granted yet
 
       // LiveKit's participant_joined webhook marks her in the room (attendance source)
-      await expect(student.page.getByTestId("auto-attendance")).toContainText("சேர்ந்தீர்கள்", { timeout: 20_000 });
+      await expect(student.page.getByTestId("auto-attendance")).toContainText("Joined", { timeout: 20_000 });
 
       // trainer sees her tile; raise hand reaches the trainer
       const tile = trainer.page.locator('[data-testid="lk-tile"][data-identity="usr_priya_01"]');
@@ -66,7 +69,7 @@ test.describe("Screen 07 on LiveKit", () => {
       await trainer.page.getByTestId("end-class").click();
       await trainer.page.getByTestId("end-confirm-ok").click();          // "End for everyone" asks first
       await expect(trainer.page.getByTestId("toast")).toBeVisible();
-      await expect(student.page.getByTestId("live-lobby")).toContainText("இந்த வகுப்பு முடிந்தது", { timeout: 20_000 });
+      await expect(student.page.getByTestId("live-lobby")).toContainText("This class has ended", { timeout: 20_000 });
 
       await trainer.context.close();
       await student.context.close();

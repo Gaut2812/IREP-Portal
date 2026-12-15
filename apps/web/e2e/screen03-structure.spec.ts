@@ -1,11 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./helpers/records";
 import { loginAs } from "./helpers/auth";
 
 /** Screen 03 · Branches and batches. Spec: docs/screens/03-branches-and-batches.md */
 const API = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 
 test.describe("Screen 03: Branches and batches (/college/structure)", () => {
-  test("the first admin of a new college sets up branches, batches and imports students", { tag: "@L25" }, async ({ page }) => {
+  test("IREP staff sets up branches, batches and imports students", { tag: "@L25" }, async ({ page, records }) => {
     // screen 45 (staff) creates the college and its first admin
     const staff = await (await page.request.post(`${API}/auth/login`, { data: { role: "admin", identifier: "staff@irep.demo", password: "password123" } })).json();
     const H = { Authorization: `Bearer ${staff.access_token}` };
@@ -25,6 +26,10 @@ test.describe("Screen 03: Branches and batches (/college/structure)", () => {
     await page.waitForURL("**/college");
 
     await page.goto("/college/structure");
+    await expect(page).toHaveURL(/\/college$/);
+    await records(col.id);
+    await loginAs(page, "admin");
+    await page.goto(`/admin/colleges/${col.id}/structure`);
     await expect(page.getByTestId("structure-empty")).toBeVisible();
     await page.getByTestId("branch-name").fill("Information Technology");
     await page.getByTestId("branch-code").fill("IT");
@@ -55,16 +60,19 @@ test.describe("Screen 03: Branches and batches (/college/structure)", () => {
   });
 
   test("shows the demo college structure and remains English with a legacy Tamil preference", async ({ page }) => {
-    await loginAs(page, "college", { lang: "ta" });
-    await page.goto("/college/structure");
+    const { token } = await loginAs(page, "admin", { lang: "ta" });
+    const response = await page.request.get(`${API}/admin/colleges/col_demo_001`, { headers: { Authorization: `Bearer ${token}` } });
+    expect(response.ok()).toBeTruthy();
+    const { college } = await response.json();
+    await page.goto("/admin/colleges/col_demo_001/structure");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByTestId("count-students")).toHaveText("612");
+    await expect(page.getByTestId("count-students")).toHaveText(String(college.students));
     await expect(page.getByTestId("import-check")).toContainText("Check file");
   });
 
   test("blocks the trainer role", async ({ page }) => {
     await loginAs(page, "trainer");
-    await page.goto("/college/structure");
+    await page.goto("/admin/colleges/col_demo_001/structure");
     await expect(page.getByTestId("import-section")).toHaveCount(0);
     await expect(page.getByText(/Access restricted/i)).toBeVisible();
   });

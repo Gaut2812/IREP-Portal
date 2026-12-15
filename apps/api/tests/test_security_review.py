@@ -162,6 +162,10 @@ def test_access_logs_redact_tokens_and_signatures():
     rec2 = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s", ("/media/certificates/a.png?exp=1&sig=abcdef",), None)
     _RedactSecrets().filter(rec2)
     assert "abcdef" not in rec2.getMessage()
+    ws = logging.LogRecord("uvicorn.error", logging.INFO, "", 0,
+                           'WebSocket "/api/v1/ws/groups/g1?token=fictional-secret" [accepted]', (), None)
+    assert logging.getLogger("uvicorn.error").filter(ws)
+    assert 'token=[redacted]"' in ws.getMessage() and "fictional-secret" not in ws.getMessage()
 
 
 # --- Keycloak admin scripts ------------------------------------------------------------------

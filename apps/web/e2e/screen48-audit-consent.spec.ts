@@ -30,17 +30,17 @@ test.describe("Screen 48: Audit and consent (/admin/audit)", () => {
     await expect(page.getByTestId("audit-csv")).toBeVisible();
   });
 
-  test("a college export request is built by the outbox and downloadable", async ({ page, browser }) => {
+  test("a student export request is built by the outbox and downloadable", { tag: "@L27" }, async ({ page, browser }) => {
     const college = await browser.newContext();
     const cp = await college.newPage();
-    const { token } = await loginAs(cp, "college");
-    const created = await cp.request.post(`${API}/college/data-requests`, {
+    const { token } = await loginAs(cp, "student");
+    const created = await cp.request.post(`${API}/me/data-requests`, {
       headers: { Authorization: `Bearer ${token}` },
       data: { student_id: "std_priya_01", kind: "export", reason: "Student asked for a copy of her data" },
     });
     expect([201, 409]).toContain(created.status());      // 409: one already open from an earlier run
     const rid: string = created.status() === 201 ? (await created.json()).id
-      : (await (await cp.request.get(`${API}/college/data-requests`, { headers: { Authorization: `Bearer ${token}` } })).json()).items
+      : (await (await cp.request.get(`${API}/me/data-requests`, { headers: { Authorization: `Bearer ${token}` } })).json()).items
         .find((i: { student_id: string; kind: string; status: string }) => i.student_id === "std_priya_01" && i.kind === "export"
           && (i.status === "received" || i.status === "in_progress")).id;
     await college.close();
@@ -59,6 +59,9 @@ test.describe("Screen 48: Audit and consent (/admin/audit)", () => {
         await page.reload();
         await expect(page.getByTestId(`request-${rid}`).getByTestId("request-download")).toBeVisible({ timeout: 1000 });
       }).toPass({ timeout: 20000 });
+      const own = await page.request.get(`${API}/me/data-requests/${rid}/export`, { headers: { Authorization: `Bearer ${token}` } });
+      expect(own.status()).toBe(200);
+      expect((await own.json()).profile.name).toBe("Priya R");
     } finally {
       await close();
     }

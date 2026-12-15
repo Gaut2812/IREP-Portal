@@ -2,7 +2,7 @@
 
 **Industry-Ready Engineer Program (IREP) · B.Tech Semesters 2 to 7**
 
-A multi-tenant training portal for students, trainers, colleges and parents. The web app is Next.js 16 (App Router), the API is FastAPI with SQLAlchemy 2 (SQLite in development, PostgreSQL in production), and every screen is available in English and Tamil.
+A multi-tenant training portal for students, trainers, colleges, employers, parents and IREP staff. The web app is Next.js 16 (App Router) and the API is FastAPI with SQLAlchemy 2. Development uses the existing SQLite database. The Parent Portal offers English and Tamil. Other portals use English. The native integration audit and verification status are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Project structure
 
@@ -11,13 +11,13 @@ apps/
 ├── api/                  FastAPI backend
 │   ├── alembic/          Database migrations (0001_baseline, then one revision per change)
 │   ├── core/             Settings, database, JWT security, tenant helpers
-│   ├── models/           SQLAlchemy models (every table carries college_id)
+│   ├── models/           SQLAlchemy models for affiliations, training and shared services
 │   ├── routers/          API endpoints
 │   ├── services/         Business logic and external-engine adapters
 │   ├── seed/             Deterministic demo seed (612-student cohort)
 │   └── tests/            pytest suite
 └── web/                  Next.js frontend
-    ├── src/app/          Pages for all 14 mockup screens
+    ├── src/app/          Native role workspaces and shared routes
     ├── src/components/   AppShell, RoleGuard, NotificationBell
     ├── src/lib/          API client, AuthContext, LanguageContext
     ├── src/locales/      en.json and ta.json
@@ -28,18 +28,16 @@ apps/
 
 ### 1. API
 
-```bash
-cd apps/api
-python -m venv venv && venv\Scripts\pip install -r requirements.txt
-copy .env.example .env
-venv\Scripts\python -m alembic upgrade head
-venv\Scripts\python seed\run_seed.py
-venv\Scripts\python -m uvicorn main:app --port 8000
+Use the existing development `apps/api/.env`, `venv` and `irep.db`. For an existing unversioned SQLite database, inspect and back up the file before startup. The development startup applies additive schema synchronization. Apply Alembic to a fresh database or one with a verified revision on the current chain.
+
+```powershell
+Set-Location apps/api
+.\venv\Scripts\python.exe -m uvicorn main:app --reload --port 8000
 ```
 
 The API runs at `http://localhost:8000`; interactive docs are at `/docs`. `openapi.json` in `apps/api` is the committed copy of the schema.
 
-Re-running `seed\run_seed.py` is safe. It re-anchors the demo calendar to today and restores demo state (messages, reports, lockouts and OTP history created by tests or demos).
+Use `python seed/run_seed.py` to populate a fresh local demonstration database. Its legacy refresh path replaces some activity and billing fixtures. For a populated fictional local database, after additive schema synchronization use `python -m seed.seed_native_training` and `python -m seed.seed_recruitment` to add the native demos without resetting accounts or learning records.
 
 ### 2. Web
 
@@ -58,9 +56,12 @@ The web app runs at `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL` if the AP
 | Student | `priya.r@demo.edu` / `password123` | `/student` |
 | Trainer | `arun.k@demo.edu` / `password123` | `/trainer` |
 | College admin | `admin@demo.edu` / `password123` | `/college` |
-| IREP staff | `staff@irep.demo` / `password123` (link "IREP staff sign-in") | `/admin/colleges` |
+| IREP staff | `staff@irep.demo` / `password123` (link "IREP staff sign-in") | `/admin` |
 | Super admin | `super@irep.demo` / `password123` (same "IREP staff sign-in") | `/admin/super` |
 | Parent | Mobile `9876543210` (Ramesh K) or `9876543214` (Lakshmi S), then the OTP; `9876543216` (Selvi S, parent of the minor Vinoth S, `vinoth.s@demo.edu`) for the DPDP consent flow | `/parent` |
+| Employer | `recruiter@demo.edu` / `password123` | `/employer` |
+
+The fictional cross-college cohort can be viewed as `learner.harbour@demo.invalid` or `learner.coast@demo.invalid`, both with `password123`. Arun is the assigned trainer. The fictional Harbour college inbox is available as `admin.harbour@demo.invalid` with the same demo password.
 
 In development the API returns the OTP in its response and the sign-in card shows it as "Demo OTP". In production it is sent only by SMS. The **View as** switcher in the top bar signs in as each demo role.
 
@@ -68,7 +69,9 @@ Sign-in rules:
 - Five wrong passwords lock an account for 15 minutes.
 - Each phone can request at most 5 OTPs per 10 minutes, and each OTP allows 5 tries.
 
-## Screens
+## Historical screen map
+
+The module audit records the current role scope. This map retains the prior engineering screen identifiers for reference.
 
 | # | Screen | Route |
 | --- | --- | --- |

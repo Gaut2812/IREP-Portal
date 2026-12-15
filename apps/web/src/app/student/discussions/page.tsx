@@ -5,7 +5,8 @@ import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { useAuth } from "@/lib/AuthContext";
-import { fetchApi, WS_BASE } from "@/lib/api";
+import { fetchApi } from "@/lib/api";
+import { watchMessages } from "@/lib/messageSocket";
 import {
   Users, Lock, Pin, Send, ThumbsUp, CheckCircle2, ShieldCheck, Code2, AlertCircle, RefreshCw, Flag, Bot, Laptop, BarChart3, Briefcase, Mic, GraduationCap, X,
   Pencil, Trash2, Check, CheckCheck, Smile, SmilePlus,
@@ -91,14 +92,8 @@ export default function DiscussionGroupsPage() {
   useEffect(() => {
     if (!selected) return;
     const id = setInterval(() => { loadThread(selected); loadGroups(); }, 10000);
-    let ws: WebSocket | null = null;
-    if (token && !token.startsWith("mock")) {
-      try {
-        ws = new WebSocket(`${WS_BASE}/ws/groups/${selected}?token=${encodeURIComponent(token)}`);
-        ws.onmessage = () => loadThread(selected);
-      } catch { /* polling only */ }
-    }
-    return () => { clearInterval(id); try { ws?.close(); } catch { /* ignore */ } };
+    const stop = watchMessages(`/ws/groups/${selected}`, token, () => void loadThread(selected));
+    return () => { clearInterval(id); stop(); };
   }, [selected, token, loadThread, loadGroups]);
 
   useEffect(() => {
@@ -112,7 +107,10 @@ export default function DiscussionGroupsPage() {
     if (!selected || (!text.trim() && !code.trim())) return;
     setSending(true);
     try {
-      await fetchApi(`/groups/${selected}/messages`, { method: "POST", body: JSON.stringify({ message_text: text.trim() || "(code snippet)", code_snippet: code.trim() || null }) });
+      await fetchApi(`/groups/${selected}/messages`, { method: "POST", body: JSON.stringify({
+        message_text: text.trim() || "(code snippet)", code_snippet: code.trim() || null,
+        client_message_id: globalThis.crypto?.randomUUID?.(),
+      }) });
       setText(""); setCode(""); setShowCode(false);
       await loadThread(selected);
     } catch (err: any) {
@@ -167,7 +165,7 @@ export default function DiscussionGroupsPage() {
   const isModerator = thread?.me.role === "moderator";
 
   return (
-    <RoleGuard allowedRoles={["student", "trainer"]}>
+    <RoleGuard allowedRoles={["student"]}>
       <AppShell pageTitle={t("discussions.title")}>
         <div className="space-y-6 max-w-7xl mx-auto lg:h-[calc(100vh-120px)] flex flex-col" data-testid="discussions">
           <div className="bg-warning-soft border border-warning-line p-3 rounded-card flex items-center gap-2.5 text-xs text-warning flex-shrink-0">

@@ -1,4 +1,4 @@
-"""Screen 02 · College settings (college admin). Spec: docs/screens/02-college-settings.md
+"""Screen 02 · College settings (IREP staff). Spec: docs/screens/02-college-settings.md
 
 Users and roles, branding and chat policy, student lookup for data requests
 (the requests themselves live in routers/audit_consent.py, link L27).
@@ -10,18 +10,18 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff, student_records
 from core.database import get_db
-from core.security import TokenPayload, get_password_hash, keycloak_mode, require_role
+from core.security import TokenPayload, get_password_hash, keycloak_mode
 from models.schema import College, Student, Trainer, User
 from services.audit import record_audit
 from services.invitations import INVITE_HOURS, create_invitation, get_invitation, list_invitations, resend_invitation, revoke_invitation
 from services.outbox import emit
 
 router = APIRouter(prefix="/college", tags=["Screen 02 · College settings"])
-COLLEGE = require_role(["college_admin"])
 STAFF_ROLES = ("college_admin", "placement_officer", "trainer")
 LOGO_RE = re.compile(r"^(https://[^\s]+|/[A-Za-z0-9_\-./]+)$")
 
@@ -53,7 +53,7 @@ def _college_user(db: Session, college_id: str, user_id: str) -> User:
 
 
 @router.get("/settings")
-def get_settings(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def get_settings(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     c = _college(db, current_user.college_id)
     users = db.execute(select(User).where(User.college_id == c.id, User.role.in_(STAFF_ROLES)).order_by(User.name)).scalars().all()
     return {
@@ -65,7 +65,7 @@ def get_settings(current_user: TokenPayload = Depends(COLLEGE), db: Session = De
 
 
 @router.put("/settings/branding")
-def set_branding(req: BrandingIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def set_branding(req: BrandingIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     c = _college(db, current_user.college_id)
     logo = (req.logo_url or "").strip() or None
     if logo and not LOGO_RE.match(logo):
@@ -80,7 +80,7 @@ def set_branding(req: BrandingIn, current_user: TokenPayload = Depends(COLLEGE),
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
-def add_user(req: CollegeUserIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def add_user(req: CollegeUserIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     cid = current_user.college_id
     email = req.email.strip().lower()
     if db.execute(select(User.id).where(func.lower(User.email) == email)).first():
@@ -101,21 +101,21 @@ def add_user(req: CollegeUserIn, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.get("/invitations")
-def college_invitations(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def college_invitations(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """Who was invited to this college, by whom, and whether they accepted."""
-    return {"items": list_invitations(db, current_user.college_id), "valid_hours": INVITE_HOURS}
+    return {"items": list_invitations(db, current_user.college_id, current_user), "valid_hours": INVITE_HOURS}
 
 
 @router.post("/invitations/{invitation_id}/resend")
-def college_resend_invitation(invitation_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
-    out = resend_invitation(db, get_invitation(db, current_user.college_id, invitation_id), current_user)
+def college_resend_invitation(invitation_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
+    out = resend_invitation(db, get_invitation(db, current_user.college_id, invitation_id, current_user), current_user)
     db.commit()
     return out
 
 
 @router.post("/invitations/{invitation_id}/revoke")
-def college_revoke_invitation(invitation_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
-    inv = get_invitation(db, current_user.college_id, invitation_id)
+def college_revoke_invitation(invitation_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
+    inv = get_invitation(db, current_user.college_id, invitation_id, current_user)
     if inv.user_id == current_user.sub:
         raise HTTPException(status_code=409, detail="You cannot revoke your own invitation")
     out = revoke_invitation(db, inv, current_user)
@@ -123,36 +123,64 @@ def college_revoke_invitation(invitation_id: str, current_user: TokenPayload = D
     return out
 
 
+def _set_access(db: Session, user: User, active: bool):
+    if user.is_active != active:
+        user.is_active = active
+        if keycloak_mode():
+            emit(db, "identity.set_enabled", {"user_id": user.id, "enabled": active},
+                 college_id=user.college_id, entity_type="user", entity_id=user.id)
+
+
 @router.post("/users/{user_id}/deactivate")
-def deactivate_user(user_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def deactivate_user(user_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     u = _college_user(db, current_user.college_id, user_id)
     if u.id == current_user.sub:
         raise HTTPException(status_code=409, detail="You cannot deactivate your own account")
     if u.role == "college_admin":
+        # Serialize simultaneous attempts to deactivate the final two admins.
+        db.execute(update(College).where(College.id == u.college_id).values(id=College.id))
         active_admins = db.execute(select(func.count(User.id)).where(User.college_id == u.college_id, User.role == "college_admin",
                                                                      User.is_active.is_(True))).scalar_one()
         if active_admins <= 1:
             raise HTTPException(status_code=409, detail="The college needs at least one active college admin")
-    u.is_active = False
+    _set_access(db, u, False)
     record_audit(db, current_user, "college.user_deactivated", "user", u.id, {"role": u.role})
     db.commit()
     return {"id": u.id, "is_active": False}
 
 
 @router.post("/users/{user_id}/reactivate")
-def reactivate_user(user_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def reactivate_user(user_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     u = _college_user(db, current_user.college_id, user_id)
-    u.is_active = True
+    _set_access(db, u, True)
     record_audit(db, current_user, "college.user_reactivated", "user", u.id, {"role": u.role})
     db.commit()
     return {"id": u.id, "is_active": True}
 
 
 @router.get("/students")
-def search_students(search: str = Query(min_length=2, max_length=64), current_user: TokenPayload = Depends(COLLEGE),
+def search_students(search: str = Query(min_length=2, max_length=64), current_user: TokenPayload = Depends(student_records),
                     db: Session = Depends(get_db)):
     like = f"%{search.strip()}%"
-    rows = db.execute(select(Student.id, Student.register_no, User.name, Student.batch_name).join(User, User.id == Student.user_id)
-                      .where(Student.college_id == current_user.college_id, or_(Student.register_no.ilike(like), User.name.ilike(like)))
+    rows = db.execute(select(Student.id, Student.register_no, User.name, Student.batch_name, User.is_active).join(User, User.id == Student.user_id)
+                      .where(Student.college_id == current_user.college_id, User.college_id == current_user.college_id, User.role == "student", or_(Student.register_no.ilike(like), User.name.ilike(like)))
                       .order_by(User.name).limit(20)).all()
-    return {"students": [{"id": r[0], "register_no": r[1], "name": r[2], "batch": r[3]} for r in rows]}
+    return {"students": [{"id": r[0], "register_no": r[1], "name": r[2], "batch": r[3], "is_active": r[4]} for r in rows]}
+
+
+class StudentAccessIn(BaseModel):
+    active: bool = Field(strict=True)
+
+
+@router.put("/students/{student_id}/access")
+def student_access(student_id: str, req: StudentAccessIn, current_user: TokenPayload = Depends(student_records),
+                   db: Session = Depends(get_db)):
+    account = db.scalar(select(User).join(Student, Student.user_id == User.id).where(
+        Student.id == student_id, Student.college_id == current_user.college_id,
+        User.role == "student", User.college_id == current_user.college_id))
+    if account is None:
+        raise HTTPException(404, "Student not found")
+    _set_access(db, account, req.active)
+    record_audit(db, current_user, "student.access_changed", "student", student_id, {"active": req.active})
+    db.commit()
+    return {"is_active": req.active}

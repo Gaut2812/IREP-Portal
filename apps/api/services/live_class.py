@@ -222,7 +222,13 @@ def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime
 def finalize_session(db: Session, session: SessionItem, meeting: Optional[LiveMeeting], now: datetime.datetime) -> Dict[str, int]:
     """Meeting ended: compute presence for every student in the batch and upsert
     attendance (Present at >= 75% of scheduled time). Manual overrides win."""
-    students = db.execute(select(Student).filter_by(batch_id=session.batch_id, college_id=session.college_id)).scalars().all()
+    from core.security import PLATFORM_TENANT
+    from services.training_scope import batch_students
+    if session.college_id == PLATFORM_TENANT:
+        students = db.scalars(batch_students().where(Student.batch_id == session.batch_id)).all()
+    else:
+        students = db.scalars(select(Student).filter_by(batch_id=session.batch_id,
+                                                       college_id=session.college_id)).all()
     present = absent = excused = 0
     from services.leave import covered_by_leave
     for st in students:
@@ -237,7 +243,7 @@ def finalize_session(db: Session, session: SessionItem, meeting: Optional[LiveMe
         if row:
             row.status, row.minutes_present, row.source, row.marked_at = status, p["minutes_present"], source, now
         else:
-            db.add(SessionAttendance(id=("att_" + session.id + "_" + st.id)[:64], college_id=session.college_id, session_id=session.id,
+            db.add(SessionAttendance(id=f"att_{uuid.uuid4().hex}", college_id=st.college_id, session_id=session.id,
                                      student_id=st.id, minutes_present=p["minutes_present"], status=status, source=source, marked_at=now))
         if status == "Present":
             present += 1

@@ -92,12 +92,13 @@ def get_invoice(invoice_id: str, lang: str = "en", current_user: TokenPayload = 
 @router.post("/admin/billing/invoices/{invoice_id}/issue")
 def issue(invoice_id: str, current_user: TokenPayload = Depends(SUPER), db: Session = Depends(get_db)):
     inv = _invoice(db, invoice_id)
-    admins = svc.issue(db, inv)
+    svc.issue(db, inv)
+    # Billing is platform-owned. Do not expose financial details or dead links
+    # to college monitoring accounts. External invoice delivery is separate.
     total = svc.rupees(inv.total_paise)
-    for uid in admins:
-        notify_user(db, uid, f"Invoice {inv.number} from IREP", f"{total}, due {inv.due_on:%d %b %Y}. Open Billing to download it.",
-                    title_ta=f"IREP விலைப்பட்டியல் {inv.number}", body_ta=f"{total}, கடைசி நாள் {inv.due_on:%d-%m-%Y}. பதிவிறக்க பில்லிங்கைத் திறக்கவும்.",
-                    kind="info", link="/college/billing", college_id=inv.college_id)
+    notify_user(db, current_user.sub, f"Invoice {inv.number} issued",
+                f"{total}, due {inv.due_on:%d %b %Y}. Review in platform Billing.",
+                kind="info", link="/admin/billing")
     record_audit(db, current_user, "invoice.issued", "invoice", inv.id, {"number": inv.number, "total_paise": inv.total_paise},
                  college_id=inv.college_id)
     db.commit()

@@ -17,9 +17,9 @@ import { ApiError, fetchApi } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 type BandKey = "ready" | "nearly" | "support";
-interface Agg { students: number; avg_score: number | null; avg_delta: number | null; bands: Record<BandKey, number> }
+interface Agg { students: number; not_evaluated: number; avg_score: number | null; avg_delta: number | null; bands: Record<BandKey, number> }
 interface Group extends Agg { id: string; name: string; level: "branch" | "batch" }
-interface StudentRow { id: string; name: string; register_no: string; score: number; band: BandKey; band_label: string; delta: number | null }
+interface StudentRow { id: string; name: string; register_no: string; score: number | null; band: BandKey | "not_evaluated"; band_label: string; delta: number | null }
 interface Data { scope: { branch: { id: string; name: string } | null; batch: { id: string; name: string } | null }; summary: Agg;
   components: { key: string; label: string; avg: number }[]; band_labels: Record<BandKey, string>; groups?: Group[]; students?: StudentRow[] }
 
@@ -27,7 +27,8 @@ const BANDS: BandKey[] = ["ready", "nearly", "support"];
 const BAND_TONE: Record<BandKey, Tone> = { ready: "success", nearly: "warning", support: "danger" };
 
 const segments = (a: Agg, labels: Record<BandKey, string>): Segment[] =>
-  BANDS.map((k) => ({ key: k, value: a.bands[k], tone: BAND_TONE[k], label: labels[k] }));
+  [...BANDS.map((k) => ({ key: k, value: a.bands[k], tone: BAND_TONE[k], label: labels[k] })),
+    { key: "not_evaluated", value: a.not_evaluated, tone: "neutral", label: "Not evaluated" }];
 
 const delta = (d: number | null) => d === null ? "–" : `${d > 0 ? "+" : ""}${d}`;
 const deltaClass = (d: number | null) => ({ success: "text-success", danger: "text-danger" } as Partial<Record<Tone, string>>)[deltaTone(d)] ?? "text-muted";
@@ -170,8 +171,8 @@ export default function ReadinessPage() {
                         <div className="font-medium text-ink">{st.name}</div>
                         <div className="text-caption text-muted">{st.register_no}</div>
                       </Td>
-                      <Td align="right" className="font-medium">{st.score}</Td>
-                      <Td><Badge tone={BAND_TONE[st.band]}>{st.band_label}</Badge></Td>
+                      <Td align="right" className="font-medium">{st.score ?? "–"}</Td>
+                      <Td><Badge tone={st.band === "not_evaluated" ? "neutral" : BAND_TONE[st.band]}>{st.band_label}</Badge></Td>
                       <Td align="right" className={cn("font-medium", deltaClass(st.delta))}>
                         {delta(st.delta)}
                       </Td>

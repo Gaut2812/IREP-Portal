@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_parent_children
@@ -18,7 +19,7 @@ from services.audit import record_audit
 from services.notifications import notify_user
 
 router = APIRouter(tags=["Surveys"])
-COLLEGE, PARENT = require_role(["college_admin"]), require_role(["parent"])
+PARENT = require_role(["parent"])
 KINDS = ("rating", "choice", "text")
 MIN_RESPONSES_FOR_RESULTS = 3          # below this, results could identify a parent
 
@@ -77,7 +78,7 @@ def _college_survey(db: Session, survey_id: str, user: TokenPayload) -> Survey:
 # ------------------------------------------------------------------ Screen 02 (college)
 
 @router.get("/college/surveys")
-def list_surveys(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def list_surveys(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     rows = db.execute(select(Survey).where(Survey.college_id == current_user.college_id).order_by(Survey.created_at.desc())).scalars().all()
     counts = dict(db.execute(select(SurveyResponse.survey_id, func.count(SurveyResponse.id))
                              .where(SurveyResponse.survey_id.in_([s.id for s in rows] or ["_"])).group_by(SurveyResponse.survey_id)).all())
@@ -85,7 +86,7 @@ def list_surveys(current_user: TokenPayload = Depends(COLLEGE), db: Session = De
 
 
 @router.post("/college/surveys", status_code=status.HTTP_201_CREATED)
-def create_survey(req: SurveyIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def create_survey(req: SurveyIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     s = Survey(id=f"sv_{uuid.uuid4().hex[:16]}", college_id=current_user.college_id, title_en=req.title_en.strip(),
                title_ta=(req.title_ta or "").strip() or None, closes_on=req.closes_on, questions=_validate(req),
                status="draft", created_by=current_user.sub)
@@ -95,7 +96,7 @@ def create_survey(req: SurveyIn, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.put("/college/surveys/{survey_id}")
-def edit_survey(survey_id: str, req: SurveyIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def edit_survey(survey_id: str, req: SurveyIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     s = _college_survey(db, survey_id, current_user)
     if s.status != "draft":
         raise HTTPException(status_code=409, detail="Only drafts can be edited")
@@ -105,7 +106,7 @@ def edit_survey(survey_id: str, req: SurveyIn, current_user: TokenPayload = Depe
 
 
 @router.post("/college/surveys/{survey_id}/publish")
-def publish_survey(survey_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def publish_survey(survey_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """L26: survey sent. Every linked parent in the college is notified (in-app and SMS)."""
     s = _college_survey(db, survey_id, current_user)
     if s.status != "draft":
@@ -126,7 +127,7 @@ def publish_survey(survey_id: str, current_user: TokenPayload = Depends(COLLEGE)
 
 
 @router.post("/college/surveys/{survey_id}/close")
-def close_survey(survey_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def close_survey(survey_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     s = _college_survey(db, survey_id, current_user)
     s.status = "closed"
     record_audit(db, current_user, "survey.closed", "survey", s.id, None)
@@ -135,7 +136,7 @@ def close_survey(survey_id: str, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.get("/college/surveys/{survey_id}/results")
-def survey_results(survey_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def survey_results(survey_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """L26: responses returned, as aggregates. Comments come back without names, and nothing is
     shown until enough parents answered that no one can be picked out."""
     s = _college_survey(db, survey_id, current_user)

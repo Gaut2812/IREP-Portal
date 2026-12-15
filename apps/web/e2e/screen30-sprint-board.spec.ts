@@ -9,9 +9,20 @@ async function asRole(browser: Browser, role: "student" | "trainer") {
 }
 
 test.describe("Screen 30: Sprint Board (/student/projects/:teamId/board)", () => {
-  test("renders the board, moves a card by drag and by menu, blocks Done without an approved PR, shares a stand-up", async ({ page }) => {
+  test("renders authoritative sprint totals, restricts approval and shares a stand-up", async ({ page }) => {
     await loginAs(page, "student");
+    const board = page.waitForResponse((r) => r.url().endsWith("/teams/team_phoenix/board"));
     await page.goto("/student/projects/board");
+    const response = await board;
+    expect(response.status()).toBe(200);
+    const { columns, metrics } = await response.json();
+    type Column = { key: string; tasks: { story_points: number }[] };
+    const points = (cols: Column[]) => cols.flatMap(c => c.tasks).reduce((sum, task) => sum + task.story_points, 0);
+    const done = points(columns.filter((c: Column) => c.key === "done"));
+    const total = points(columns);
+    expect(metrics.points_done).toBe(done);
+    expect(metrics.points_total).toBe(total);
+    expect(metrics.progress_pct).toBeCloseTo(100 * done / total, 0);
     await expect(page).toHaveURL(/\/student\/projects\/team_phoenix\/board/);
 
     const header = page.getByTestId("board-header");
@@ -19,11 +30,10 @@ test.describe("Screen 30: Sprint Board (/student/projects/:teamId/board)", () =>
     await expect(header).toContainText("Clinic Appointment System");
     await expect(header).toContainText("Ends Week 8");
     await expect(page.getByTestId("change-request")).toContainText("SMS reminders");
-    await expect(page.getByTestId("count-todo")).toHaveText("3");
-    await expect(page.getByTestId("count-code_review")).toHaveText("2");
-    await expect(page.getByTestId("board-metrics")).toContainText("58%");
-    await expect(page.getByTestId("board-metrics")).toContainText("21 / 36");
-    await expect(page.getByTestId("board-metrics")).toContainText("Velocity last sprint: 30");
+    for (const col of columns) await expect(page.getByTestId(`count-${col.key}`)).toHaveText(String(col.tasks.length));
+    await expect(page.getByTestId("board-metrics")).toContainText(`${metrics.progress_pct}%`);
+    await expect(page.getByTestId("board-metrics")).toContainText(`${done} / ${total}`);
+    await expect(page.getByTestId("board-metrics")).toContainText(`Velocity last sprint: ${metrics.velocity_last}`);
     await expect(page.getByTestId("build-status")).toContainText("Passing");
 
     await expect(page.getByTestId("add-task")).toHaveCount(0);
@@ -45,12 +55,19 @@ test.describe("Screen 30: Sprint Board (/student/projects/:teamId/board)", () =>
     const trainer = await asRole(browser, "trainer");
     await student.page.goto("/student/projects/team_phoenix/board");
     await trainer.page.goto("/student/projects/team_phoenix/board");
-    await expect(trainer.page.getByTestId("count-done")).toHaveText("4");
+    const counter = trainer.page.getByTestId("count-done");
+    const initial = Number(await counter.innerText());
+    await student.page.getByTestId("card-task_04").getByLabel("Submission note or link").fill("Completed booking tests");
 
     await student.page.getByTestId("submit-task_04").click();
     await expect(trainer.page.getByTestId("approve-task_04")).toBeVisible({ timeout: 16000 });
+    await trainer.page.getByTestId("card-task_04").getByLabel("Review feedback").fill("All booking checks passed");
     await trainer.page.getByTestId("approve-task_04").click();
+    await expect(counter).toHaveText(String(initial + 1));
     await expect(student.page.getByTestId("col-done").getByTestId("card-task_04")).toBeVisible({ timeout: 16000 });
+    const finished = student.page.getByTestId("col-done").getByTestId("card-task_04");
+    await finished.locator("summary").click();
+    await expect(finished).toContainText("All booking checks passed");
     await expect(trainer.page.getByTestId("standup-button")).toHaveCount(0);
     await expect(trainer.page.getByTestId("view-standups")).toBeVisible();
 

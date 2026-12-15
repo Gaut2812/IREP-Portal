@@ -93,10 +93,10 @@ pytest (`tests/test_screen_07_livekit.py`), tagged `@pytest.mark.link("L04")` / 
 - Join: happy path, wrong role 403, other college's session 404, ended session 409, before window 409.
 - Webhook: bad signature 401, room of another tenant ignored, duplicate event id ignored, join/leave → presence, `room_finished` → attendance Present at 75%, Excused on approved leave.
 - Moderation: trainer only, audit row + outbox event written, handler idempotent (RoomService mocked).
-- Tamil: room state strings carry `_ta` where server text is shown.
+- Legacy API translations remain available. The student and trainer portals stay English.
 - Production guard: `livekit` with demo secret is refused.
 
-Playwright (`e2e/screen07-livekit.spec.ts`): runs only when `LIVEKIT_E2E=1` with the dev container up; Chromium with fake media flags (`--use-fake-device-for-media-stream`). Trainer starts, student joins, both tiles render, Tamil toggle, parent role guarded. The default suite keeps the `fake` adapter so CI needs no media server.
+[Run the isolated LiveKit check](../deploy/LIVEKIT.md#isolated-chromium-check) to exercise real media transport with Chromium test devices, attendance webhooks, moderation, room closure and parent denial.
 
 ## 8. Teams later
 

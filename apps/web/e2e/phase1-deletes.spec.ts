@@ -37,9 +37,9 @@ test.describe("Delete with a confirmation card", () => {
     await expect(page.getByTestId("assess-list")).not.toContainText(title);
   });
 
-  test("college: a draft event can be edited and deleted; a published one only cancelled", async ({ page }) => {
-    await loginAs(page, "college");
-    await page.goto("/college/events");
+  test("IREP: a draft event can be edited and deleted; a published one only cancelled", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/colleges/col_demo_001/events");
     const title = `Draft meetup ${stamp()}`;
     await page.getByTestId("event-title-en").fill(title);
     await page.getByTestId("event-start").fill("2027-01-15T10:00");
@@ -62,12 +62,13 @@ test.describe("Delete with a confirmation card", () => {
     await expect(page.getByTestId("event-row").filter({ hasText: title })).toHaveCount(0);
   });
 
-  test("college: a generated MoU report can be deleted", async ({ page }) => {
-    const { token } = await loginAs(page, "college");
-    const made = await page.request.post(`${API}/college/reports/generate`, { headers: bearer(token), data: { report_type: "readiness" } });
-    const before = (await (await page.request.get(`${API}/college/reports`, { headers: bearer(token) })).json()).reports.length;
+  test("IREP: a generated MoU report can be deleted", async ({ page }) => {
+    const { token } = await loginAs(page, "admin");
+    const made = await page.request.post(`${API}/college/reports/generate`, { headers: { ...bearer(token), "X-IREP-College": "col_demo_001" }, data: { report_type: "readiness" } });
+    expect(made.ok()).toBeTruthy();
+    const before = (await (await page.request.get(`${API}/college/reports`, { headers: { ...bearer(token), "X-IREP-College": "col_demo_001" } })).json()).reports.length;
     const { report } = await made.json();
-    await page.goto("/college/reports");
+    await page.goto("/admin/colleges/col_demo_001/reports");
     const row = page.getByTestId("mou-row").filter({ hasText: report.title }).first();
     await row.getByTestId("mou-delete").click();
     await page.getByTestId("confirm-delete-ok").click();

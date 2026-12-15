@@ -18,6 +18,7 @@ Source: *IREP Portal — 26 + 9 Screen Map, Links and Visual Flows* (19 Nov 2026
 | Status | Meaning | Gate |
 | --- | --- | --- |
 | `active` | Both ends are built | Needs at least one passing tagged test and no failing one |
+| `retired` | Removed relationship, ID retained for traceability | Requires a passing tagged denial test and no failures |
 | `planned` | At least one end is not built yet | Reported only |
 
 Screens built so far: 01, 07, 08, 12, 13, 15, 18 (parent messages at `/parent/messages`), 19, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 02, 03, 04, 05, 06, 09, 10, 11, 14, 16, 17, 20 (MoU terms; usage figures with 47), 21, 22, 25, 26, 27, 28, 40, 41, 42, 43 (leave, Cyber Range and certificate proofs), 44, 45, 46 (curriculum, templates and the problem and question bank), 47 (usage, quotas and billing), 48, 49, 37, 38, 39 (S15). Readiness v1 (S7) recomputes attendance from the register every night.
@@ -34,47 +35,47 @@ Screen specs live in `docs/screens/` (one file per screen, written before the sc
 | L02 | 12 Student dashboard | 13 Trainer dashboard | Both | Up: readiness, attendance, problems solved. Down: plan, notes, flags | Nightly and on events | PDF | active |
 | L03 | 13 Trainer dashboard | 15 Parent overview | One way | Parent updates, monthly report, at-risk alert | Trainer quick actions | PDF | active |
 | L04 | 08 Live sessions | 07 Live classroom | Both | Join request; recording and attendance back | Join session | PDF | active |
-| L05 | 42 College events | 17 Parent events | Both | Invitations down; RSVPs and counts up | College publishes; parent taps RSVP | PDF, Gap fix | active |
+| L05 | 42 IREP events | 17 Parent events | Both | Invitations down; RSVPs and counts up | IREP staff publish, parent replies | PDF, Gap fix | active |
 | L06 | 07 Live classroom | 09 Trainer attendance | One way | Join and leave events; Present at 75% of the session | Meeting ends | PDF | active |
 | L07 | 09 Trainer attendance | 10 Parent attendance | Both | Attendance record down; leave request up | Marking; parent request | Inferred | active |
 | L08 | 29 Virtual labs | 43 Approvals | Both | Cyber Range access request; approve or deny | Student requests a lab | PDF, Gap fix | active |
 | L09 | 10 Parent attendance | 43 Approvals | Both | Leave request; decision | Parent submits | Gap fix | active |
 | L10 | 26 Student certificates | 43 Approvals | Both | External certificate proof; decision | Student uploads proof | Gap fix | active |
-| L11 | 05 Schedule | 06 Timetable | Both | Proposed sessions; approval or clash warning | Any schedule change | Inferred | active |
+| L11 | 05 Trainer schedule | 08 Student live sessions | Down | Direct trainer scheduling; clashes rejected | Any schedule change | Inferred | active |
 | L12 | 46 Content library | 11 My courses | One way | Curriculum, lessons, notes by semester and track | Content published | Gap fix | active |
 | L13 | 22 Assessments | 24 Coding Lab, 23 Practice tests | Both | Problems, tests, trainer notes; results back to 22 | Trainer publishes | PDF | active |
 | L14 | 30 Sprint board | 31 Code reviews | Both | Pull-request queue; review result and change requests | Pull request opened | PDF | active |
 | L15 | 32 Portfolio | 33 Parent projects | One way | Public projects, links and demo videos | Student sets visibility | Inferred | active |
 | L16 | 36 Student interviews | 37 Trainer interviews | Both | Slots, rubric scores, feedback, recording | Booking, then scoring | PDF | active |
-| L17 | 38 Mock drives | 37 Trainer interviews | One way | Drive rounds reuse interview slots and tests | Drive published | Inferred | active |
+| L17 | 38 IREP mock drives | 37 Trainer interviews | One way | Drive rounds reuse interview slots and tests | Drive published | Inferred | active |
 | L18 | 34 Discussions | 35 Messages | Both | Reports to the moderation queue; remove or keep back | One-tap report | PDF | active |
 | L19 | 35 Messages | 18 Message trainer | Both | One-to-one chat, translation, 24-hour reply promise | Message sent | PDF | active |
-| L20 | 35 Messages | 41 College messages | Both | Trainer and coordinator chat | Message sent | PDF, Gap fix | active |
+| L20 | 35 Messages | 41 College messages | Both | Trainer and coordinator chat removed from both roles. Verify denial and no thread creation | Direct access attempted | PDF, Gap fix | retired |
 | L21 | 25 Study Buddy | 14 At-risk, 13 Trainer dashboard | One way | AI usage counts for each student | Every AI call | PDF | active |
 | L22 | 21 Reports | 16 Parent progress reports | One way | Approved monthly card and PDF | Trainer approves | PDF, plan | active |
-| L23 | 47 Usage and billing | 20 MoU reports | One way | Usage figures included in reports | Monthly | Gap fix | active |
-| L24 | 04 Batches | 03 Branches and batches | Both | Structure and student lists down; roster changes up | Import, semester promotion | Inferred | active |
-| L25 | 45 Colleges | 03 Branches and batches | One way | New college, first admin, structure import | Admin creates a college | Gap fix | active |
-| L26 | 40 Survey | 02 Settings | Both | Survey sent; responses returned | College publishes a survey | Inferred | active |
-| L27 | 48 Audit | 02 Settings | Both | Data export and deletion requests; audit trail | College admin requests | Gap fix | active |
+| L23 | 47 Usage and billing | 20 IREP MoU reports | One way | Usage figures included in reports | Monthly | Gap fix | active |
+| L24 | 04 Batches | 03 IREP branches and batches | Both | Assigned lists to trainers, change requests to IREP staff for review | Import, semester promotion | Inferred | active |
+| L25 | 45 Colleges | 03 IREP branches and batches | One way | New affiliation, monitoring account, verified import | IREP staff create a college | Gap fix | active |
+| L26 | IREP surveys | 40 Parent survey | Both | Survey sent, aggregate responses returned | IREP staff publish a survey | Inferred | active |
+| L27 | 48 Audit | Student privacy / Parent consent | Both | Authorized self-service export and deletion requests; staff review and audit trail | Student or linked parent requests | Gap fix | active |
 | L28 | 49 Support | 44 Notification centre | One way | Ticket replies as notifications | Support replies | Gap fix | active |
 
 ### 3.2 Core links (through the portal core, no arrow)
 
 | ID | From | To | Direction | What moves | Trigger | Basis | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| L29 | 42 College events | 12, 34, 38 | One way | Upcoming list, placement-update posts; a mock drive is an event type (a "drive" event creates its drive on 38) | Event created or published | Gap fix | active |
-| L30 | 41 College messages | 34, 15 | One way | Announcement-only posts to students and parents | Announcement posted | PDF, Gap fix | active |
+| L29 | 42 IREP events | 12, 34, 38 | One way | Upcoming list, placement-update posts; a mock drive is an event type (a "drive" event creates its drive on 38) | Event created or published | Gap fix | active |
+| L30 | 41 IREP announcements | 34, 15 | One way | Announcement-only posts to students and parents | Announcement posted | PDF, Gap fix | active |
 | L31 | 14 At-risk | 18, 15 | One way | A flag creates a parent call and alert; the parent sees it in messages and the overview | Flag action | PDF | active |
 | L32 | 26 Student certificates | 27 Parent certificates | One way | Read-only copy of earned certificates | Certificate verified | Inferred | active |
 | L33 | 11 My courses | 12 Dashboard | One way | Course progress feeds the skill bars | Lesson progress | Inferred | active |
 | L34 | 24, 23, 30, 36 and attendance (09) | 12, 13, 14, 15, 19, 39 | One way | One readiness score and band shown everywhere | Nightly and on events | PDF | active |
-| L35 | All data | 19, 39, 28, 20 | One way | Aggregates only; no private trainer notes or chats | On read | PDF | active |
+| L35 | All data | 19, 39 College monitoring and 28, 20 IREP reports | One way | Affiliation-scoped readiness and aggregates. No trainer notes, private learning records or chats | On read | PDF | active |
 | L36 | 47 Usage and billing | 29, 25, 08 | One way | Quotas for lab hours, AI calls and recording storage | Every metered use | Gap fix | active |
 | L37 | 46 Content library | 22, 24, 44 | One way | Question bank, problem bank, notification templates | Content published | Gap fix | active |
 | L38 | Every sensitive action | 48 Audit; consent records for 15 and 32 | One way | Audit trail and consent | Every sensitive action | Gap fix | active |
 | L39 | Every screen | 44 Notification centre, 49 Support | One way | Alerts in; report-a-problem out | Any alert or report | Gap fix | active |
-| L44 | Student profile (`/student/profile`) | 02 College settings | Both | Email, college name or department change request up; approve or reject (with reason) down | Student asks; college admin decides | Gap fix | active |
+| L44 | Student profile (`/student/profile`) | 45 IREP college administration | Both | Email, college name or department change request up; approve or reject (with reason) down | Student asks; IREP staff decides | Gap fix | active |
 
 L38 is `active` for the audit writer that already records sensitive actions. Screen 48 and the consent records stay to be built in S2.
 
@@ -114,7 +115,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 ### Trainer
 
 - **04 Batches** (S3): ↔ 03 · L24 structure down, roster changes up
-- **05 Schedule** (S4): ↔ 06 · L11 proposals up, approval or clash back
+- **05 Schedule** (S4): → 08 · L11 trainer saves schedule directly; assigned students see sessions
 - **07 Live classroom** (built): ↔ 08 · L04 · → 09 · L06 Present at 75%
 - **09 Attendance** (S4): ← 07 · L06 · ↔ 10 · L07 · → L34 readiness input. *Release rule: leave changes attendance only after approval.*
 - **13 Trainer dashboard** (built): ↔ 12 · L02 · → 15 · L03 · ← 25 · L21 · ← L34
@@ -122,7 +123,7 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 - **21 Reports** (built): → 16 · L22 approved monthly card. *Release rule: card released only after trainer approval.*
 - **22 Assessments** (built): ↔ 24, 23 · L13 · ← 46 · L37 question and problem banks
 - **31 Code reviews** (built): ↔ 30 · L14 submissions in (trainer's own batches only), review result out. A card reaches Code Review only by Submit for review; a decision is final until the student resubmits.
-- **35 Message Hub** (built): ↔ 18 · L19 · ↔ 34 · L18 · ↔ 41 · L20
+- **35 Message Hub** (built): ↔ 18 · L19 · ↔ 34 · L18 · retired coordinator chat L20
 - **37 Mock interviews** (built, `/trainer/interviews`): ↔ 36 · L16 · ← 38 · L17
 - **43 Approvals** (built: leave, Cyber Range access and certificate proofs): ↔ 29 · L08 · ↔ 10 · L09 · ↔ 26 · L10. Every decision → 44 and 48.
 - **50 Lab board** (labs plan v1.6, `/trainer/labs`; today's live table and exercise progress are built): → 29 · L40 lab assessments · ↔ 29 · L41 results, retry · ↔ 29 · L42 live status, message, extend, stop, view · ← 29 · L43 lab minutes · ↔ 43 · L08 lab requests. *Release rule 5.*
@@ -136,27 +137,32 @@ Arrows: → sends to, ← receives from, ↔ both ways. Every screen also has L3
 - **18 Message trainer** (built): ↔ 35 · L19 · ← 14 · L31
 - **27 Certificates** (built): ← 26 · L32 read-only
 - **33 Projects and portfolio** (built): ← 32 · L15
-- **40 Feedback survey** (built): ↔ 02 · L26
+- **40 Feedback survey** (built): ↔ IREP surveys · L26
 
 ### College
 
-- **02 Settings** (S2): ↔ 40 · L26 · ↔ 48 · L27 export and deletion · ← student profile · L44 profile change requests
-- **03 Branches and batches** (S2): ← 45 · L25 · ↔ 04 · L24
-- **06 Timetable** (S4): ↔ 05 · L11
-- **19 College overview** (built): ← 01 · L01 · ← L34 · ← L35 aggregates only
-- **20 MoU reports** (built; L23 usage figures with 47): ← 47 · L23 · ← L35 aggregates only
-- **28 Certifications** (built): ← L35 counts, proofs and vouchers as aggregates
-- **38 Mock drives** (built, `/college/drives`): → 37 · L17 · ← 42 · L29
-- **39 Placement readiness** (built, `/college/readiness`): ← L34 · ← L35
-- **41 Messages** (built): ↔ 35 · L20 · → 34, 15 · L30 announcement-only posts
-- **42 Events** (built): ↔ 17 · L05 · → 12, 34, 38 · L29
+- **19 Overview** receives enrollment and readiness aggregates through L34 and L35.
+- **39 Placement Readiness** shows readiness for affiliated students through L34 and L35.
+- **Recruitment Requests** lets the college review and forward requests to consenting students.
+
+The former 06 timetable redirects to Overview. L11 runs directly from trainer to student. College billing, settings, imports, reports, events, surveys and chat are unavailable to college accounts. L20 remains in the table as a tested prohibition.
 
 ### Admin (IREP staff)
 
+College administration starts at `/admin/colleges/[collegeId]`. Staff select a college explicitly. Personal records, imports, roster decisions and mock drives require a logged support session for that staff member and college.
+
+- **02 Accounts and settings** handles invitations, account access and verified birth dates. L27 uses self-service privacy requests and staff review.
+- **03 Branches and batches** receives L25 and handles L24 alongside platform Training management.
+- **20 MoU reports** receives usage through L23 and aggregates through L35.
+- **28 Certifications** displays L35 aggregates. Named holders require a support session.
+- **38 Mock drives** connects events to trainer interviews through L29 and L17.
+- **40 Surveys** exchanges parent feedback through L26.
+- **41 Announcements** sends L30 to students and parents.
+- **42 Events** handles L05 invitations and responses and distributes L29 events.
 - **45 Colleges and MoU terms** (S2): ← 01 · L01 · → 03 · L25
 - **46 Content library** (S6): → 11 · L12 · → 22, 24, 44 · L37
-- **47 Usage and billing** (quotas S12; billing S16 at `/admin/billing`, `/college/billing`): → 20 · L23 · → 29, 25, 08 · L36
-- **48 Audit and consent** (S2): ↔ 02 · L27 · ← every sensitive action · L38
+- **47 Usage and billing** (quotas S12; billing S16 at `/admin/billing`): → 20 · L23 · → 29, 25, 08 · L36
+- **48 Audit and consent** (S2): ↔ student and parent privacy · L27 · ← every sensitive action · L38
 - **49 Support desk** (built): ← every screen · L39 · → 44 · L28
 
 ### Shared
@@ -185,12 +191,12 @@ Enforced in one function, `can_message` (see `apps/api/services/chat_policy.py`)
 | Student ↔ student, one to one | No | — |
 | Student groups | Yes, moderated by trainers | 34 |
 | Trainer ↔ parent, one to one | Yes, with Tamil–English translation | 35, 18 |
-| Trainer ↔ college coordinator | Yes | 35, 41 |
-| Announcements | Trainer → batches and parents; college → placement groups and parents | 35, 41 |
+| Trainer ↔ college coordinator | No | L20 retired |
+| Announcements | Trainer → batches and parents; IREP staff → placement groups and parents | 35, 41 |
 | Trainer ↔ student, one to one | No (recommended; decision needed): use groups and review comments | — |
 | Parent ↔ college, direct | No (recommended; decision needed): route through the trainer | — |
 | Parent ↔ student | No (decision needed) | — |
-| Admin → anyone | System notices only, through 44 | 44 |
+| Admin → anyone | System notices and scoped announcements | 44, 41 |
 
 ### 5.3 Notification and audit events
 
@@ -210,16 +216,16 @@ Every approval, release and removal writes an audit entry (48, via `services/aud
 | `message.reported` | yes | yes | moderators | 34 → 35 |
 | `message.removed` / `member.muted` | yes | yes | sender | 35 |
 | `announcement.posted` | yes | yes | audience | 35, 41 |
-| `schedule.change_decided` | yes | yes | trainer, students | 06 → 05, 08 |
+| `schedule.change_decided` | yes | yes | trainer, students | 05 → 08 |
 | `event.published` | yes | yes | audience | 42 |
 | `event.rsvp` | yes | no | — | 17 |
-| `survey.published` | yes | yes | parents | 02 → 40 |
-| `data_request.created` / `data_request.completed` | yes | yes | college admin | 02 ↔ 48 |
+| `survey.published` | yes | yes | parents | IREP → 40 |
+| `data_request.created` / `data_request.completed` | yes | yes | authorized requester and staff | L27 |
 | `support.ticket_replied` | no | yes | requester | 49 → 44 |
 | `consent.recorded` | yes | no | — | 48 |
 | `consent.requested` (a minor asks for an optional purpose; S16) | yes | yes | linked parents | student privacy → parent consent |
 | `data_request.created` (self-service by a parent or an adult student; S16) | yes | yes | IREP staff (deletion: super admin), college admins | parent consent, student privacy → 48 |
-| `student.dob_set` (college records a date of birth; decides who is a minor) | yes | no | — | 03 |
+| `student.dob_set` (IREP records a verified date of birth) | yes | no | — | 03 |
 | `college.created` | yes | yes | first college admin | 45 |
 | `invoice.issued` | yes | yes | college admins | 47 |
 | `invoice.generated` / `invoice.paid` / `invoice.voided` / `billing.credit_added` | yes | no | — | 47 |
@@ -256,3 +262,5 @@ Event names are derived from the flows in the source document. Confirm any new o
 | Practice lab activity | Own | No | Assigned batches: live status and minutes | Total hours | Support access, logged |
 | Lab files | Own | No | Submitted assessment files of assigned batches | No | No |
 | Trainer views of a student's lab | Own list (`/student/privacy`) | No | Own views | No | Audit (48) |
+
+- **45 IREP college administration**: ↔ student profile · L44 profile change requests (staff review only).

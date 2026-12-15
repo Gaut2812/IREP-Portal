@@ -4,47 +4,47 @@ import { loginAs, bearer } from "./helpers/auth";
 const API = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 
 test.describe("Screen 29: Virtual Labs (/student/labs)", () => {
-  test("shows the catalog and active session, stops and launches labs, opens a workspace", async ({ page }) => {
-    await loginAs(page, "student");
+  test("shows the catalog, blocks unconfigured server labs and launches a browser workspace", async ({ page }) => {
+    test.setTimeout(120000);
+    const { token } = await loginAs(page, "student");
     await page.goto("/student/labs");
 
     await expect(page.getByTestId("lab-lab_linux")).toContainText("Sem 2+");
-    await expect(page.getByTestId("lab-lab_cloud")).toContainText("Credits: 68%");
+    await expect(page.getByTestId("lab-lab_cloud")).toContainText(/Credits: \d+%/);
     await expect(page.getByTestId("lab-lab_docker_k8s")).toContainText("Last used: yesterday");
     await expect(page.getByTestId("lab-lab_ai_notebook")).toContainText("AI & DS");
+    await expect(page.getByTestId("lock-lab_linux")).toContainText("configured workspace provider");
     await expect(page.getByTestId("lab-lab_cyber_range")).toContainText("Trainer approval needed");
 
+    const catalog = await page.request.get(`${API}/student/labs`, { headers: bearer(token) });
+    expect(catalog.ok()).toBeTruthy();
+    for (const session of (await catalog.json()).active_sessions) {
+      const stopped = await page.request.post(`${API}/student/lab-sessions/${session.id}/stop`, { headers: bearer(token) });
+      expect(stopped.ok()).toBeTruthy();
+    }
+    await page.reload();
     const active = page.getByTestId("active-session");
-    await expect(active).toContainText("AI Notebook Lab");
-    await expect(active).toContainText("rag_notes_demo.ipynb");
-    await expect(active).toContainText(/running \d+ min/);
-
-    // filter chips
+    await expect(active).toContainText("No lab running");
     await page.getByRole("tab", { name: "Cybersecurity" }).click();
     await expect(page.getByTestId("lab-lab_linux")).toHaveCount(0);
     await page.getByRole("tab", { name: "All labs" }).click();
-
-    // one lab at a time: stop, then launch Linux
-    await page.getByTestId("stop-session").click();
-    await expect(page.getByTestId("toast")).toContainText("Lab stopped");
-    await expect(active).toContainText("No lab running");
-    await page.getByTestId("launch-lab_linux").click();
-    await expect(page.getByTestId("toast")).toContainText("Linux Sandbox is starting");
-    await expect(active).toContainText("Linux Sandbox");
-
-    // open the workspace
+    const rejected = await page.request.post(`${API}/student/labs/lab_linux/launch`, { headers: bearer(token) });
+    expect(rejected.status()).toBe(503);
+    expect((await rejected.json()).detail.reason).toBe("provider_unavailable");
+    await page.getByTestId("launch-lab_sql_browser").click();
+    await expect(active).toContainText("SQL Playground");
     await page.getByTestId("open-session").click();
     await expect(page.getByTestId("lab-workspace")).toBeVisible();
     await expect(page.getByTestId("workspace-status")).toContainText("running");
-    await page.getByTestId("terminal-input").fill("echo hello irep");
-    await page.getByTestId("terminal-input").press("Enter");
-    await expect(page.getByTestId("terminal")).toContainText("hello irep");
+    await expect(page.getByTestId("engine-status")).toHaveText("Ready", { timeout: 90000 });
+    await page.getByTestId("sql-run").click();
+    await expect(page.getByTestId("sql-output")).toContainText("Asha");
     await page.getByTestId("workspace-stop").click();
     await expect(page.getByTestId("workspace-status")).toContainText("stopped");
   });
 
-  test("Cyber Range: AUP, request, trainer approves on the dashboard, student launches", async ({ page, browser }) => {
-    await loginAs(page, "student");
+  test("Cyber Range: AUP and trainer approval do not bypass provider requirements", async ({ page, browser }) => {
+    const { token } = await loginAs(page, "student");
     await page.goto("/student/labs");
     await page.getByTestId("launch-lab_cyber_range").click();
     const dialog = page.getByTestId("aup-dialog");
@@ -66,15 +66,17 @@ test.describe("Screen 29: Virtual Labs (/student/labs)", () => {
     await expect(card).toContainText("Access approved for Priya R");
     await trainerPage.close();
 
-    // student is notified and can now launch the lab
+    // student is notified, but approval does not provision a server
     await page.reload();
     await expect(page.getByTestId("lab-lab_cyber_range")).toContainText("Access approved");
     await page.getByTestId("notification-bell").click();
     await expect(page.getByTestId("notification-panel")).toContainText("Access approved: Cyber Range");
     await page.keyboard.press("Escape");
     await page.mouse.click(5, 300);
-    await page.getByTestId("launch-lab_cyber_range").click();
-    await expect(page.getByTestId("toast")).toContainText("Cyber Range is starting");
+    await expect(page.getByTestId("lock-lab_cyber_range")).toContainText("configured workspace provider");
+    const rejected = await page.request.post(`${API}/student/labs/lab_cyber_range/launch`, { headers: bearer(token) });
+    expect(rejected.status()).toBe(503);
+    expect((await rejected.json()).detail.reason).toBe("provider_unavailable");
   });
 
   test("remains English with a legacy Tamil preference", async ({ page }) => {

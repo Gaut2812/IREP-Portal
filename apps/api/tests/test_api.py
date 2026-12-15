@@ -48,13 +48,21 @@ def test_trainer_dashboard():
     response = client.get("/api/v1/trainer/dashboard", headers={"X-Demo-Role": "trainer"})
     assert response.status_code == 200
     data = response.json()
-    assert data["kpis"]["active_batches"]["value"] == 5
+    from core.database import SessionLocal
+    from models.schema import Trainer
+    from services.training_scope import assigned_batches
+    with SessionLocal() as db:
+        assert data["kpis"]["active_batches"]["value"] == len(list(db.scalars(assigned_batches(db.get(Trainer, "trn_arun_01")))))
 
 def test_college_dashboard():
     response = client.get("/api/v1/college/overview", headers={"X-Demo-Role": "college"})
     assert response.status_code == 200
     data = response.json()
-    assert data["kpis"]["students_enrolled"]["value"] == 612
+    from core.database import SessionLocal
+    from models.schema import Student, User
+    from sqlalchemy import select, func
+    with SessionLocal() as db:
+        assert data["kpis"]["students_enrolled"]["value"] == db.scalar(select(func.count(Student.id)).join(User, User.id == Student.user_id).where(Student.college_id == "col_demo_001", User.college_id == Student.college_id, User.role == "student", User.is_active.is_(True)))
 
 def test_parent_overview():
     response = client.get("/api/v1/parent/overview", headers={"X-Demo-Role": "parent"})

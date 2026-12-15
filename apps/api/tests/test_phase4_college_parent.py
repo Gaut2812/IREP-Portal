@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from core.database import SessionLocal
 from models.schema import AuditLog, Event
+from tests.staff_helpers import management, OTHER_SCOPE
 from tests.test_screen_42_17_14 import (KAVITHA, LAKSHMI, OTHER_COLLEGE, PRIYA, RAMESH, ARUN, _at, _create, client,  # noqa: F401
                                         events)
 
@@ -15,7 +16,7 @@ PUBLISHABLE = {"title_ta": "பெற்றோர் திறந்த நா�
 
 def _published(made, **kw):
     eid = _create(made, **PUBLISHABLE, **kw)
-    assert client.post(f"/api/v1/college/events/{eid}/publish", headers=KAVITHA).status_code == 200
+    assert client.post(f"/api/v1/college/events/{eid}/publish", headers=management()).status_code == 200
     return eid
 
 
@@ -31,7 +32,7 @@ def test_parent_changes_the_reply_and_the_reason_reaches_the_college_without_a_n
     # a reason is only kept for "no"
     assert client.post(f"/api/v1/parent/events/{eid}/rsvp", json={"status": "maybe", "reason": "x"}, headers=LAKSHMI).json()["reason"] is None
 
-    detail = client.get(f"/api/v1/college/events/{eid}", headers=KAVITHA).json()
+    detail = client.get(f"/api/v1/college/events/{eid}", headers=management()).json()
     assert detail["rsvp"] == {"yes": 0, "maybe": 1, "no": 1, "guests": 0}
     assert detail["decline_reasons"] == ["Travelling that week"] and "ramesh" not in str(detail).lower()
     assert detail["rsvp_deadline"].startswith(_at(24 * 4)[:13])
@@ -65,11 +66,11 @@ def test_replies_close_at_the_deadline(events):
 
 def test_deadline_must_be_before_the_start(events):
     body = {"title_en": "Open day", "starts_at": _at(24), "rsvp_deadline": _at(48), "audience": "parents"}
-    assert client.post("/api/v1/college/events", json=body, headers=KAVITHA).status_code == 422
+    assert client.post("/api/v1/college/events", json=body, headers=management()).status_code == 422
 
 
-def test_college_sees_who_holds_which_certificate():
-    r = client.get("/api/v1/college/certifications/holders", headers=KAVITHA)
+def test_staff_sees_who_holds_which_certificate(demo_records):
+    r = client.get("/api/v1/college/certifications/holders", headers=management())
     assert r.status_code == 200
     body = r.json()
     assert body["total"] >= 1 and body["holders"]
@@ -78,9 +79,9 @@ def test_college_sees_who_holds_which_certificate():
     assert not {"proof_key", "proof_url", "decision_note", "proof_filename"} & set(h)          # never files or notes
 
     one = h["name"].split()[0]
-    found = client.get(f"/api/v1/college/certifications/holders?search={one}", headers=KAVITHA).json()
+    found = client.get(f"/api/v1/college/certifications/holders?search={one}", headers=management()).json()
     assert found["holders"] and all(one.lower() in (x["name"] + x["register_no"] + x["title"]).lower() for x in found["holders"])
-    by_issuer = client.get(f"/api/v1/college/certifications/holders?issuer={h['issuer']}", headers=KAVITHA).json()
+    by_issuer = client.get(f"/api/v1/college/certifications/holders?issuer={h['issuer']}", headers=management()).json()
     assert by_issuer["holders"] and all(x["issuer"] == h["issuer"] for x in by_issuer["holders"])
 
     db = SessionLocal()
@@ -90,8 +91,9 @@ def test_college_sees_who_holds_which_certificate():
         db.close()
 
 
-def test_certificate_holders_guards():
+def test_certificate_holders_guards(authorize_records):
+    authorize_records("col_fictional_harbour")
     for h in (PRIYA, ARUN, RAMESH):
         assert client.get("/api/v1/college/certifications/holders", headers=h).status_code == 403
-    other = client.get("/api/v1/college/certifications/holders", headers=OTHER_COLLEGE)
+    other = client.get("/api/v1/college/certifications/holders", headers=OTHER_SCOPE)
     assert other.status_code == 200 and other.json()["holders"] == []                         # nothing from another college

@@ -34,7 +34,10 @@ KAVITHA, PRIYA, RAMESH = _h("usr_kavitha_01", "college_admin"), _h("usr_priya_01
 
 def test_trainer_sees_only_mapped_batches_and_their_students():
     batches = client.get("/api/v1/trainer/batches", headers=ARUN).json()["batches"]
-    assert {b["short_name"] for b in batches} == {"CSE-A", "CSE-B", "IT-A", "AI&DS", "Cyber"}
+    from services.training_scope import assigned_batches
+    with SessionLocal() as db:
+        expected = list(db.scalars(assigned_batches(db.get(Trainer, "trn_arun_01"))))
+        assert {b["id"] for b in batches} == {b.id for b in expected}
     aids = next(b for b in batches if b["short_name"] == "AI&DS")
     assert aids["students"] == 50 and aids["avg_readiness"] == 79
     roster = client.get(f"/api/v1/trainer/batches/{aids['id']}/roster", headers=ARUN).json()
@@ -91,7 +94,7 @@ def test_only_the_author_deletes_a_note():
 # ---- L24 round trip in a fresh college ----------------------------------------
 
 @pytest.fixture
-def college():
+def college(authorize_records):
     code = "B" + uuid.uuid4().hex[:7].upper()
     cid = client.post("/api/v1/admin/colleges", json={"name": "Batches Test College", "code": code, "city": "Hosur", "state": "TN"},
                       headers=STAFF).json()["id"]
@@ -107,7 +110,7 @@ def college():
         db.commit()
     finally:
         db.close()
-    yield {"id": cid, "code": code, "admin": admin_h, "trainer": tid, "trainer_h": _h(tuid, "trainer", cid)}
+    yield {"id": cid, "code": code, "admin": authorize_records(cid), "monitor": admin_h, "trainer": tid, "trainer_h": _h(tuid, "trainer", cid)}
     db = SessionLocal()
     try:
         db.execute(delete(RosterChangeRequest).where(RosterChangeRequest.college_id == cid))
@@ -130,7 +133,7 @@ def college():
 
 
 @pytest.mark.link("L24")
-def test_structure_down_and_roster_changes_up(college):
+def test_structure_down_and_roster_changes_up(college, demo_records):
     h, tag = college["admin"], college["code"].lower()
     br = client.post("/api/v1/college/branches", json={"name": "ECE", "code": "ECE"}, headers=h).json()["id"]
     a = client.post("/api/v1/college/batches", json={"branch_id": br, "short_name": "ECE-A", "semester": 4, "academic_year": "2026-27"}, headers=h).json()["id"]
@@ -140,7 +143,7 @@ def test_structure_down_and_roster_changes_up(college):
            f"R{tag}1,Mani S,mani.{tag}@stu.example,,ECE,ECE-A,4,,\n")
     client.post("/api/v1/college/students/import?dry_run=false", files={"file": ("s.csv", csv.encode(), "text/csv")}, headers=h)
 
-    # down: nothing until the college maps the trainer on 03
+    # down: nothing until IREP staff map the trainer on 03
     assert client.get("/api/v1/trainer/batches", headers=college["trainer_h"]).json()["batches"] == []
     client.post(f"/api/v1/college/batches/{a}/trainers", json={"trainer_id": college["trainer"]}, headers=h)
     mine = client.get("/api/v1/trainer/batches", headers=college["trainer_h"]).json()["batches"]
@@ -157,7 +160,8 @@ def test_structure_down_and_roster_changes_up(college):
                                                                "reason": "Second request should be refused"}, headers=college["trainer_h"]).status_code == 409
     queue = client.get("/api/v1/college/roster-requests", headers=h).json()["items"]
     assert queue[0]["id"] == rid and (queue[0]["from_batch"], queue[0]["to_batch"]) == ("ECE-A", "ECE-B")
-    assert client.post(f"/api/v1/college/roster-requests/{rid}/approve", headers=KAVITHA).status_code == 404        # other college
+    assert client.post(f"/api/v1/college/roster-requests/{rid}/approve", headers=college["monitor"]).status_code == 403
+    assert client.post(f"/api/v1/college/roster-requests/{rid}/approve", headers=demo_records).status_code == 404
     done = client.post(f"/api/v1/college/roster-requests/{rid}/approve", headers=h).json()
     assert done["status"] == "approved" and done["student_batch_id"] == b
     # the trainer no longer sees the student (not mapped to ECE-B) and was notified
@@ -184,3 +188,42 @@ def test_rejection_needs_a_reason(college):
     assert client.post(f"/api/v1/college/roster-requests/{rid}/reject", json={"reason": ""}, headers=h).status_code == 422
     assert client.post(f"/api/v1/college/roster-requests/{rid}/reject", json={"reason": "Talk to the student first"}, headers=h).json()["status"] == "rejected"
     assert client.post(f"/api/v1/college/roster-requests/{rid}/approve", headers=h).status_code == 409
+
+
+def test_review_refuses_a_request_after_trainer_unassignment(college):
+    h, trainer, tag = college["admin"], college["trainer"], college["code"]
+    branch = client.post("/api/v1/college/branches", headers=h, json={"name": "ECE", "code": "ECE"}).json()["id"]
+    batch = client.post("/api/v1/college/batches", headers=h, json={
+        "branch_id": branch, "short_name": "ECE-A", "semester": 4, "academic_year": "2026-27"}).json()["id"]
+    csv = ("register_no,name,email,phone,branch_code,batch,semester,parent_name,parent_phone\n"
+           f"R{tag},Mani S,mani.{tag}@stu.example,,ECE,ECE-A,4,,\n")
+    imported = client.post("/api/v1/college/students/import?dry_run=false", headers=h,
+                           files={"file": ("s.csv", csv.encode(), "text/csv")})
+    assert imported.json()["imported"]
+    path = f"/api/v1/college/batches/{batch}/trainers"
+    assert client.post(path, headers=h, json={"trainer_id": trainer}).status_code == 201
+    with SessionLocal() as db:
+        student = db.scalar(select(Student).where(Student.batch_id == batch))
+        assert student.readiness_band == "Not evaluated" and student.problems_solved == 0
+        sid = student.id
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    ready = Barrier(2)
+
+    def submit():
+        ready.wait(timeout=10)
+        return client.post("/api/v1/trainer/roster-requests", headers=college["trainer_h"],
+                           json={"student_id": sid, "kind": "remove", "reason": "Leaving the programme"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(submit) for _ in range(2)]
+        responses = [attempt.result() for attempt in attempts]
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    request = next(r for r in responses if r.status_code == 201)
+    assert client.delete(f"{path}/{trainer}", headers=h).status_code == 200
+    assert client.get(f"/api/v1/trainer/students/{sid}", headers=college["trainer_h"]).status_code == 404
+    review = f"/api/v1/college/roster-requests/{request.json()['id']}"
+    assert client.post(f"{review}/approve", headers=h).status_code == 409
+    with SessionLocal() as db:
+        assert db.get(Student, sid).batch_id == batch
+        assert db.get(RosterChangeRequest, request.json()["id"]).status == "open"

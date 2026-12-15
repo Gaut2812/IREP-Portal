@@ -2,12 +2,12 @@ import { test, expect } from "@playwright/test";
 import { loginAs } from "./helpers/auth";
 
 test.describe("Screen 35: Trainer Message Hub (/trainer/messages)", () => {
-  test("threads, per-thread messages, translate, reply, moderation and broadcast", async ({ page }) => {
+  test("threads, per-thread messages, English-only replies, moderation and broadcast", async ({ page }) => {
     await loginAs(page, "trainer");
     await page.goto("/trainer/messages");
 
     await expect(page.getByTestId("unread-th_lakshmi")).toHaveText("2");
-    await expect(page.getByTestId("unread-th_kavitha")).toHaveText("1");
+    await expect(page.getByTestId("thread-th_kavitha")).toHaveCount(0);
     await expect(page.getByTestId("permission-matrix")).toHaveCount(0);   // the "who can message whom" card was removed
     await expect(page.getByTestId("mod-rep_seed_01")).toBeVisible();
     const queueBefore = Number(await page.getByTestId("queue-count").innerText());
@@ -17,9 +17,8 @@ test.describe("Screen 35: Trainer Message Hub (/trainer/messages)", () => {
     await expect(convo).toContainText("Parent of Priya R");
     await expect(convo).toContainText("Prefers Tamil");
     await expect(page.getByTestId("messages")).toContainText("Her coding score improved nicely");
-    await page.getByTestId("toggle-tamil").click();
-    await expect(page.getByTestId("messages")).toContainText("வணக்கம் அருண் சார்");
-    await page.getByTestId("toggle-tamil").click();
+    await expect(page.getByTestId("toggle-tamil")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
     // switching threads loads that thread's own messages and clears its badge
     await page.getByTestId("thread-th_lakshmi").click();
@@ -47,13 +46,15 @@ test.describe("Screen 35: Trainer Message Hub (/trainer/messages)", () => {
     await expect(page.getByTestId("broadcast-history")).toContainText("Saturday lab timing");
   });
 
-  test("category filter and Tamil UI", async ({ page }) => {
+  test("parent category filter and English-only trainer UI", async ({ page }) => {
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/messages");
     await expect(page.getByTestId("moderation-queue")).toBeVisible();   // Tamil UI loaded (the "who can message whom" card is gone)
-    await page.getByTestId("cat-College").click();
-    await expect(page.getByTestId("thread-th_kavitha")).toBeVisible();
-    await expect(page.getByTestId("thread-th_ramesh")).toHaveCount(0);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByTestId("cat-College")).toHaveCount(0);
+    await page.getByTestId("cat-Parents").click();
+    await expect(page.getByTestId("thread-th_ramesh")).toBeVisible();
+    await expect(page.getByTestId("thread-th_kavitha")).toHaveCount(0);
   });
 
   test("parent sees the trainer thread at /parent/messages and replies", { tag: "@L19" }, async ({ page }) => {

@@ -8,8 +8,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import student_records
 from core.database import get_db
-from core.security import TokenPayload, require_role
+from core.security import TokenPayload
 from models.schema import Batch, DriveRound, Event, MockDrive, PracticeTest, Student, Trainer
 from services import drives as svc
 from services.audit import record_audit
@@ -17,7 +18,6 @@ from services.interviews import ROUND_LABEL, rubric_config
 from services.notifications import notify_user
 
 router = APIRouter(prefix="/college/drives", tags=["Screen 38 · Mock drives"])
-COLLEGE = require_role(["college_admin", "placement_officer"])
 
 
 class DriveIn(BaseModel):
@@ -56,7 +56,7 @@ def _summary(db: Session, d: MockDrive, e: Event, batches: dict, lang: str) -> d
 
 
 @router.get("")
-def list_drives(lang: str = "en", current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def list_drives(lang: str = "en", current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     rows = db.execute(select(MockDrive, Event).join(Event, Event.id == MockDrive.event_id)
                       .where(MockDrive.college_id == current_user.college_id).order_by(Event.starts_at.desc())).all()
     batches = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == current_user.college_id)).all())
@@ -79,12 +79,12 @@ def _detail(db: Session, d: MockDrive, lang: str) -> dict:
 
 
 @router.get("/{drive_id}")
-def get_drive(drive_id: str, lang: str = "en", current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def get_drive(drive_id: str, lang: str = "en", current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     return _detail(db, svc.get_drive(db, current_user.college_id, drive_id), lang)
 
 
 @router.put("/{drive_id}")
-def update_drive(drive_id: str, req: DriveIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def update_drive(drive_id: str, req: DriveIn, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     d = svc.get_drive(db, current_user.college_id, drive_id)
     if d.status != "draft":
         raise HTTPException(status_code=409, detail="A published drive cannot be changed")
@@ -94,7 +94,7 @@ def update_drive(drive_id: str, req: DriveIn, current_user: TokenPayload = Depen
 
 
 @router.post("/{drive_id}/rounds", status_code=201)
-def add_round(drive_id: str, req: RoundIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def add_round(drive_id: str, req: RoundIn, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     d = svc.get_drive(db, current_user.college_id, drive_id)
     r = svc.add_round(db, d, kind=req.kind, test_id=req.test_id, round_type=req.round_type, trainer_id=req.trainer_id,
                       starts_at=req.starts_at, duration_min=req.duration_min, slot_count=req.slot_count, cutoff=req.cutoff)
@@ -104,7 +104,7 @@ def add_round(drive_id: str, req: RoundIn, current_user: TokenPayload = Depends(
 
 
 @router.delete("/{drive_id}/rounds/{round_id}")
-def remove_round(drive_id: str, round_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def remove_round(drive_id: str, round_id: str, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     d = svc.get_drive(db, current_user.college_id, drive_id)
     svc.remove_round(db, d, round_id)
     record_audit(db, current_user, "drive.round_removed", "mock_drive", d.id, {"round_id": round_id})
@@ -113,7 +113,7 @@ def remove_round(drive_id: str, round_id: str, current_user: TokenPayload = Depe
 
 
 @router.post("/{drive_id}/publish")
-def publish_drive(drive_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def publish_drive(drive_id: str, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     """L17: interview rounds become slots on the trainers' 37; trainers and the batch's students are told."""
     d = svc.get_drive(db, current_user.college_id, drive_id)
     e = db.get(Event, d.event_id)
@@ -136,13 +136,13 @@ def publish_drive(drive_id: str, current_user: TokenPayload = Depends(COLLEGE), 
 
 
 @router.get("/{drive_id}/results")
-def drive_results(drive_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def drive_results(drive_id: str, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     d = svc.get_drive(db, current_user.college_id, drive_id)
     return {"drive_id": d.id, "status": d.status, **svc.results(db, d)}
 
 
 @router.post("/{drive_id}/shortlist")
-def publish_shortlist(drive_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def publish_shortlist(drive_id: str, current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     d = svc.get_drive(db, current_user.college_id, drive_id)
     if d.status != "published":
         raise HTTPException(status_code=409, detail="Publish the drive first; a shortlist is published once")

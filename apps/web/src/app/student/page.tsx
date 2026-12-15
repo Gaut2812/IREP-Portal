@@ -19,7 +19,7 @@ interface EventRow { id: string; title: string; kind: string; date: string; star
 interface BadgeRow { id: string; name: string; description: string; icon: string; earned_on?: string | null }
 interface DashboardData {
   student: {
-    id: string; name: string; greeting: string; semester: number; branch: string; batch: string; track: string;
+    id: string; name: string; greeting: string; semester: number; branch: string; batch: string; track: string; trainers?: string[];
     week_label: string; readiness_score: number; readiness_band: string; readiness_delta: number; has_snapshot: boolean;
     snapshot_date?: string | null; problems_solved: number; problems_delta: number; attendance_pct: number;
     attendance_target: number; sessions_attended: number; sessions_total: number; streak_days: number; streak_best: number;
@@ -144,7 +144,7 @@ export default function StudentDashboardPage() {
   const tile = "bg-surface p-5 rounded-card border border-line shadow-card min-w-0";
 
   return (
-    <RoleGuard allowedRoles={["student", "trainer"]}>
+    <RoleGuard allowedRoles={["student"]}>
       <AppShell pageTitle={t("dashboard.title")} titleInTopBar>
         <div className="space-y-6 max-w-7xl" data-testid="student-dashboard">
           {loading && (
@@ -177,6 +177,8 @@ export default function StudentDashboardPage() {
                   <h2 className="text-heading font-semibold text-ink">{data.student.greeting}</h2>
                   <p className="text-label text-ink mt-0.5">
                     {t("dashboard.semester")} {data.student.semester} · {data.student.track}{data.student.week_label ? ` · ${data.student.week_label}` : ""}
+                    {data.student.batch ? ` · ${data.student.batch}` : ""}
+                    {data.student.trainers?.length ? ` · ${data.student.trainers.join(", ")}` : ""}
                   </p>
                 </div>
                 <Link href="/student/coding" className={buttonClass("primary", "md")}>

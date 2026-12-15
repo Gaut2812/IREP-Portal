@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
+from tests.staff_helpers import management, OTHER_SCOPE
 from main import app
 from models.schema import AuditLog, MonthlyCard, Notification, ReportRun, SupportMessage, SupportTicket
 
@@ -123,13 +124,13 @@ def test_card_guards(november):
 
 @pytest.mark.link("L35")
 def test_mou_report_carries_terms_and_aggregates_only():
-    r = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=KAVITHA)
+    r = client.post("/api/v1/college/reports/generate", json={"report_type": "progress"}, headers=management())
     rid = r.json()["report"]["id"]
     try:
-        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=KAVITHA).content
+        pdf = client.get(f"/api/v1/college/reports/{rid}/download", headers=management()).content
         assert b"Students enrolled against the cap" in pdf and b"of 650" in pdf
         assert b"Priya" not in pdf and b"Arun" not in pdf                                     # no names, notes or chats
-        assert client.get(f"/api/v1/college/reports/{rid}/download", headers=_h("usr_kavitha_01", "college_admin", "col_other_test")).status_code == 404
+        assert client.get(f"/api/v1/college/reports/{rid}/download", headers=OTHER_SCOPE).status_code == 404
     finally:
         db = SessionLocal()
         try:

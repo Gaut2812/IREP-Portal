@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_user_name
@@ -93,16 +94,16 @@ def _announcement_out(b: Broadcast, batch_names: dict) -> dict:
 
 
 @router.get("/announcements")
-def list_announcements(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def list_announcements(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     names = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == current_user.college_id)).all())
-    rows = db.execute(select(Broadcast).where(Broadcast.college_id == current_user.college_id, Broadcast.author_role == "college")
+    rows = db.execute(select(Broadcast).where(Broadcast.college_id == current_user.college_id, Broadcast.author_role.in_(("college", "irep_admin")))
                       .order_by(Broadcast.created_at.desc()).limit(50)).scalars().all()
     return {"announcements": [_announcement_out(b, names) for b in rows],
             "batches": [{"id": i, "name": n} for i, n in sorted(names.items(), key=lambda kv: kv[1])]}
 
 
 @router.post("/announcements", status_code=status.HTTP_201_CREATED)
-def announce(req: AnnouncementIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def announce(req: AnnouncementIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     if req.audience not in ("students", "parents", "both"):
         raise HTTPException(status_code=422, detail="audience must be students, parents or both")
     if req.batch_ids:
@@ -110,7 +111,7 @@ def announce(req: AnnouncementIn, current_user: TokenPayload = Depends(COLLEGE),
         if known != set(req.batch_ids):
             raise HTTPException(status_code=404, detail="Batch not found")
     b = start_broadcast(db, college_id=current_user.college_id, author_user_id=current_user.sub,
-                        author_name=get_user_name(db, current_user.sub, "College"), author_role="college", audience=req.audience,
+                        author_name=get_user_name(db, current_user.sub, "IREP"), author_role="irep_admin", audience=req.audience,
                         batch_ids=req.batch_ids or None, title=req.title.strip(), body=req.body.strip(),
                         title_ta=(req.title_ta or "").strip() or None, body_ta=(req.body_ta or "").strip() or None)
     record_audit(db, current_user, "announcement.posted", "broadcast", b.id,
@@ -121,7 +122,7 @@ def announce(req: AnnouncementIn, current_user: TokenPayload = Depends(COLLEGE),
 
 
 @router.get("/announcements/{broadcast_id}")
-def announcement(broadcast_id: str, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def announcement(broadcast_id: str, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     b = db.execute(select(Broadcast).where(Broadcast.id == broadcast_id, Broadcast.college_id == current_user.college_id)).scalar_one_or_none()
     if b is None:
         raise HTTPException(status_code=404, detail="Announcement not found")
@@ -135,7 +136,7 @@ ALLOWED_SANDBOX_HOSTS = ("awsacademy.instructure.com", "www.awsacademy.com", "aw
 
 
 @router.put("/labs/cloud-sandbox")
-def set_cloud_sandbox(req: SandboxIn, current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def set_cloud_sandbox(req: SandboxIn, current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     """The Cloud Sandbox lab opens this college's AWS Academy Learner Lab course."""
     from urllib.parse import urlparse
     u = urlparse(req.url.strip())
@@ -152,7 +153,7 @@ def set_cloud_sandbox(req: SandboxIn, current_user: TokenPayload = Depends(COLLE
 
 
 @router.get("/labs/cloud-sandbox")
-def get_cloud_sandbox(current_user: TokenPayload = Depends(COLLEGE), db: Session = Depends(get_db)):
+def get_cloud_sandbox(current_user: TokenPayload = Depends(college_staff), db: Session = Depends(get_db)):
     lab = db.execute(select(VirtualLabItem).where(VirtualLabItem.college_id == current_user.college_id,
                                                   VirtualLabItem.runtime == "external")).scalars().first()
     return {"lab_id": lab.id if lab else None, "external_url": lab.external_url if lab else None}

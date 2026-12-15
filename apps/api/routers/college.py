@@ -9,10 +9,11 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.staff_scope import college_staff
 from core.database import get_db
-from core.security import get_current_user, require_role, TokenPayload
+from core.security import get_current_user, require_role, TokenPayload, normalize_role
 from models.schema import ReportRun
-from services.college_overview import build_college_overview
+from services.college_overview import build_college_overview, build_college_monitoring
 from services.reports import ensure_report_file
 from services.storage import get_storage
 from services.audit import record_audit
@@ -21,6 +22,17 @@ router = APIRouter(prefix="/college", tags=["College Screens"])
 
 COLLEGE_ROLES = ["college_admin", "placement_officer", "irep_admin"]
 
+
+def _monitoring_view(result: dict, user: TokenPayload) -> dict:
+    if normalize_role(user.role) not in {"college_admin", "placement_officer"}:
+        return result
+    return {
+        "college": result["college"], "filters": result["filters"],
+        "kpis": {"students_enrolled": result["kpis"]["students_enrolled"]},
+        "readiness_distribution": result["readiness_distribution"],
+        "readiness_total": result["readiness_total"], "branch_readiness": result["branch_readiness"],
+        "thresholds": result["thresholds"],
+    }
 
 class GenerateReportRequest(BaseModel):
     report_type: str = "progress"   # progress | performance | readiness
@@ -37,6 +49,8 @@ def get_college_overview(
 ):
     if semester is not None and not (2 <= semester <= 8):
         raise HTTPException(status_code=422, detail="semester must be between 2 and 8")
+    if normalize_role(current_user.role) in {"college_admin", "placement_officer"}:
+        return build_college_monitoring(db, current_user.college_id, semester, lang)
     return build_college_overview(db, current_user.college_id, semester, lang)
 
 
@@ -46,13 +60,15 @@ def get_college_dashboard_legacy(
     db: Session = Depends(get_db),
 ):
     """Backward-compatible alias for the first-generation endpoint."""
-    return build_college_overview(db, current_user.college_id, None, "en")
+    if normalize_role(current_user.role) in {"college_admin", "placement_officer"}:
+        return build_college_monitoring(db, current_user.college_id)
+    return build_college_overview(db, current_user.college_id)
 
 
 @router.get("/reports")
 def list_reports(
     lang: str = "en",
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     rows = db.execute(
@@ -69,7 +85,7 @@ def list_reports(
 @router.post("/reports/generate")
 def generate_report(
     req: GenerateReportRequest,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     titles = {
@@ -115,7 +131,7 @@ def generate_report(
 @router.delete("/reports/{report_id}")
 def delete_report(
     report_id: str,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     """Remove a generated report and its PDF (the audit log keeps that it existed and who made it)."""
@@ -133,7 +149,7 @@ def delete_report(
 @router.get("/reports/{report_id}/download")
 def download_report(
     report_id: str,
-    current_user: TokenPayload = Depends(require_role(COLLEGE_ROLES)),
+    current_user: TokenPayload = Depends(college_staff),
     db: Session = Depends(get_db),
 ):
     run = db.execute(select(ReportRun).filter_by(id=report_id, college_id=current_user.college_id)).scalar_one_or_none()

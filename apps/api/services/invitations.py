@@ -30,6 +30,7 @@ from core.config import settings
 from core.security import TokenPayload, get_password_hash, keycloak_mode
 from models.schema import Invitation, User
 from services.audit import record_audit
+from services.support_access import active_session, require_session
 from services.outbox import emit, handler as outbox_handler
 
 INVITE_HOURS = 48
@@ -105,16 +106,26 @@ def invitation_out(inv: Invitation, name: Optional[str] = None) -> dict:
             "accepted_at": inv.accepted_at.isoformat() if inv.accepted_at else None, "resends": max(0, (inv.send_seq or 1) - 1)}
 
 
-def list_invitations(db: Session, college_id: str) -> list:
-    rows = db.execute(select(Invitation, User.name).join(User, User.id == Invitation.user_id)
-                      .where(Invitation.college_id == college_id).order_by(Invitation.created_at.desc())).all()
-    return [invitation_out(i, n) for i, n in rows]
+def list_invitations(db: Session, college_id: str, actor: TokenPayload) -> list:
+    # An invitation contains both a name and a private delivery address.
+    query = select(Invitation, User.name).join(User, User.id == Invitation.user_id).where(
+        Invitation.college_id == college_id, User.college_id == college_id, User.role == Invitation.role)
+    if active_session(db, actor, college_id):
+        require_session(db, actor, college_id, "college.invitations")
+        db.commit()
+    else:
+        query = query.where(Invitation.role.in_(("trainer", "placement_officer", "college_admin")))
+    return [invitation_out(i, name) for i, name in db.execute(query.order_by(Invitation.created_at.desc()))]
 
 
-def get_invitation(db: Session, college_id: str, invitation_id: str) -> Invitation:
-    inv = db.execute(select(Invitation).where(Invitation.id == invitation_id, Invitation.college_id == college_id)).scalar_one_or_none()
+def get_invitation(db: Session, college_id: str, invitation_id: str, actor: TokenPayload) -> Invitation:
+    inv = db.scalar(select(Invitation).join(User, User.id == Invitation.user_id).where(
+        Invitation.id == invitation_id, Invitation.college_id == college_id, User.college_id == college_id,
+        User.role == Invitation.role))
     if inv is None:
         raise HTTPException(status_code=404, detail="Invitation not found")
+    if inv.role not in ("trainer", "placement_officer", "college_admin"):
+        require_session(db, actor, college_id, "college.invitation", "invitation", inv.id)
     return inv
 
 

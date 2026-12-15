@@ -14,13 +14,14 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.database import get_db
 from core.security import TokenPayload, require_role
-from core.tenant import get_student_for_user, get_trainer_batch_ids, get_trainer_for_user
+from core.tenant import get_student_for_user, get_trainer_for_user
+from services.training_scope import batch_students, student_batch_content, trainer_session_scope
 from models.schema import Batch, SessionAttendance, SessionItem, Student, User
 from services.audit import record_audit
 
@@ -44,9 +45,8 @@ class CheckinIn(BaseModel):
 # ---- helpers ----
 def _trainer_session(db: Session, user: TokenPayload, session_id: str):
     trainer = get_trainer_for_user(user, db)
-    batch_ids = set(get_trainer_batch_ids(trainer, db))
-    s = db.execute(select(SessionItem).where(SessionItem.id == session_id, SessionItem.college_id == user.college_id)).scalar_one_or_none()
-    if s is None or not (s.batch_id in batch_ids or s.substitute_trainer_id == trainer.id):
+    s = db.scalar(select(SessionItem).where(SessionItem.id == session_id, trainer_session_scope(trainer)))
+    if s is None:
         raise HTTPException(status_code=404, detail="Session not found in your batches")
     return trainer, s
 
@@ -78,14 +78,12 @@ def _counts(db: Session, s: SessionItem) -> dict:
 @router.get("/trainer/attendance/sessions")
 def recent_sessions(days: int = Query(14, ge=1, le=90), current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
-    batch_ids = get_trainer_batch_ids(trainer, db)
     now = datetime.datetime.now()
     rows = db.execute(select(SessionItem).where(
-        SessionItem.college_id == current_user.college_id, SessionItem.status != "Cancelled",
-        SessionItem.scheduled_start >= now - datetime.timedelta(days=days), SessionItem.scheduled_start <= now + datetime.timedelta(days=1),
-        or_(SessionItem.batch_id.in_(batch_ids or ["_"]), SessionItem.substitute_trainer_id == trainer.id))
+        trainer_session_scope(trainer), SessionItem.status != "Cancelled",
+        SessionItem.scheduled_start >= now - datetime.timedelta(days=days), SessionItem.scheduled_start <= now + datetime.timedelta(days=1))
         .order_by(SessionItem.scheduled_start.desc())).scalars().all()
-    batches = dict(db.execute(select(Batch.id, Batch.short_name).where(Batch.college_id == current_user.college_id)).all())
+    batches = dict(db.execute(select(Batch.id, Batch.short_name).where(Batch.id.in_({s.batch_id for s in rows}))).all())
     return {"sessions": [{"id": s.id, "title": s.title, "batch": batches.get(s.batch_id), "start": s.scheduled_start.isoformat(),
                           "end": s.scheduled_end.isoformat(), "session_type": s.session_type, "checkin_open": _checkin_open(s, now),
                           "past": s.scheduled_end <= now, **_counts(db, s)} for s in rows]}
@@ -94,7 +92,7 @@ def recent_sessions(days: int = Query(14, ge=1, le=90), current_user: TokenPaylo
 @router.get("/trainer/attendance/{session_id}")
 def session_roster(session_id: str, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     _, s = _trainer_session(db, current_user, session_id)
-    students = db.execute(select(Student, User.name).join(User, User.id == Student.user_id)
+    students = db.execute(batch_students().add_columns(User.name)
                           .where(Student.batch_id == s.batch_id).order_by(User.name)).all()
     att = {a.student_id: a for a in db.execute(select(SessionAttendance).where(SessionAttendance.session_id == s.id)).scalars()}
     return {"session": {"id": s.id, "title": s.title, "start": s.scheduled_start.isoformat(), "end": s.scheduled_end.isoformat(),
@@ -109,13 +107,13 @@ def session_roster(session_id: str, current_user: TokenPayload = Depends(TRAINER
 @router.post("/trainer/attendance/{session_id}/override")
 def override(session_id: str, req: OverrideIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer, s = _trainer_session(db, current_user, session_id)
-    st = db.execute(select(Student).where(Student.id == req.student_id, Student.batch_id == s.batch_id)).scalar_one_or_none()
+    st = db.scalar(batch_students().where(Student.id == req.student_id, Student.batch_id == s.batch_id))
     if st is None:
         raise HTTPException(status_code=404, detail="Student not found in this session's batch")
     row = db.execute(select(SessionAttendance).where(SessionAttendance.session_id == s.id, SessionAttendance.student_id == st.id)).scalar_one_or_none()
     before = row.status if row else None
     if row is None:
-        row = SessionAttendance(id=("att_" + s.id + "_" + st.id)[:64], college_id=s.college_id, session_id=s.id, student_id=st.id,
+        row = SessionAttendance(id=f"att_{uuid.uuid4().hex}", college_id=st.college_id, session_id=s.id, student_id=st.id,
                                 minutes_present=0)
         db.add(row)
     row.status, row.source, row.overridden_by, row.override_reason = req.status, "manual", trainer.id, req.reason.strip()
@@ -142,7 +140,7 @@ def student_checkin(req: CheckinIn, current_user: TokenPayload = Depends(STUDENT
     now_dt, now_ts = datetime.datetime.now(), time.time()
     code = req.code.strip().upper()
     windows = (_window(now_ts), _window(now_ts) - 1)
-    candidates = db.execute(select(SessionItem).where(SessionItem.batch_id == st.batch_id, SessionItem.college_id == st.college_id,
+    candidates = db.execute(select(SessionItem).where(student_batch_content(SessionItem, st),
                                                       SessionItem.status != "Cancelled",
                                                       SessionItem.scheduled_start <= now_dt + datetime.timedelta(minutes=CHECKIN_EARLY_MIN),
                                                       SessionItem.scheduled_end > now_dt)).scalars().all()
@@ -154,7 +152,7 @@ def student_checkin(req: CheckinIn, current_user: TokenPayload = Depends(STUDENT
         return {"session_id": s.id, "title": s.title, "status": row.status, "checked_in": False,
                 "message": "Your trainer has already marked your attendance for this class."}
     if row is None:
-        row = SessionAttendance(id=("att_" + s.id + "_" + st.id)[:64], college_id=s.college_id, session_id=s.id, student_id=st.id,
+        row = SessionAttendance(id=f"att_{uuid.uuid4().hex}", college_id=st.college_id, session_id=s.id, student_id=st.id,
                                 minutes_present=0)
         db.add(row)
     already = row.source == "qr" and row.status == "Present"

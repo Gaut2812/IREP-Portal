@@ -128,7 +128,7 @@ def build_parent_overview(db: Session, student: Student, child_name: str, curren
             "details": f"Sem {student.semester} · {student.branch}", "batch": student.batch_name, "college": "Demo Engineering College",
         },
         "kpis": {
-            "readiness_score": student.readiness_score,
+            "readiness_score": student.readiness_score if student.readiness_band != "Not evaluated" else None,
             "readiness_delta": student.readiness_delta,
             "readiness_band": student.readiness_band,
             "readiness_band_label": BAND_TA.get(student.readiness_band, student.readiness_band) if lang == "ta" else student.readiness_band,

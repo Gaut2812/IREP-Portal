@@ -1,11 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { loginAs } from "./helpers/auth";
 
-/** Phase 2 · AI Study Buddy: saved chats, practice mode, feedback, rename/delete, and "why did my submission fail".
- *  Named to run after screen23: the seed leaves Priya a practice test in progress, and Study Buddy is locked during a test. */
+// Separate accounts avoid the seeded in-progress assessment and the per-student rate limit.
 test.describe("Study Buddy chats", () => {
   test("a practice chat quizzes me; answers take thumbs; chats rename and delete", async ({ page }) => {
-    await loginAs(page, "student");
+    await loginAs(page, "student", { identifier: "vikram.r@demo.edu" });
+    await page.setExtraHTTPHeaders({ "X-Playwright-Providers": "contract" });
     await page.goto("/student/buddy");
     await page.getByTestId("buddy-new").click();
     await page.getByTestId("buddy-mode-practice").check();
@@ -34,7 +34,8 @@ test.describe("Study Buddy chats", () => {
   });
 
   test("a failed submission links to Study Buddy, which explains it in a new chat", async ({ page }) => {
-    await loginAs(page, "student");
+    await loginAs(page, "student", { identifier: "ananya.p@demo.edu" });
+    await page.setExtraHTTPHeaders({ "X-Playwright-Providers": "contract" });
     await page.goto("/student/coding/prob_two_sum");
     await page.getByTestId("submit-button").click();                                 // the stub fails the tests
     const link = page.getByTestId("explain-failure");

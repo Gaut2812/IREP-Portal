@@ -83,6 +83,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     college: t("shell.role_college"),
     parent: t("shell.role_parent"),
     admin: t("shell.role_admin"),
+    employer: "Employer",
   };
 
   const studentNav = [
@@ -99,11 +100,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     { label: t("nav.portfolio"), href: "/student/portfolio", icon: Briefcase },
     { label: t("nav.live_sessions"), href: "/student/live", icon: Radio },
     { label: t("nav.discussions"), href: "/student/discussions", icon: MessageSquare },
+    { label: "Recruitment profile", href: "/student/recruitment", icon: Briefcase },
   ];
 
   const trainerNav = [
     { label: t("nav.dashboard"), href: "/trainer", icon: LayoutDashboard },
     { label: t("nav.batches"), href: "/trainer/batches", icon: Users },
+    { label: "Courses", href: "/trainer/courses", icon: BookOpen },
     { label: t("nav.schedule"), href: "/trainer/schedule", icon: Calendar },
     { label: t("nav.attendance"), href: "/trainer/attendance", icon: ClipboardCheck },
     { label: t("nav.approvals"), href: "/trainer/approvals", icon: ShieldCheck },
@@ -118,20 +121,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     { label: t("nav.live_classroom"), href: "/trainer/live", icon: Radio },
   ];
 
+  // College monitors readiness and coordinates recruitment; IREP owns training operations.
   const collegeNav = [
     { label: t("nav.overview"), href: "/college", icon: LayoutDashboard },
-    { label: t("nav.branches_batches"), href: "/college/structure", icon: Users },
     { label: t("nav.placement_readiness"), href: "/college/readiness", icon: Award },
-    { label: t("nav.certifications"), href: "/college/certifications", icon: Award },
-    { label: t("nav.events"), href: "/college/events", icon: Calendar },
-    { label: t("nav.mock_drives"), href: "/college/drives", icon: Video },
-    { label: t("nav.timetable"), href: "/college/timetable", icon: Calendar },
-    { label: t("nav.moderation"), href: "/college/moderation", icon: ShieldCheck },
-    { label: t("nav.college_messages"), href: "/college/messages", icon: MessageSquare },
-    { label: t("nav.surveys"), href: "/college/surveys", icon: BookOpen },
-    { label: t("nav.mou_reports"), href: "/college/reports", icon: BookOpen },
-    { label: t("nav.billing"), href: "/college/billing", icon: BookOpen },
-    { label: t("nav.settings"), href: "/college/settings", icon: LayoutDashboard },
+    { label: "Recruitment requests", href: "/college/recruitment", icon: Briefcase },
   ];
 
   const parentNav = [
@@ -148,7 +142,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
   // IREP staff (screens 45-49)
   const adminNav = [
+    { label: t("nav.dashboard"), href: "/admin", icon: LayoutDashboard },
     { label: t("nav.colleges"), href: "/admin/colleges", icon: Building2 },
+    { label: "Programs and batches", href: "/admin/training", icon: Users },
+    { label: "Student applications", href: "/admin/student-applications", icon: UserCog },
+    { label: "Employer verification", href: "/admin/employers", icon: ShieldCheck },
     { label: t("nav.content_library"), href: "/admin/content", icon: BookOpen },
     { label: t("nav.usage_billing"), href: "/admin/usage", icon: Cpu },
     { label: t("nav.audit_consent"), href: "/admin/audit", icon: ShieldCheck },
@@ -157,8 +155,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
                              { label: t("nav.billing"), href: "/admin/billing", icon: Cpu }] : []),
   ];
 
-  const currentNav = role === "admin" ? adminNav : role === "trainer" ? trainerNav : role === "college" ? collegeNav : role === "parent" ? parentNav : studentNav;
-  const homes = ["/student", "/trainer", "/college", "/parent", "/admin/colleges"];
+  const employerNav = [
+    {label:"Dashboard",href:"/employer",icon:LayoutDashboard},
+    {label:"Talent discovery",href:"/employer/candidates",icon:Users},
+    {label:"Shortlist",href:"/employer/shortlist",icon:Award},
+    {label:"Create request",href:"/employer/request",icon:Briefcase},
+    {label:"Request tracking",href:"/employer/requests",icon:ClipboardCheck},
+    {label:"Company profile",href:"/employer/company",icon:Building2},
+  ];
+  const currentNav = role === "employer" ? employerNav : role === "admin" ? adminNav : role === "trainer" ? trainerNav : role === "college" ? collegeNav : role === "parent" ? parentNav : studentNav;
+  const homes = ["/student", "/trainer", "/college", "/parent", "/admin", "/employer"];
   /** Sections a workspace rail keeps (UI reference p5): home, the two practice tools and discussions. */
   const WORK_NAV = new Set(["/student", "/student/coding", "/student/labs", "/student/discussions"]);
   const shortRail = workspace && !focus;
@@ -189,7 +195,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       <nav className={cn("flex-1 min-h-0 py-2 space-y-0.5 overflow-y-auto scrollbar-none", compact ? "px-2" : "px-3")} aria-label={t("shell.main_menu")}>
         {currentNav.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href || (!homes.includes(item.href) && pathname.startsWith(item.href));
+          const isActive = pathname === item.href || (!homes.includes(item.href) && pathname.startsWith(item.href + "/")) || (item.href === "/employer/candidates" && pathname.startsWith("/employer/candidate/"));
           if (focus && workspace && !drawer && !isActive) return null;
           if (shortRail && !drawer && !railAll && !isActive && !WORK_NAV.has(item.href)) return null;
           return (
@@ -219,7 +225,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         {!compact && (
           <div className="min-w-0">
             <div className="text-label font-semibold text-white truncate">{user?.name || ""}</div>
-            <div className="text-caption text-white/80 truncate">{roleLabel[role]} · {t("shell.college_name")}</div>
+            <div className="text-caption text-white/80 truncate">{roleLabel[role]}{role!=="employer"?" · "+t("shell.college_name"):""}</div>
           </div>
         )}
       </div>}
@@ -281,7 +287,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
                   </div>
                   <div className="p-4 space-y-2.5 text-label text-ink-soft">
                     {user?.email && <div className="flex items-center gap-2.5 min-w-0"><Mail className="w-4 h-4 text-subtle flex-shrink-0" /><span className="truncate">{user.email}</span></div>}
-                    <div className="flex items-center gap-2.5"><Building2 className="w-4 h-4 text-subtle" /><span>{t("shell.college_name")}</span></div>
+                    <div className="flex items-center gap-2.5"><Building2 className="w-4 h-4 text-subtle" /><span>{role==="employer"?"Employer workspace":t("shell.college_name")}</span></div>
                     <div className="flex items-center gap-2.5"><ShieldCheck className="w-4 h-4 text-subtle" /><span>{t("shell.language")}: {language === "ta" ? "தமிழ்" : "English"}</span></div>
                   </div>
                   <div className="border-t border-line p-1.5">

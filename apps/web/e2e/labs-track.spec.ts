@@ -42,9 +42,10 @@ test.describe("Labs track: browser labs and the trainer lab board", () => {
 
     await page.reload();
     await expect(page.getByTestId("workspace-status")).toContainText("stopped");
-    // leave Priya as the seed has her (the AI Notebook running) for the screen 29 spec
+    // CI has no external workspace provider. Never create a fake session to reset another test.
     const relaunch = await page.request.post(`${API}/student/labs/lab_ai_notebook/launch`, { headers: bearer(token) });
-    expect(relaunch.ok()).toBeTruthy();
+    expect(relaunch.status()).toBe(503);
+    expect((await relaunch.json()).detail.reason).toBe("provider_unavailable");
   });
 
   test("the lab board remains English with a legacy Tamil preference", async ({ page }) => {

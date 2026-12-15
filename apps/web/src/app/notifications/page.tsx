@@ -31,7 +31,7 @@ export default function NotificationCentrePage() {
   const kindLabel = (k: string) => {
     if (k === "recruitment") return "Recruitment";
     const label = t(`notifications.kinds.${k}`);
-    return label.startsWith("notifications.kinds.") ? k : label;
+    return label.startsWith("notifications.kinds.") ? k.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : label;
   };
 
   const query = useCallback((before?: string | null) => {

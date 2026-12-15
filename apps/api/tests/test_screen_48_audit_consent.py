@@ -10,7 +10,7 @@ if api_dir not in sys.path:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from core.database import SessionLocal
 from core.security import PLATFORM_TENANT, create_access_token
@@ -161,7 +161,9 @@ def test_consent_only_for_own_child_or_self(support_session):
     assert client.post("/api/v1/consent", json={"purpose": "selling_data", "status": "granted"}, headers=RAMESH).status_code == 422
     assert client.post("/api/v1/consent", json={"purpose": "ai_hints", "status": "granted"}, headers=KAVITHA).status_code == 403
     ov = client.get("/api/v1/admin/consent?college_id=col_demo_001&purpose=parent_data_processing&page_size=20", headers=STAFF).json()
-    assert ov["total"] == 612 and len(ov["items"]) == 20 and all(set(i["consents"]) == {"parent_data_processing"} for i in ov["items"])
+    with SessionLocal() as db:
+        expected = db.scalar(select(func.count(Student.id)).where(Student.college_id == "col_demo_001"))
+    assert ov["total"] == expected and len(ov["items"]) == 20 and all(set(i["consents"]) == {"parent_data_processing"} for i in ov["items"])
     hist = client.get("/api/v1/admin/consent/std_priya_01/history", headers=STAFF).json()["history"]
     assert any(h["purpose"] == "parent_data_processing" and h["status"] == "granted" for h in hist)
 

@@ -5,6 +5,11 @@ test.describe("Screen 36: Mock Interviews (/student/interviews)", () => {
   test("shows the scored round, trend, slots and recording comments; books and cancels a slot", async ({ page }) => {
     await loginAs(page, "student");
     await page.goto("/student/interviews");
+    // The demo HR slot is up to 10 days ahead, so near the end of a month the calendar has to move on to it.
+    const showDemoSlot = async () => {
+      await expect(page.getByTestId("calendar-month")).toBeVisible();
+      if (!(await page.getByTestId("slot-slot_demo_hr").count())) await page.getByRole("button", { name: "Next month" }).click();
+    };
 
     const latest = page.getByTestId("latest-interview");
     await expect(latest).toContainText("Mock Interview #2 – Technical");
@@ -38,6 +43,7 @@ test.describe("Screen 36: Mock Interviews (/student/interviews)", () => {
 
     await page.getByLabel("Interview type").selectOption("hr");
     await expect(page.getByTestId("slot-slot_demo_tech")).toHaveCount(0);
+    await showDemoSlot();
     await page.getByTestId("book-slot_demo_hr").click();
     await page.getByTestId("confirm-booking").click();
     await expect(page.getByTestId("toast")).toContainText("Slot booked");
@@ -54,6 +60,7 @@ test.describe("Screen 36: Mock Interviews (/student/interviews)", () => {
     await expect(page.getByTestId("interview-history")).toContainText("Cancelled");
     await expect(page.getByTestId("upcoming-count")).toHaveText("0");
     await page.getByTestId("open-booking").click();
+    await showDemoSlot();
     await expect(page.getByTestId("slot-slot_demo_hr")).toBeVisible();
     await page.keyboard.press("Escape");
 

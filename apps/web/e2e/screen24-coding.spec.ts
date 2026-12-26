@@ -96,6 +96,8 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
       }
       expect(await page.getByTestId("app-scroll").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
       await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      // On the narrowest screen the note is taller than the pane, so its label is above the last scroll position.
+      await pane.getByText("Trainer note").scrollIntoViewIfNeeded();
       await expect(pane.getByText("Trainer note")).toBeInViewport();
       expect(await editor.boundingBox()).toEqual(area);
       await pane.evaluate(el => { el.scrollTop = 0; });

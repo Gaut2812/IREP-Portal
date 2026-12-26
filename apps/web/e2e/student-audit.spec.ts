@@ -5,6 +5,9 @@ const api = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 test("student signs in, refreshes, opens fourteen modules, and signs out", async ({ page }) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
+  // Without the lab server (CI) its overview answers 503 and the page says so. With it, IREP_LOCAL_CHECK=1 allows no error.
+  const labServerOff = (e: string) => process.env.IREP_LOCAL_CHECK !== "1" &&
+    (e === "503 /api/v1/virtual-labs/workspaces" || e.startsWith("Failed to load resource: the server responded with a status of 503"));
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text().slice(0, 140)); });
   page.on("response", r => { if (r.status() >= 400) errors.push(r.status() + " " + new URL(r.url()).pathname); });
@@ -61,7 +64,7 @@ test("student signs in, refreshes, opens fourteen modules, and signs out", async
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 1280, height: 850 });
   }
-  expect.soft(errors).toEqual([]);
+  expect.soft(errors.filter(e => !labServerOff(e))).toEqual([]);
   await page.goto("/admin");
   await expect(page.getByText(/Access restricted/i)).toBeVisible();
   await page.goto("/student");

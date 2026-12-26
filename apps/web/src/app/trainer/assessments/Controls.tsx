@@ -23,7 +23,10 @@ export function Drawer({ title, caption, close, children, busy, text }: {
     node.showModal();
     return () => node.close();
   }, []);
-  return <dialog ref={dialog} aria-labelledby="drawer-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}
+  return <dialog ref={dialog} aria-labelledby="drawer-title"
+    // Escape on the delete confirmation closes that card only, not the drawer behind it.
+    onKeyDownCapture={e => { if (e.key === "Escape" && dialog.current?.querySelector('[role="alertdialog"]')) e.preventDefault(); }}
+    onCancel={e => { e.preventDefault(); if (!busy) close(); }}
     className="fixed inset-y-0 ml-auto h-dvh max-h-dvh w-full max-w-[860px] bg-surface-2 text-ink backdrop:bg-navy/40 shadow-pop overscroll-contain">
     <div className="sticky top-0 z-10 bg-white border-b border-line px-4 sm:px-7 py-4">
       <div className="flex items-center justify-between gap-3">

@@ -15,7 +15,7 @@ function Arrows({items,index,move,disabled}: {items: Entry[]; index:number; move
   return <div className="flex gap-1 shrink-0">
     {([-1,1] as const).map(step => {
       const label = "Move "+items[index].title+(step === -1 ? " up" : " down");
-      return <button key={step} type="button" className="rounded-md border border-line bg-white p-1.5 text-ink-soft hover:text-brand hover:border-brand-line disabled:opacity-30"
+      return <button key={step} type="button" className="rounded-tile border border-line bg-white p-1.5 text-ink-soft hover:text-brand hover:border-brand-line disabled:opacity-30"
         title={label} aria-label={label} disabled={disabled || !items[index+step]} onClick={()=>move(items[index+step])}>
         {step===-1 ? <ArrowUp size={15}/> : <ArrowDown size={15}/>}
       </button>;
@@ -112,7 +112,7 @@ export function SyllabusPanel({data,group,refresh}:PanelProps) {
           <ol className="divide-y divide-line">
             {current.topics.map((topic,i)=><li key={topic.id} data-testid="topic-row" className="p-4 space-y-3">
               <div className="flex flex-wrap gap-2 items-start">
-                <span className="text-caption text-brand bg-brand-soft rounded-md font-semibold px-2 py-1">{num(topic.position)}</span>
+                <span className="text-caption text-brand bg-brand-soft rounded-tile font-semibold px-2 py-1">{num(topic.position)}</span>
                 <h3 className="font-semibold flex-1 min-w-24">{topic.title}</h3>
                 <Badge tone={topic.status==="Completed"?"success":topic.status==="Upcoming"?"brand":"neutral"}>
                   {topic.status==="Completed" && <CheckCircle2 size={13}/>}{topic.status==="Upcoming"?"Scheduled":topic.status}

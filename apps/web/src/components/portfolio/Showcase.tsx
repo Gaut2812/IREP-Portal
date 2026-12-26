@@ -18,7 +18,7 @@ export function Dialog({ title, close, children, busy, wide }: {
     return () => dialog.close();
   }, []);
   return <dialog ref={ref} aria-labelledby="portfolio-title" onCancel={event => { event.preventDefault(); if (!busy) close(); }}
-    className={`m-auto rounded-card shadow-xl bg-white text-body text-ink w-[95vw] max-h-[92dvh] overscroll-contain backdrop:bg-slate-950/45 ${wide ? "max-w-5xl" : "max-w-2xl"}`}>
+    className={`m-auto rounded-card shadow-pop bg-white text-body text-ink w-[95vw] max-h-[92dvh] overscroll-contain backdrop:bg-slate-950/45 ${wide ? "max-w-5xl" : "max-w-2xl"}`}>
     <div className="sticky top-0 z-10 bg-white flex items-center justify-between gap-2 border-b border-line px-5 py-3">
       <h2 className="text-lg font-semibold break-words min-w-0" id="portfolio-title">{title}</h2>
       <Button variant="ghost" aria-label="Close" disabled={busy} onClick={close}><X size={18}/></Button>
@@ -54,7 +54,7 @@ export function WebLink({ url, children }: {url?: string | null; children: React
 }
 
 function Stack({ items }: {items: string[]}) {
-  return <div className="flex flex-wrap gap-1.5">{items.map((item,i) => <span key={i} className="rounded-md bg-surface-2 border border-line-soft px-2 py-0.5 text-xs font-medium text-ink-soft">{item}</span>)}</div>;
+  return <div className="flex flex-wrap gap-1.5">{items.map((item,i) => <span key={i} className="rounded-tile bg-surface-2 border border-line-soft px-2 py-0.5 text-xs font-medium text-ink-soft">{item}</span>)}</div>;
 }
 
 function Resources({ project: p }: { project: ProjectSummary }) {
@@ -72,7 +72,7 @@ export function ProjectCard({ project: p, open, token }: { project: ProjectSumma
     {p.thumbnail ? <ImageAsset token={token} id={p.thumbnail} alt={p.title + " thumbnail"} className="w-full h-40 bg-surface-2 object-cover"/> : null}
     <div className="flex flex-col flex-1 gap-3 p-4 sm:p-5">
       <div className="flex items-start gap-3">
-        {!p.thumbnail && <span className="rounded-xl shrink-0 bg-blue-50 text-brand p-3"><Icon size={25} strokeWidth={1.65}/></span>}
+        {!p.thumbnail && <span className="rounded-card shrink-0 bg-blue-50 text-brand p-3"><Icon size={25} strokeWidth={1.65}/></span>}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-medium text-brand">
             {label(p.category)}<span className="rounded-full bg-blue-50 px-2.5 py-1">{label(p.status)}</span>
@@ -100,7 +100,7 @@ export function Credentials({ data, own }: {data: Showcase; own?: boolean}) {
   return <div className="grid gap-4 lg:grid-cols-2 [overflow-wrap:anywhere]">
     <Card className="space-y-3">
       <h2 className="font-semibold text-base">Verified Technical Skills</h2>
-      <div className="flex flex-wrap gap-2">{data.verified_skills.map((s,i) => <span key={i} className="flex items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-xs text-teal-800"><BadgeCheck size={15}/>{s.skill_name} · <strong>{s.level}</strong></span>)}
+      <div className="flex flex-wrap gap-2">{data.verified_skills.map((s,i) => <span key={i} className="flex items-center gap-1.5 rounded-tile bg-teal-50 px-2 py-1 text-xs text-teal-800"><BadgeCheck size={15}/>{s.skill_name} · <strong>{s.level}</strong></span>)}
         {!data.verified_skills.length && <p className="text-muted">No verified skills yet.</p>}</div>
       <h3 className="text-label font-semibold">Self-reported skills</h3>
       {data.student.skills.length ? <Stack items={data.student.skills}/> : <p className="text-muted text-label">{own ? "Use Edit Profile to add skills." : "None listed."}</p>}
@@ -110,7 +110,7 @@ export function Credentials({ data, own }: {data: Showcase; own?: boolean}) {
         {own && <Link className="text-brand text-label font-semibold" href="/student/certificates">View certificates</Link>}</div>
       {data.certifications.map((c,i) => <div key={i} className="flex items-center gap-2"><BookOpen className="text-brand flex-none" size={18}/><div className="text-body font-medium"><h3>{c.title}</h3><p className="text-label font-normal text-muted">{[c.issuer,c.issued_on,c.verification,c.expires_on && `${c.expired ? 'Expired' : 'Expires'} ${c.expires_on}`].filter(Boolean).join(" · ")}</p></div></div>)}
       {!data.certifications.length && <p className="text-muted text-label">No certificates earned yet.</p>}
-      <div className="flex flex-wrap gap-2">{data.badges.map((b,i) => <span key={i} title={b.earned_on} className="rounded-md text-xs font-medium bg-blue-50 text-brand px-2 py-1 inline-flex gap-1.5 items-center"><Award size={15}/>{b.name}</span>)}</div>
+      <div className="flex flex-wrap gap-2">{data.badges.map((b,i) => <span key={i} title={b.earned_on} className="rounded-tile text-xs font-medium bg-blue-50 text-brand px-2 py-1 inline-flex gap-1.5 items-center"><Award size={15}/>{b.name}</span>)}</div>
     </Card>
   </div>;
 }

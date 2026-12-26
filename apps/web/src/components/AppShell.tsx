@@ -235,7 +235,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
               {!compact && <span className="min-w-0 break-words">{item.label}</span>}
               {item.href === "/trainer/approvals" && pending !== undefined && (
                 <span data-testid="pending-badge" aria-label={pending + " pending requests"}
-                  className={cn("rounded-full text-[11px] font-bold leading-5 tabular-nums text-center",
+                  className={cn("rounded-full text-caption font-semibold leading-5 tabular-nums text-center",
                     compact ? "absolute translate-x-2 -translate-y-2 px-1" : "ml-auto min-w-5 px-1.5",
                     pending ? "bg-amber-200 text-amber-950" : "bg-white/15 text-white")}>{pending}</span>
               )}

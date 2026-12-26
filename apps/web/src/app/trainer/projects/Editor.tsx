@@ -212,7 +212,7 @@ export default function Editor({
             <span
               className={
                 "grid place-items-center size-6 rounded-full shrink-0 " +
-                (i <= step ? "bg-[#1E6FD9] text-white" : "bg-slate-100")
+                (i <= step ? "bg-side text-white" : "bg-slate-100")
               }
             >
               {i < step ? <Check size={15} /> : i + 1}
@@ -222,7 +222,7 @@ export default function Editor({
         ))}
       </ol>
       <form className="space-y-4" data-testid="project-form" onSubmit={next}>
-        <h3 className="font-bold text-base">{steps[step]}</h3>
+        <h3 className="font-semibold text-base">{steps[step]}</h3>
         {step === 0 && (
           <>
             <div className={grid}>
@@ -385,7 +385,7 @@ export default function Editor({
           ) : (
             <>
               {form.sprints.map((s, i) => (
-                <fieldset key={i} className="rounded-xl bg-slate-50 border border-line p-4 space-y-3">
+                <fieldset key={i} className="rounded-card bg-slate-50 border border-line p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <strong>Sprint {i + 1}</strong>
                     {form.sprints.length > 1 && (
@@ -556,7 +556,7 @@ export default function Editor({
             </>
           ))}
         {step === 3 && (
-          <div className="rounded-xl p-4 space-y-3 bg-blue-50">
+          <div className="rounded-card p-4 space-y-3 bg-blue-50">
             <strong className="text-base">
               {form.project_title} · {form.domain}
             </strong>

@@ -93,11 +93,11 @@ export function Drawer({
           e.preventDefault();
           if (!busy) close();
         }}
-        className="ml-auto mr-0 inset-y-0 h-dvh max-h-dvh w-full max-w-[min(100vw,32rem)] bg-white text-ink shadow-2xl backdrop:bg-slate-950/40 overscroll-contain text-[13px] [overflow-wrap:anywhere] [--color-brand:#1E6FD9]"
+        className="ml-auto mr-0 inset-y-0 h-dvh max-h-dvh w-full max-w-[min(100vw,32rem)] bg-white text-ink shadow-pop backdrop:bg-slate-950/40 overscroll-contain text-[13px] [overflow-wrap:anywhere] [--color-brand:#1E6FD9]"
       >
         <header className="sticky top-0 z-10 bg-white flex items-center justify-between gap-2 border-b border-line px-5 py-4">
           <div>
-            <h2 id="request-heading" className="font-bold text-lg">
+            <h2 id="request-heading" className="font-semibold text-lg">
               {pending ? "Review request" : "Request details"}
             </h2>
             <p className="text-xs text-slate-500 font-mono">{item.id}</p>
@@ -107,7 +107,7 @@ export function Drawer({
           </button>
         </header>
         <div className="p-5 space-y-5">
-          <div className="bg-[#E8F4FF] p-4 rounded-xl space-y-2">
+          <div className="bg-canvas p-4 rounded-card space-y-2">
             <div className="flex items-center gap-2 justify-between">
               <Person item={item} />
               <Status value={item.status} />

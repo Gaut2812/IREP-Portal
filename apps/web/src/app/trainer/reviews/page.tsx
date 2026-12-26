@@ -118,7 +118,7 @@ function Dashboard() {
   return (
     <div className={workspace}>
       <div className="flex items-center gap-2">
-        <h2 className="font-bold tracking-tight text-[22px]">Code reviews</h2>
+        <h2 className="font-semibold tracking-tight text-[22px]">Code reviews</h2>
         <button
           onClick={() => setHelp(true)}
           className="p-1 text-slate-500 hover:text-brand"
@@ -130,7 +130,7 @@ function Dashboard() {
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         {metrics.map(([key, name, Icon, color]) => (
           <div className={panel + " p-3 sm:p-4 flex gap-3 items-center"} key={key}>
-            <div className={"hidden sm:grid place-items-center size-11 shrink-0 rounded-xl " + color}>
+            <div className={"hidden sm:grid place-items-center size-11 shrink-0 rounded-card " + color}>
               <Icon size={22} />
             </div>
             <div>
@@ -291,7 +291,7 @@ function Dashboard() {
               <label>
                 Per page{" "}
                 <select
-                  className="border border-line rounded-lg p-1"
+                  className="border border-line rounded-tile p-1"
                   value={data.page_size}
                   onChange={(e) => set("page_size", e.target.value)}
                 >

@@ -119,7 +119,7 @@ export function Tables({ tab, data, bank, open, inspect, copy, reuse, selected, 
       {filtered ? <button className={link} onClick={reset}>Clear filters</button> : !isBank && "Create an assessment or copy one from the IREP Question Bank."}</div>}
     <div className="flex flex-wrap justify-between items-center gap-3 px-5 py-3 border-t border-line text-xs text-muted">
       <span>{count ? offset + 1 : 0}–{Math.min(offset + size, count)} of {count}</span>
-      <div className="flex gap-3 items-center"><label>Rows <select aria-label="Rows per page" className="ml-1 p-1 border border-line rounded-md text-ink" value={size}
+      <div className="flex gap-3 items-center"><label>Rows <select aria-label="Rows per page" className="ml-1 p-1 border border-line rounded-tile text-ink" value={size}
         onChange={e => { setSize(+e.target.value); setPage(1); }}>{[5, 10, 20, 50].map(n => <option key={n}>{n}</option>)}</select></label>
         <button className={styles.arrow} aria-label="Previous page" disabled={current <= 1} onClick={() => setPage(current - 1)}><ChevronLeft size={16} /></button>
         <span>Page {current} of {pages}</span>

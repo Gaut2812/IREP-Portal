@@ -24,7 +24,7 @@ function QuestionEditor({ questions, set, bank }: { questions: Question[]; set: 
   const library = bank?.tests.flatMap(t => t.library ?? []).filter(q =>
     (q.topic + " " + q.question_text).toLowerCase().includes(query.toLowerCase()));
   return <div className="space-y-4">
-    <details className="rounded-lg bg-brand-soft p-3">
+    <details className="rounded-tile bg-brand-soft p-3">
       <summary className="font-semibold text-side cursor-pointer">Choose from the IREP Question Bank</summary>
       <div className="mt-3"><SearchBox value={query} set={search} placeholder="Search questions" /></div>
       {!library?.length && <p className="py-2">{bank ? "No matching questions." : "Loading questions…"}</p>}

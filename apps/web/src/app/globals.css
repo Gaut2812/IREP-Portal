@@ -35,6 +35,7 @@
   --color-brand-line: #BFDBFE;
   --color-teal: #2BB3A0;
   --color-teal-hover: #249B8A;
+  --color-teal-vivid: #00B3A7;   /* trainer projects and reviews: progress and approved marks */
   /* labs (docs/labs/LABS_FRONTEND_PLAN.md §8.1): primary lab actions need 4.5:1 with white text; teal is 2.6:1 */
   --color-action: #0D7F6E;       /* Launch, Start assessment, Submit, Publish */
   --color-action-hover: #0A6B5D;

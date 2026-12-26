@@ -24,12 +24,12 @@ export function Drawer({ title, caption, close, children, busy, text }: {
     return () => node.close();
   }, []);
   return <dialog ref={dialog} aria-labelledby="drawer-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}
-    className="fixed inset-y-0 ml-auto h-dvh max-h-dvh w-full max-w-[860px] bg-surface-2 text-ink backdrop:bg-navy/40 shadow-2xl overscroll-contain">
+    className="fixed inset-y-0 ml-auto h-dvh max-h-dvh w-full max-w-[860px] bg-surface-2 text-ink backdrop:bg-navy/40 shadow-pop overscroll-contain">
     <div className="sticky top-0 z-10 bg-white border-b border-line px-4 sm:px-7 py-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0"><div className="text-xs font-semibold text-side mb-1">{caption}</div>
           <h2 id="drawer-title" className="text-xl font-semibold break-words" data-testid="assess-heading">{title}</h2></div>
-        <button aria-label="Close" disabled={busy} onClick={close} className="p-2 rounded-lg hover:bg-slate-100"><X size={20} /></button>
+        <button aria-label="Close" disabled={busy} onClick={close} className="p-2 rounded-tile hover:bg-slate-100"><X size={20} /></button>
       </div>{text}
     </div>
     <div className="text-[13px] leading-relaxed">{children}</div>
@@ -55,9 +55,9 @@ export function Menu({ trigger, children, name, primary }: { trigger: ReactNode;
   }, [open]);
   return <div ref={ref} className="relative inline-block">
     <button type="button" aria-label={name} aria-expanded={open} data-testid={primary ? "assess-new" : "row-actions"}
-      className={primary ? "inline-flex items-center gap-2 rounded-lg bg-side px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover shadow-sm" : "rounded-lg p-2 hover:bg-blue-50 hover:text-side text-ink-soft"}
+      className={primary ? "inline-flex items-center gap-2 rounded-tile bg-side px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover shadow-card" : "rounded-tile p-2 hover:bg-blue-50 hover:text-side text-ink-soft"}
       onClick={e => { const y = e.currentTarget.getBoundingClientRect().top; setAbove(y > innerHeight / 2 && innerHeight - y < 420); setOpen(!open); }}>{trigger}</button>
-    {open && <div className={"absolute z-30 w-60 p-1.5 border border-line rounded-xl text-ink bg-white shadow-xl max-h-[48dvh] overflow-auto text-left [&_button]:w-full [&_button]:flex [&_button]:items-center [&_button]:gap-2.5 [&_button]:text-[13px] [&_button]:rounded-md [&_button]:px-3 [&_button]:py-2 [&_button:hover]:bg-brand-soft [&_svg]:size-4 " +
+    {open && <div className={"absolute z-30 w-60 p-1.5 border border-line rounded-card text-ink bg-white shadow-pop max-h-[48dvh] overflow-auto text-left [&_button]:w-full [&_button]:flex [&_button]:items-center [&_button]:gap-2.5 [&_button]:text-[13px] [&_button]:rounded-tile [&_button]:px-3 [&_button]:py-2 [&_button:hover]:bg-brand-soft [&_svg]:size-4 " +
       (primary ? "left-0 sm:left-auto sm:right-0 " : "right-0 ") + (above ? "bottom-full mb-1" : "top-full mt-1")}
       onClick={() => setOpen(false)}>{children}</div>}
   </div>;
@@ -82,7 +82,7 @@ export function Groups({ groups, value, set, schedule = true }: {
     <div className="flex justify-between items-center"><strong>Learning groups</strong>
       <span className="text-muted">{value.batch_ids?.length ?? groups.length} selected</span></div>
     <div className="grid sm:grid-cols-2 gap-2">
-      {groups.map(g => <label key={g.id} className="flex gap-2 p-3 rounded-lg border border-line has-checked:border-side has-checked:bg-brand-soft">
+      {groups.map(g => <label key={g.id} className="flex gap-2 p-3 rounded-tile border border-line has-checked:border-side has-checked:bg-brand-soft">
         <input type="checkbox" className="accent-side" data-testid={"batch-" + g.id} checked={value.batch_ids?.includes(g.id) ?? true}
           onChange={() => set({ ...value, batch_ids: toggle(value.batch_ids ?? [], g.id) })} />{g.name}</label>)}
     </div>
@@ -103,13 +103,13 @@ export function Preview({ item, content, groups }: { item: Partial<Item>; conten
         <span>{content.supported_languages?.map(l => languages[l]).join(", ")}</span></> :
         <>{item.category} · {item.duration_min} min · {content.questions?.length} questions · {(content.questions?.length ?? 0) * (item.marks_per_question ?? 1)} marks · {item.single_attempt === false ? "Retakes allowed" : "Single attempt"}</>}
     </div>
-    {groups && <div className="bg-brand-soft rounded-lg p-3">
+    {groups && <div className="bg-brand-soft rounded-tile p-3">
       {item.batch_ids === null ? "All college groups" : groups.filter(g => item.batch_ids?.includes(g.id)).map(g => g.name).join(", ") || "Unassigned"}
       <div>{item.starts_at ? "Opens " + date(item.starts_at) : "Opens on publication"} · {item.due_at ? "Closes " + date(item.due_at) : "No closing date"}</div>
     </div>}
     <p className="whitespace-pre-wrap">{content.statement}</p>
     {content.constraints && <p className="whitespace-pre-wrap"><strong>Constraints</strong><br />{content.constraints}</p>}
-    {content.cases?.filter(c => !c.is_hidden).map((c, i) => <div key={i} className="p-4 bg-surface-2 rounded-lg">
+    {content.cases?.filter(c => !c.is_hidden).map((c, i) => <div key={i} className="p-4 bg-surface-2 rounded-tile">
       <strong>{c.name} input</strong><pre className="whitespace-pre-wrap mb-2">{c.input_data}</pre>
       <strong>Expected output</strong><pre className="whitespace-pre-wrap">{c.expected_output}</pre>{c.explanation}</div>)}
     {item.trainer_notes && <p><strong>Trainer notes</strong><br />{item.trainer_notes}</p>}

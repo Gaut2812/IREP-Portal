@@ -91,10 +91,10 @@ function Inbox() {
     ["My groups", visible.filter(c => !["thread", "announcements"].includes(c.kind))],
     ["Announcements", visible.filter(c => c.kind === "announcements")],
   ];
-  return <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-card border border-line bg-white shadow-sm md:grid-cols-[minmax(15rem,31%)_minmax(0,1fr)]">
+  return <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-card border border-line bg-white shadow-card md:grid-cols-[minmax(15rem,31%)_minmax(0,1fr)]">
     <aside data-testid="group-list" className={`${current ? "hidden md:flex" : "flex"} min-h-0 min-w-0 flex-col md:border-r border-line`}>
       <div className="p-4 pb-2">
-        <h2 className="mb-3 text-lg font-bold text-ink">Chats</h2>
+        <h2 className="mb-3 text-lg font-semibold text-ink">Chats</h2>
         <label className="flex items-center gap-2 rounded-tile border border-line bg-surface-2 px-3 focus-within:border-brand">
           <Search size={16} className="text-muted" />
           <input type="search" value={query} onChange={e => search(e.target.value)} placeholder="Search chats" aria-label="Search chats" className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none" />
@@ -104,7 +104,7 @@ function Inbox() {
       <div className="min-h-0 overflow-y-auto px-2 pb-3">
         {loading ? <p className="p-3 text-sm text-muted">Loading chats…</p> : !visible.length && <p className="p-3 text-sm text-muted">{query ? "No matching chats." : "No chats assigned yet."}</p>}
         {sections.map(([title, rows]) => rows.length > 0 && <section key={title}>
-          <h3 className="px-2 pb-1 pt-4 text-xs font-semibold tracking-wide text-muted">{title}</h3>
+          <h3 className="px-2 pb-1 pt-4 text-xs font-semibold text-muted">{title}</h3>
           {rows.map(row => <button key={row.id} disabled={opening} onClick={() => open(row)} data-testid={`${row.kind === "thread" ? "trainer" : "group"}-${row.id}`} aria-current={current?.id === row.id}
             className="flex w-full items-center gap-2.5 rounded-tile border border-transparent p-2.5 text-left hover:bg-surface-2 aria-[current=true]:border-brand-line aria-[current=true]:bg-brand-soft">
             <Avatar chat={row} />

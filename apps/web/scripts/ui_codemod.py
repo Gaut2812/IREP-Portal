@@ -15,11 +15,11 @@ HEX = {
     "0F1F3A": "ink", "0F172A": None, "334155": "ink-soft", "475569": "ink-soft",
     "64748B": "muted", "94A3B8": "subtle",
     # surfaces and lines
-    "FFFFFF": "surface", "F8FAFC": "surface-2", "F1F5F9": "line-soft", "E2E8F0": "line", "CBD5E1": "line-strong",
+    "E8F4FF": "canvas", "FFFFFF": "surface", "F8FAFC": "surface-2", "F1F5F9": "line-soft", "E2E8F0": "line", "CBD5E1": "line-strong",
     # brand
     "14284B": "navy", "1E3A6E": "navy-2", "3B76EC": "side", "1A3A8C": "side-2", "2B5CD0": "brand", "1E46B0": "brand-hover", "204497": "brand-hover",
     "2049AA": "brand-hover", "EFF6FF": "brand-soft", "BFDBFE": "brand-line",
-    "2BB3A0": "teal", "249B8A": "teal-hover", "239988": "teal-hover",
+    "1E6FD9": "side", "00B3A7": "teal-vivid", "2BB3A0": "teal", "249B8A": "teal-hover", "239988": "teal-hover",
     # labs (LABS_FRONTEND_PLAN.md §8.1); E2E8F0 and 93C5FD stay as they are (line, DARK_OK)
     "0D7F6E": "action", "0A6B5D": "action-hover",
     "1E2235": "term-bg", "171B2B": "term-chrome", "2A3047": "term-line", "34D399": "term-prompt",

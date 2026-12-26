@@ -133,11 +133,11 @@ export default function TrainerProjectsPage() {
   return (
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle="Projects">
-        <div className="space-y-4 text-[13px] text-ink [--color-brand:#1E6FD9] [--color-teal:#00B3A7] bg-[#E8F4FF] -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-5rem)]">
+        <div className="space-y-6 text-[13px] text-ink [--color-brand:#1E6FD9] [--color-teal:#00B3A7] bg-canvas -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-5rem)]">
           <div className="flex flex-wrap gap-3 justify-between items-center">
-            <h2 className="text-[22px] font-bold tracking-tight">Projects &amp; Sprints</h2>
+            <h2 className="text-[22px] font-semibold tracking-tight">Projects &amp; Sprints</h2>
             <button
-              className={primary + " shadow-sm"}
+              className={primary + " shadow-card"}
               onClick={() => setModal({ kind: "create" })}
               disabled={!data}
               data-testid="project-new"
@@ -159,7 +159,7 @@ export default function TrainerProjectsPage() {
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             {stats.map(({ name, value, icon: Icon, color }) => (
               <div key={name} className={panel + " flex items-center gap-3 p-3 sm:p-4"}>
-                <span className={"hidden sm:grid place-items-center rounded-xl size-11 shrink-0 " + color}>
+                <span className={"hidden sm:grid place-items-center rounded-card size-11 shrink-0 " + color}>
                   <Icon size={22} />
                 </span>
                 <div>
@@ -171,7 +171,7 @@ export default function TrainerProjectsPage() {
           </div>
           {!!data?.drafts.length && (
             <section className={panel + " p-3 space-y-2"}>
-              <h3 className="font-bold">Saved drafts</h3>
+              <h3 className="font-semibold">Saved drafts</h3>
               {data.drafts.map((d) => (
                 <div key={d.id} className="flex flex-wrap items-center gap-2">
                   <FilePenLine size={16} />
@@ -209,7 +209,7 @@ export default function TrainerProjectsPage() {
                   </button>
                 ))}
               </div>
-              <div className="flex rounded-lg p-1 my-2 bg-slate-100">
+              <div className="flex rounded-tile p-1 my-2 bg-slate-100">
                 {[LayoutGrid, List].map((Icon, i) => (
                   <button
                     key={i}
@@ -217,7 +217,7 @@ export default function TrainerProjectsPage() {
                     aria-pressed={list === !!i}
                     onClick={() => setList(!!i)}
                     className={
-                      "p-1.5 rounded-md " + (list === !!i ? "bg-white text-brand shadow-sm" : "text-muted")
+                      "p-1.5 rounded-tile " + (list === !!i ? "bg-white text-brand shadow-card" : "text-muted")
                     }
                   >
                     <Icon size={17} />
@@ -398,11 +398,11 @@ function ProjectCard({
       >
         <div className="space-y-3">
           <div className="flex items-start gap-3">
-            <span className="shrink-0 rounded-xl p-2.5 text-brand bg-blue-50">
+            <span className="shrink-0 rounded-card p-2.5 text-brand bg-blue-50">
               <FolderKanban size={21} />
             </span>
             <div className="min-w-0 flex-1">
-              <h3 className="font-bold text-base leading-tight">
+              <h3 className="font-semibold text-base leading-tight">
                 <Link href={path} className="hover:text-brand">
                   {p.project_title}
                 </Link>
@@ -411,13 +411,13 @@ function ProjectCard({
             </div>
             <details className="relative shrink-0">
               <summary
-                className="cursor-pointer list-none rounded-md hover:bg-slate-100 p-1"
+                className="cursor-pointer list-none rounded-tile hover:bg-slate-100 p-1"
                 aria-label="Project actions"
               >
                 <Ellipsis size={20} />
               </summary>
               <div
-                className={panel + " absolute right-0 top-full z-10 w-48 p-1.5 flex flex-col shadow-lg"}
+                className={panel + " absolute right-0 top-full z-10 w-48 p-1.5 flex flex-col shadow-pop"}
                 onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}
               >
                 {active && (

@@ -90,7 +90,7 @@ export default function MyCoursesPage() {
 
   return <RoleGuard allowedRoles={["student"]}>
     <AppShell pageTitle="My Courses">
-      <div className="space-y-5 [overflow-wrap:anywhere]">
+      <div className="space-y-6 [overflow-wrap:anywhere]">
         {data === null && <p role="alert" className="text-danger text-sm">Could not load your course lessons. Refresh to try again.</p>}
         {classes === null && <p role="alert" className="text-danger text-sm">Could not load your syllabus and recordings. Refresh to try again.</p>}
         {loading ? <p role="status" className="text-label text-muted">Loading your courses…</p> : <>

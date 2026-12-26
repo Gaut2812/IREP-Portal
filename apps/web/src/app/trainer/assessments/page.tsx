@@ -36,7 +36,7 @@ function Overview({ data }: { data: Data | null }) {
   ] as const;
   return <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
     {stats.map(([title, count, Icon, tone]) => <div key={title} className={card + " p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"}>
-      <span className={"grid place-items-center w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-xl " + tone}><Icon size={22} /></span>
+      <span className={"grid place-items-center w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-card " + tone}><Icon size={22} /></span>
       <div><div className="text-xs sm:text-[13px] text-muted font-medium">{title}</div>
         <div className="text-2xl font-semibold tabular-nums mt-0.5">{data ? count : "—"}</div></div></div>)}
   </div>;
@@ -160,8 +160,8 @@ function Workspace() {
     <button onClick={() => create("problem")}><CodeXml /> Coding Problem</button>
     <button onClick={() => create("test")}><ClipboardList /> Practice Test</button>
   </Menu>;
-  const alerts = <>{error && <p role="alert" data-testid="assess-error" className="rounded-lg p-3 my-2 bg-red-50 text-danger text-sm">{error}</p>}
-    {message && <p role="status" data-testid="assess-msg" className="rounded-lg p-3 my-2 bg-emerald-50 text-emerald-800 text-sm">{message}</p>}</>;
+  const alerts = <>{error && <p role="alert" data-testid="assess-error" className="rounded-tile p-3 my-2 bg-red-50 text-danger text-sm">{error}</p>}
+    {message && <p role="status" data-testid="assess-msg" className="rounded-tile p-3 my-2 bg-emerald-50 text-emerald-800 text-sm">{message}</p>}</>;
   const remove = async () => {
     if (!item) return;
     const r = await send<{ mode: string }>(endpoint(item), undefined, "DELETE");
@@ -169,7 +169,7 @@ function Workspace() {
     selectTab(tab); notify(r.mode === "hidden" ? "Removed from lists. Student results have been kept." : "Deleted.");
   };
   return <AppShell pageTitle="Assessments" titleInTopBar={false} pageSubtitle="Manage coding problems, practice tests and student results." pageActions={createMenu}>
-    <div className="space-y-5 text-ink">
+    <div className="space-y-6 text-ink">
       <Overview data={data} />
       {!panel && alerts}
       <section className={card}>

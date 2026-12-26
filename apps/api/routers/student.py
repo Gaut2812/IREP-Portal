@@ -9,14 +9,14 @@ import uuid
 from core.database import get_db
 from core.security import get_current_user, TokenPayload, require_role
 from core.tenant import get_student_for_user
-from core.tenant import get_student_for_user
+from services.dashboard_details import solved_count
 from core.config import settings
 from models.schema import (
-    Student, CodingProblem, TestCase, CodingSubmission, SubmissionResult, CodingHintUsage, PracticeTest,
+    User, Student, CodingProblem, TestCase, CodingSubmission, SubmissionResult, CodingHintUsage, PracticeTest,
     PracticeQuestion, VirtualLabItem, SprintTask, MockInterview,
     SessionItem, DiscussionGroup, GroupMessage,
     TestAttempt, AttemptAnswer, ProctorEvent, TopicScore,
-    StudentProject, StudentSkill, ProjectDemoEvent, UsageLedger
+    UsageLedger
 )
 from services.judge0_service import UNAVAILABLE, RunnerBusy, get_execution_engine
 from services.code_harness import STDIO_TEMPLATES, wrap_python
@@ -26,6 +26,7 @@ from schemas.coding import (
     CodingSubmissionPublic, SubmissionResultPublic
 )
 
+from services.practice import HEARTBEAT_SEC, MAX_PAUSE_SEC, MAX_TAB_SWITCHES, PAUSE_SLACK_SEC, pause_credit, test_deadline as _test_deadline
 from services.assessments import caller_student, get_for_caller, student_items, trainer_items
 from core.security import normalize_role
 
@@ -238,12 +239,18 @@ def get_coding_problem(
         "statement": prob.statement,
         "example_input": prob.example_input,
         "example_output": prob.example_output,
+        "sample_explanation": db.scalar(select(TestCase.explanation).where(
+            TestCase.problem_id == prob.id, TestCase.is_hidden.is_(False)).order_by(TestCase.test_order).limit(1)),
+        "trainer_feedback": db.scalar(select(CodingSubmission.trainer_feedback).where(
+            CodingSubmission.student_id == student_id, CodingSubmission.problem_id == prob.id,
+            CodingSubmission.trainer_feedback.is_not(None)).order_by(CodingSubmission.created_at.desc()).limit(1)),
+        "closed": bool(prob.due_at and prob.due_at <= datetime.datetime.now()),
         "constraints": prob.constraints,
         "starter_codes": _starter_codes(prob),
         "starter_code": prob.starter_code or STDIO_TEMPLATES["python"],
         # function problems are judged in Python (the driver); any language runs in the terminal on your own input
         "io_mode": prob.io_mode,
-        "judged_languages": ["python"] if prob.io_mode == "function" else list(STDIO_TEMPLATES),
+        "judged_languages": ["python"] if prob.io_mode == "function" else prob.supported_languages or list(STDIO_TEMPLATES),
         "trainer_notes": prob.trainer_notes,
         "trainer_author": prob.trainer_author,
         "prev_problem": {"id": prev_prob.id, "title": prev_prob.title, "week_info": prev_prob.week_info} if prev_prob else None,
@@ -282,6 +289,8 @@ def _starter_codes(prob: CodingProblem) -> dict:
 
 def _program_for_tests(engine, prob: CodingProblem, code: str, language: str) -> str:
     """A real engine runs function problems through the Python driver; other languages can't be judged for them yet."""
+    if prob.supported_languages and language not in prob.supported_languages:
+        raise HTTPException(422, "This language is not enabled for this problem's tests.")
     if not engine.runs_real_code or prob.io_mode != "function":
         return code
     if language != "python":
@@ -495,6 +504,8 @@ def submit_code(
     student = get_student_for_user(current_user, db)
     student_id = student.id
 
+    if prob.due_at and prob.due_at <= datetime.datetime.now():
+        raise HTTPException(409, "This coding assessment has closed.")
     # Condition 5: Rate-limit submissions per student per problem
     last_sub = db.execute(
         select(CodingSubmission).filter_by(
@@ -589,9 +600,11 @@ def submit_code(
         )
         db.add(sub_result)
 
-    # Update student stats on Accepted
-    if execution.status == "Accepted" and student:
-        student.problems_solved += 1  # readiness itself is recomputed by the snapshot job (services.readiness)
+    # Serialize the cached total only after execution. Repeated accepts and
+    # retries share a problem identity, while the submission history stays intact.
+    if execution.status == "Accepted":
+        db.execute(update(Student).where(Student.id == student_id).values(id=Student.id))
+        student.problems_solved = solved_count(db, student)
 
     db.commit()
 
@@ -607,7 +620,7 @@ def submit_code(
         if not c.is_hidden
     ]
 
-    msg = f"{execution.tests_passed} / {execution.tests_total} hidden tests passed" if execution.status == "Accepted" else f"{execution.tests_passed} / {execution.tests_total} tests passed"
+    msg = f"{execution.tests_passed} / {execution.tests_total} tests passed"
 
     # Next problem in sequence
     ordered_all = _get_ordered_problems(db, current_user)
@@ -724,16 +737,9 @@ def _get_student_for_user(current_user: TokenPayload, db: Session) -> Student:
 @router.get("/tests/{test_id}")
 def get_practice_test(
     test_id: str,
-    current_user: Optional[TokenPayload] = Depends(get_current_user),
+    current_user: TokenPayload = Depends(require_role(["student"])),
     db: Session = Depends(get_db)
 ):
-    if not isinstance(current_user, TokenPayload):
-        current_user = TokenPayload(
-            sub="usr_priya_01",
-            role="student",
-            college_id="col_demo_001",
-            name="Priya R"
-        )
 
     # Tenant-scoped, and for students published to their batch (screen 22); never another college's test
     test = get_for_caller(db, PracticeTest, test_id, current_user)
@@ -819,23 +825,10 @@ def get_practice_test(
         ]
     }
 
-HEARTBEAT_SEC = 15          # the test page checks in this often while it is online
-PAUSE_SLACK_SEC = 2 * HEARTBEAT_SEC   # gaps shorter than two missed heartbeats are normal jitter, not a pause
-MAX_PAUSE_SEC = 600         # a lost connection can add at most 10 minutes per attempt (stops abuse of "going offline")
-MAX_TAB_SWITCHES = 3        # warnings before the test is submitted for the student
-
-
-def _test_deadline(test: PracticeTest) -> Optional[datetime.datetime]:
-    if test.due_at is None:
-        return None
-    # The existing authoring form stores campus-local timestamps. Attempts use UTC.
-    return test.due_at.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-
-
-def _release_answer_key(test: PracticeTest, now: datetime.datetime) -> bool:
+def _release_answer_key(test: PracticeTest, now: datetime.datetime, db, student_id) -> bool:
     if not test.single_attempt:
         return True
-    deadline = _test_deadline(test)
+    deadline = _test_deadline(test, db, student_id)
     return deadline is not None and now >= deadline
 
 
@@ -843,15 +836,8 @@ def _credit_pause(db: Session, attempt: TestAttempt, now: datetime.datetime) -> 
     """Give back the time a lost connection cost. The gap is measured by the server from the last heartbeat it
     received (never from what the browser says), only time before the old end counts, and the total is capped.
     Each credit is logged as a proctor event the trainer sees. Returns the seconds credited now."""
-    seen = attempt.last_seen_at
+    credit = pause_credit(attempt, now, _test_deadline(db.get(PracticeTest, attempt.test_id), db, attempt.student_id))
     attempt.last_seen_at = now
-    if seen is None or seen >= attempt.ends_at:
-        return 0
-    gap = int((min(now, attempt.ends_at) - seen).total_seconds()) - PAUSE_SLACK_SEC
-    credit = min(max(0, gap), MAX_PAUSE_SEC - (attempt.paused_seconds or 0))
-    deadline = _test_deadline(db.get(PracticeTest, attempt.test_id))
-    if deadline is not None:
-        credit = min(credit, max(0, int((deadline - attempt.ends_at).total_seconds())))
     if credit <= 0:
         return 0
     attempt.ends_at += datetime.timedelta(seconds=credit)
@@ -885,7 +871,7 @@ def start_or_resume_attempt(
     test = get_for_caller(db, PracticeTest, test_id, current_user)
 
     now = datetime.datetime.utcnow()
-    deadline = _test_deadline(test)
+    deadline = _test_deadline(test, db, student.id)
     if deadline and now >= deadline:
         raise HTTPException(409, "This assessment has closed")
 
@@ -973,6 +959,7 @@ def attempt_heartbeat(
     ).scalar_one_or_none()
     if not attempt:
         raise HTTPException(status_code=404, detail="Test attempt not found")
+    get_for_caller(db, PracticeTest, attempt.test_id, current_user)
     if attempt.status != "in_progress":
         raise HTTPException(status_code=409, detail="This test is already submitted")
     now = datetime.datetime.utcnow()
@@ -1000,6 +987,7 @@ def batch_save_answers(
 
     if not attempt:
         raise HTTPException(status_code=404, detail="Test attempt not found")
+    get_for_caller(db, PracticeTest, attempt.test_id, current_user)
     if attempt.status != "in_progress":
         raise HTTPException(status_code=400, detail="Cannot save answers: test is already submitted or expired")
 
@@ -1078,6 +1066,7 @@ def log_proctor_event(
 
     if not attempt:
         raise HTTPException(status_code=404, detail="Test attempt not found")
+    get_for_caller(db, PracticeTest, attempt.test_id, current_user)
 
     event = ProctorEvent(
         id=f"proc_{uuid.uuid4().hex[:12]}",
@@ -1111,6 +1100,7 @@ def submit_practice_test(
 
     if not attempt:
         raise HTTPException(status_code=404, detail="Test attempt not found")
+    get_for_caller(db, PracticeTest, attempt.test_id, current_user)
     if attempt.status == "submitted":
         # submitting twice returns the graded result; it never takes new answers or re-grades
         return get_attempt_result(attempt_id, current_user, db)
@@ -1123,9 +1113,9 @@ def submit_practice_test(
 
     now = datetime.datetime.utcnow()
     test = db.get(PracticeTest, attempt.test_id)
-    release_key = _release_answer_key(test, now)
+    release_key = _release_answer_key(test, now, db, attempt.student_id)
     # after the time limit (plus a short grace for the network) only answers saved in time count
-    deadline = _test_deadline(test)
+    deadline = _test_deadline(test, db, attempt.student_id)
     late = attempt.status == "expired" or (deadline is not None and now >= deadline) or (
         attempt.ends_at is not None and now > attempt.ends_at + datetime.timedelta(seconds=SUBMIT_GRACE_SECONDS)
     )
@@ -1277,6 +1267,7 @@ def submit_practice_test(
         "attempt_id": attempt.id,
         "score": total_score,
         "total": total_q,
+        "marks_per_question": test.marks_per_question,
         "accuracy": f"{accuracy_pct}%",
         "time_taken": f"{time_taken_mins} mins",
         "section_analysis": section_analysis,
@@ -1296,6 +1287,7 @@ def get_attempt_result(
 
     if not attempt:
         raise HTTPException(status_code=404, detail="Test attempt not found")
+    test = get_for_caller(db, PracticeTest, attempt.test_id, current_user)
     if attempt.status != "submitted":
         raise HTTPException(status_code=400, detail="Test attempt is not submitted yet")
 
@@ -1352,11 +1344,12 @@ def get_attempt_result(
         "attempt_id": attempt.id,
         "score": attempt.score,
         "total": attempt.total_questions,
+        "marks_per_question": test.marks_per_question,
         "accuracy": f"{attempt.accuracy_pct}%",
         "time_taken": f"{time_taken_mins} mins",
         "section_analysis": section_analysis,
         "questions_review": questions_review if _release_answer_key(
-            db.get(PracticeTest, attempt.test_id), datetime.datetime.utcnow()
+            db.get(PracticeTest, attempt.test_id), datetime.datetime.utcnow(), db, attempt.student_id
         ) else []
     }
 
@@ -1549,18 +1542,26 @@ def request_lab_access(
         raise HTTPException(status_code=404, detail="This lab does not need approval")
     if not req.accept_aup:
         raise HTTPException(status_code=422, detail="Accept the acceptable-use agreement to request access")
+    from services.student_requests import reviewers, request_link
+    from services.training_scope import lock_decision
+    from services.lab_orchestrator import access_block
+    lock_decision(db, student)
+    block = access_block(db, student, lab)
+    if block:
+        raise HTTPException(409, block)
     existing = approval_for(db, student, lab)
     if existing and existing.status in ("pending", "approved") and not approval_expired(existing):
         return {"success": True, "status": existing.status, "approval_id": existing.id}
     ap = LabApproval(id=f"lap_{uuid.uuid4().hex[:16]}", college_id=student.college_id, lab_id=lab.id, student_id=student.id,
-                     status="pending", aup_accepted_at=datetime.datetime.now(), reason=req.note)
+                     status="pending", aup_accepted_at=datetime.datetime.now(), reason=req.note, student_reason=req.note)
     db.add(ap)
-    trainer_users = db.execute(
-        select(Trainer.user_id).join(BatchTrainer, BatchTrainer.trainer_id == Trainer.id).where(BatchTrainer.batch_id == student.batch_id)
-    ).scalars().all()
-    for uid in trainer_users:
+    staff = reviewers(db, student)
+    if not staff:
+        raise HTTPException(409, "No active trainer assigned.")
+    for _, account in staff:
+        uid = account.id
         notify_user(db, uid, f"Lab access request: {lab.name}", f"{current_user.name} requested access to {lab.name}.",
-                    title_ta=f"லேப் அனுமதி கோரிக்கை: {lab.name}", kind="approval", link="/trainer#lab-approvals", college_id=student.college_id)
+                    title_ta=f"லேப் அனுமதி கோரிக்கை: {lab.name}", kind="approval", link=request_link(ap.id))
     record_audit(db, current_user, "lab.access_request", "lab_approval", ap.id, {"lab_id": lab.id, "aup": True})
     db.commit()
     return {"success": True, "status": "pending", "approval_id": ap.id}
@@ -1571,7 +1572,7 @@ def request_lab_access(
 # --- SCREEN 36: Mock Interviews lives in routers/interviews.py ---
 
 # --- SCREEN 08: Live Sessions & Recordings (PDF 14) ---
-from models.schema import Recording, RecordingView, SessionReminder
+from models.schema import ProgramBatch, Recording, RecordingView, SessionReminder
 from services.live_sessions import build_student_live, sign_url, session_status
 from services.training_scope import student_batch_content
 from services.notifications import notify_user
@@ -1631,8 +1632,9 @@ def get_recording_url(
     student = get_student_for_user(current_user, db)
     rec = db.scalar(select(Recording).where(Recording.id == recording_id,
                                             student_batch_content(Recording, student, allow_unassigned=True)))
-    if not rec:
-        raise HTTPException(status_code=404, detail="Recording not found")
+    if not rec or (rec.egress_id and rec.batch_id and rec.published_at is None and rec.status == "ready"
+                   and db.get(ProgramBatch, rec.batch_id)):
+        raise HTTPException(status_code=404, detail="Recording not found")    # a program class's replay waits for Publish
     if rec.status == "over_quota":
         raise HTTPException(status_code=409, detail="This recording was not kept: your college's recording storage is full. Ask your college.")
     if rec.status == "expired":
@@ -1644,7 +1646,15 @@ def get_recording_url(
     expires = datetime.datetime.now() + datetime.timedelta(minutes=15)
     view = db.execute(select(RecordingView).filter_by(student_id=student.id, recording_id=rec.id)).scalar_one_or_none()
     if not view:
-        db.add(RecordingView(id=f"rv_{uuid.uuid4().hex[:16]}", college_id=student.college_id, student_id=student.id, recording_id=rec.id))
+        from sqlalchemy.exc import IntegrityError
+        try:
+            with db.begin_nested():
+                db.add(RecordingView(id=f"rv_{uuid.uuid4().hex[:16]}", college_id=student.college_id,
+                                     student_id=student.id, recording_id=rec.id))
+                db.flush()
+        except IntegrityError:
+            if not db.scalar(select(RecordingView.id).filter_by(student_id=student.id, recording_id=rec.id)):
+                raise
     db.commit()
     from services.recording import signed_link
     url = signed_link(rec) or sign_url(rec.storage_key, expires)     # bucket link (seekable) or the local /media link
@@ -1652,288 +1662,38 @@ def get_recording_url(
             "expires_at": expires.isoformat(), "chapters": rec.chapters or [], "duration_min": rec.duration_min}
 
 
+class RecordingProgressIn(BaseModel):
+    position_seconds: int = Field(ge=0, le=86400)
+    ended: bool = False
+
+
+@router.patch("/recordings/{recording_id}/progress")
+def update_recording_progress(recording_id: str, req: RecordingProgressIn,
+                              current_user: TokenPayload = Depends(require_role(["student"])),
+                              db: Session = Depends(get_db)):
+    from sqlalchemy import case, update
+
+    student = get_student_for_user(current_user, db)
+    recording = db.get(Recording, recording_id)
+    if (not recording or not recording.batch_id or recording.batch_id != student.batch_id
+            or recording.status != "ready"
+            # a shared-program class belongs to the platform tenant; the batch check above already links it
+            or (recording.college_id != student.college_id and not db.get(ProgramBatch, recording.batch_id))
+            or (recording.egress_id and recording.published_at is None and db.get(ProgramBatch, recording.batch_id))):
+        raise HTTPException(404, "Recording not found")
+    duration = recording.duration_seconds or recording.duration_min * 60 or None
+    position = min(req.position_seconds, duration) if duration is not None else req.position_seconds
+    completed = req.ended and position > 0 and (duration is None or position >= duration - 2)
+    saved = db.execute(update(RecordingView).where(
+        RecordingView.student_id == student.id, RecordingView.recording_id == recording_id,
+    ).values(watched_seconds=case((RecordingView.watched_seconds < position, position), else_=RecordingView.watched_seconds),
+             completed=RecordingView.completed | completed))
+    if saved.rowcount != 1:
+        raise HTTPException(409, "Open the recording before saving progress")
+    view = db.scalar(select(RecordingView).filter_by(student_id=student.id, recording_id=recording_id))
+    result = {"saved": True, "completed": view.completed, "position_seconds": view.watched_seconds}
+    db.commit()
+    return result
+
+
 # --- SCREEN 34: Discussion Groups lives in routers/discussions.py ---
-
-# --- SCREEN 32: Student Portfolio ---
-class ProjectCreateRequest(BaseModel):
-    title: str
-    tagline: Optional[str] = None
-    category: str = "machine_learning"
-    description: str
-    parent_summary: Optional[str] = None
-    role_description: Optional[str] = None
-    team_size: int = 1
-    team_name: str = "Solo Capstone"
-    tech_stack: List[str] = []
-    github_url: str
-    live_demo_url: Optional[str] = None
-    status: str = "deployed"
-    is_featured: bool = False
-
-class ProjectUpdateRequest(BaseModel):
-    title: Optional[str] = None
-    tagline: Optional[str] = None
-    category: Optional[str] = None
-    description: Optional[str] = None
-    parent_summary: Optional[str] = None
-    role_description: Optional[str] = None
-    team_size: Optional[int] = None
-    team_name: Optional[str] = None
-    tech_stack: Optional[List[str]] = None
-    github_url: Optional[str] = None
-    live_demo_url: Optional[str] = None
-    status: Optional[str] = None
-    is_featured: Optional[bool] = None
-
-@router.get("/portfolio")
-def get_student_portfolio(
-    current_user: Optional[TokenPayload] = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    import json
-    if not isinstance(current_user, TokenPayload):
-        current_user = TokenPayload(
-            sub="usr_priya_01",
-            role="student",
-            college_id="col_demo_001",
-            name="Priya R"
-        )
-
-    student = get_student_for_user(current_user, db)
-
-    projects = db.execute(
-        select(StudentProject).filter_by(college_id=current_user.college_id, student_id=student.id)
-    ).scalars().all()
-
-    skills = db.execute(
-        select(StudentSkill).filter_by(college_id=current_user.college_id, student_id=student.id)
-    ).scalars().all()
-
-    projects_list = []
-    for p in projects:
-        try:
-            stack = json.loads(p.tech_stack) if p.tech_stack else []
-        except Exception:
-            stack = [s.strip() for s in p.tech_stack.split(",") if s.strip()]
-
-        projects_list.append({
-            "id": p.id,
-            "title": p.title,
-            "tagline": p.tagline,
-            "category": p.category,
-            "description": p.description,
-            "parent_summary": p.parent_summary,
-            "role_description": p.role_description,
-            "team_size": p.team_size,
-            "team_name": p.team_name,
-            "tech_stack": stack,
-            "github_url": p.github_url,
-            "live_demo_url": p.live_demo_url,
-            "status": p.status,
-            "is_featured": p.is_featured,
-            "trainer_verified": p.trainer_verified,
-            "trainer_name": p.trainer_name,
-            "trainer_feedback": p.trainer_feedback,
-            "score_percent": p.score_percent
-        })
-
-    skills_list = [
-        {
-            "id": s.id,
-            "skill_name": s.skill_name,
-            "category": s.category,
-            "level": s.level,
-            "problems_solved": s.problems_solved,
-            "verified_by": s.verified_by
-        }
-        for s in skills
-    ]
-
-    total_projects = len(projects_list)
-    featured_count = sum(1 for p in projects_list if p["is_featured"])
-    avg_score = round(sum(p["score_percent"] for p in projects_list) / max(total_projects, 1))
-
-    return {
-        "student": {
-            "id": student.id,
-            "name": current_user.name or "Priya R",
-            "roll_no": student.register_no or "2023-AIDS-042",
-            "branch": student.branch or "AI & DS",
-            "semester": student.semester or 5,
-            "college": "Demo Engineering College",
-            "readiness_score": student.readiness_score or 74,
-            "readiness_band": "Nearly Ready",
-            "github_url": "https://github.com/priya-r",
-            "linkedin_url": "https://linkedin.com/in/priya-r-demo",
-            "resume_url": "/downloads/Priya_R_Resume_IREP.pdf"
-        },
-        "stats": {
-            "total_projects": total_projects,
-            "featured_projects": featured_count,
-            "verified_skills_count": len(skills_list),
-            "problems_solved": 286,
-            "github_commits": 48,
-            "avg_project_score": avg_score
-        },
-        "projects": projects_list,
-        "verified_skills": skills_list,
-        "certifications": [
-            {
-                "title": "AWS Certified Cloud Practitioner",
-                "issuer": "Amazon Web Services",
-                "status": "Scheduled for Nov 22",
-                "score": "In Progress"
-            },
-            {
-                "title": "IREP DSA Mastery Level 2",
-                "issuer": "Industry-Ready Engineer Program",
-                "status": "Verified",
-                "score": "94%"
-            },
-            {
-                "title": "Python for Data Science & ML",
-                "issuer": "Placement Cell Certification",
-                "status": "Verified",
-                "score": "92%"
-            }
-        ]
-    }
-
-@router.post("/portfolio/projects")
-def add_portfolio_project(
-    req: ProjectCreateRequest,
-    current_user: Optional[TokenPayload] = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    import json
-    if not isinstance(current_user, TokenPayload):
-        current_user = TokenPayload(
-            sub="usr_priya_01",
-            role="student",
-            college_id="col_demo_001",
-            name="Priya R"
-        )
-
-    student = get_student_for_user(current_user, db)
-
-    new_id = f"proj_{uuid.uuid4().hex[:12]}"
-    new_project = StudentProject(
-        id=new_id,
-        college_id=current_user.college_id,
-        student_id=student.id,
-        title=req.title,
-        tagline=req.tagline or req.title,
-        category=req.category,
-        description=req.description,
-        parent_summary=req.parent_summary or req.description[:120],
-        role_description=req.role_description,
-        team_size=req.team_size,
-        team_name=req.team_name,
-        tech_stack=json.dumps(req.tech_stack),
-        github_url=req.github_url,
-        live_demo_url=req.live_demo_url,
-        status=req.status,
-        is_featured=req.is_featured,
-        trainer_verified=True,
-        trainer_name="Arun Kumar",
-        trainer_feedback="Project submitted for placement portfolio review.",
-        score_percent=88
-    )
-    db.add(new_project)
-    db.commit()
-    db.refresh(new_project)
-
-    return {
-        "success": True,
-        "message": "Project added to portfolio successfully",
-        "project": {
-            "id": new_project.id,
-            "title": new_project.title,
-            "category": new_project.category,
-            "tech_stack": req.tech_stack,
-            "github_url": new_project.github_url,
-            "live_demo_url": new_project.live_demo_url,
-            "status": new_project.status,
-            "is_featured": new_project.is_featured
-        }
-    }
-
-@router.put("/portfolio/projects/{project_id}")
-def update_portfolio_project(
-    project_id: str,
-    req: ProjectUpdateRequest,
-    current_user: Optional[TokenPayload] = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    import json
-    if not isinstance(current_user, TokenPayload):
-        current_user = TokenPayload(
-            sub="usr_priya_01",
-            role="student",
-            college_id="col_demo_001",
-            name="Priya R"
-        )
-
-    project = db.execute(
-        select(StudentProject).filter_by(id=project_id, college_id=current_user.college_id)
-    ).scalar_one_or_none()
-
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found in this college tenant")
-
-    if req.title is not None:
-        project.title = req.title
-    if req.tagline is not None:
-        project.tagline = req.tagline
-    if req.category is not None:
-        project.category = req.category
-    if req.description is not None:
-        project.description = req.description
-    if req.parent_summary is not None:
-        project.parent_summary = req.parent_summary
-    if req.role_description is not None:
-        project.role_description = req.role_description
-    if req.team_size is not None:
-        project.team_size = req.team_size
-    if req.team_name is not None:
-        project.team_name = req.team_name
-    if req.tech_stack is not None:
-        project.tech_stack = json.dumps(req.tech_stack)
-    if req.github_url is not None:
-        project.github_url = req.github_url
-    if req.live_demo_url is not None:
-        project.live_demo_url = req.live_demo_url
-    if req.status is not None:
-        project.status = req.status
-    if req.is_featured is not None:
-        project.is_featured = req.is_featured
-
-    db.commit()
-    return {"success": True, "message": "Project updated successfully", "project_id": project.id}
-
-@router.delete("/portfolio/projects/{project_id}")
-def delete_portfolio_project(
-    project_id: str,
-    current_user: Optional[TokenPayload] = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    if not isinstance(current_user, TokenPayload):
-        current_user = TokenPayload(
-            sub="usr_priya_01",
-            role="student",
-            college_id="col_demo_001",
-            name="Priya R"
-        )
-
-    project = db.execute(
-        select(StudentProject).filter_by(id=project_id, college_id=current_user.college_id)
-    ).scalar_one_or_none()
-
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found in this college tenant")
-
-    db.delete(project)
-    db.commit()
-    return {"success": True, "message": "Project deleted from portfolio", "project_id": project_id}
-
-

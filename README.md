@@ -162,6 +162,8 @@ One Ubuntu VM with Docker Compose: Caddy (automatic HTTPS), the web app, the API
 
 With `ENVIRONMENT=production` the API refuses to start on unsafe settings and lists them all (`core/production.py`). The pilot keeps the Coding Lab, Virtual Labs and Study Buddy on their demo adapters through `ALLOW_DEMO_ADAPTERS=judge0,labs,study_buddy`. Parents sign in with a code sent to their email (`PARENT_OTP_CHANNEL=email`); MSG91 SMS is a paid switch that is off by default.
 
+Virtual Labs run on a server of their own and are switched on with `WORKSPACES_ENABLED=true`. Read `docs/deploy/LABS.md` first.
+
 ## Tests
 
 ```bash

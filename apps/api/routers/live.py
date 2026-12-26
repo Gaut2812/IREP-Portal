@@ -7,7 +7,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Header
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from core.security import require_role, TokenPayload, decode_access_token, webso
 from core.tenant import get_student_for_user, get_trainer_for_user
 from models.schema import (
     SessionItem, LiveMeeting, JoinEvent, LivePoll, LivePollVote, QaQuestion, QaUpvote, User, Batch, Recording, Student,
-    LiveChatMessage, LiveHand, LiveReaction,
+    Interview, LiveChatMessage, LiveHand, LiveReaction,
 )
 from services.live_class import (
     get_live_adapter, ensure_meeting, record_join_event, user_presence, finalize_session, webhook_signature,
@@ -27,8 +27,10 @@ from services.live_sessions import join_enabled
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.teams import confirm_unmatched, queue_attendance_pull
-from services import livekit, openvidu
+from services import livekit
 from services import outbox as outbox_service
+from services.interview_rooms import join_window, participant
+from services.cohort_naming import group_label
 from services.training_scope import assigned_batches, student_batch_content, trainer_session_scope
 
 router = APIRouter(tags=["Live Classroom"])
@@ -61,6 +63,10 @@ def _now() -> datetime.datetime:
 def _session_for_user(session_id: str, user: TokenPayload, db: Session) -> SessionItem:
     """Students reach only their batch's sessions, trainers only assigned batches."""
     role = normalize_role(user.role)
+    private = db.scalar(select(SessionItem).where(SessionItem.id == session_id, SessionItem.interview_id.is_not(None)))
+    if private:
+        participant(db, private.interview_id, user)
+        return private
     if role == "student":
         st = get_student_for_user(user, db)
         scope = student_batch_content(SessionItem, st, allow_unassigned=True)
@@ -106,7 +112,7 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
 
     # participants currently in the room: any of their connections is still open
     q = select(JoinEvent.user_id, JoinEvent.event, JoinEvent.at, JoinEvent.participant_sid).where(JoinEvent.session_id == s.id)
-    if m and m.provider in ("livekit", "openvidu"):
+    if m and m.provider == "livekit":
         q = q.where(JoinEvent.source == m.provider)      # who is really connected, from the provider's webhooks
     per_user = {}
     for uid, ev, at, conn in db.execute(q.order_by(JoinEvent.at)).all():
@@ -157,17 +163,22 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
     if role == "trainer" and removed_ids:
         names = dict(db.execute(select(User.id, User.name).where(User.id.in_(removed_ids))).all())
         removed = [{"user_id": uid, "name": names.get(uid) or uid} for uid in removed_ids]
+    can_join = state == "live" or (role == "student" and join_enabled(s, now) and state != "ended") or (
+        role == "trainer" and state != "ended")
+    if s.interview_id:
+        can_join = (state != "ended" and join_window(db.get(Interview, s.interview_id), now)
+                    and (role == "trainer" or state == "live"))
     return {
         **controls,
         "recording": _recording_state(db, s, m, role, state),
-        "session_id": s.id, "title": s.title,
+        "session_id": s.id, "title": s.title, "is_interview": s.interview_id is not None,
         "subtext": " · ".join(x for x in [s.track, f"Sem {batch.semester}" if batch else None, f"Week {s.week_no}" if s.week_no else None, s.scheduled_start.strftime("%a")] if x),
         "trainer": s.trainer_name, "role": role, "provider": m.provider if m else adapter.name,
         "meeting": {"state": state, "started_at": m.started_at.isoformat() if m and m.started_at else None,
                     "ended_at": m.ended_at.isoformat() if m and m.ended_at else None, "is_recording": bool(m and m.is_recording and state == "live")},
         "timer": {"elapsed_sec": elapsed, "duration_sec": s.duration_min * 60, "label": f"{_elapsed_label(elapsed)} / {_elapsed_label(s.duration_min * 60)}"},
         "schedule": {"starts_at": s.scheduled_start.isoformat(), "ends_at": s.scheduled_end.isoformat(), "join_window_open": join_enabled(s, now)},
-        "can_join": user.sub not in removed_ids and (state == "live" or (role == "student" and join_enabled(s, now) and state != "ended") or (role == "trainer" and state != "ended")),
+        "can_join": user.sub not in removed_ids and can_join,
         "stage": {
             "sharing_user": m.sharing_user_name if m else None, "file": m.shared_file if m else None, "source": m.shared_source if m else None,
             "code": m.shared_code if m else None, "flow_title": m.flow_title if m else None, "flow_steps": (m.flow_steps if m else []) or [],
@@ -409,7 +420,7 @@ def trainer_live_sessions(days_back: int = 14, days_ahead: int = 14, current_use
     meeting state, so a class can be started, rejoined or reviewed (the sidebar used to open one fixed class)."""
     from models.schema import SessionAttendance
     tr = get_trainer_for_user(current_user, db)
-    batches = {b.id: b.name for b in db.scalars(assigned_batches(tr))}
+    batches = {b.id: group_label(b) for b in db.scalars(assigned_batches(tr))}
     now = _now()
     days_back, days_ahead = max(0, min(days_back, 60)), max(0, min(days_ahead, 60))
     rows = db.execute(select(SessionItem).where(
@@ -449,11 +460,17 @@ def get_live_state(session_id: str, current_user: TokenPayload = Depends(require
 
 
 @router.post("/sessions/{session_id}/join")
-def join_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)), db: Session = Depends(get_db)):
+def join_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)),
+                 db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     now = _now()
     if s.status == "Cancelled":
         raise HTTPException(409, "This class was cancelled")
+    interview = participant(db, s.interview_id, current_user) if s.interview_id else None
+    if interview and (not join_window(interview, now) or interview.status in {"completed", "submitted", "no_show"}):
+        raise HTTPException(409, "This interview is outside its joining window")
+    # Serializes first-join room and membership creation on both database engines.
+    db.execute(update(SessionItem).where(SessionItem.id == s.id).values(id=SessionItem.id))
     m = ensure_meeting(db, s)
     role = normalize_role(current_user.role)
     if m.ended_at:
@@ -461,26 +478,16 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
     if current_user.sub in (m.removed_user_ids or []):
         db.rollback()
         raise HTTPException(status_code=403, detail="The trainer removed you from this class")
+    if interview and role == "student" and not m.started_at:
+        raise HTTPException(409, "The trainer has not started the interview")
     if role == "trainer":
         if not m.started_at:
             m.started_at = now
+            if interview:
+                interview.status = "in_progress"
             record_audit(db, current_user, "live.start", "session", s.id)
     elif not m.started_at and not join_enabled(s, now):
         raise HTTPException(status_code=409, detail="The room opens 10 minutes before the session starts")
-    if m.provider == "openvidu":
-        # a personal member link (fixed name, own secret); attendance comes from OpenVidu's webhooks
-        me = db.execute(select(User).where(User.id == current_user.sub, User.college_id == current_user.college_id)).scalar_one_or_none()
-        if me is None:
-            raise HTTPException(status_code=404, detail="User not found")
-        try:
-            url = openvidu.join_link(db, s, m, me, role)
-        except openvidu.OpenViduError:
-            db.rollback()
-            raise HTTPException(status_code=503, detail={"message": "The video room is not available right now. Try again in a minute.",
-                                                         "message_ta": "வீடியோ அறை இப்போது கிடைக்கவில்லை. ஒரு நிமிடத்தில் மீண்டும் முயலுங்கள்."})
-        record_join_event(db, s, current_user.sub, "joined", now, source="click")     # kept for support only
-        db.commit()
-        return {"success": True, "session_id": s.id, "join_url": url, "provider": "openvidu", "meeting_state": _meeting_state(m)}
     if m.provider == "teams":
         # attendance comes from the Teams report; the click is kept for support only
         record_join_event(db, s, current_user.sub, "joined", now, source="click")
@@ -510,7 +517,7 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
 def leave_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)), db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     m = _meeting(db, s)
-    source = "click" if m and m.provider in ("teams", "livekit", "openvidu") else "portal"
+    source = "click" if m and m.provider in ("teams", "livekit") else "portal"
     record_join_event(db, s, current_user.sub, "left", _now(), source=source)
     db.commit()
     _publish(s.id, "participants")
@@ -540,8 +547,6 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
         m.ended_at = now
         if m.provider == "livekit":
             kick.append(livekit.queue_end_room(db, s, m).id)      # disconnects everyone, after commit (rule 3)
-        elif m.provider == "openvidu":
-            openvidu.queue_end_meeting(db, s, m)  # same, through the outbox
         else:
             get_live_adapter(m.provider).end_meeting(m.external_meeting_id)
     summary = finalize_session(db, s, m, now)
@@ -733,29 +738,6 @@ async def livekit_webhook(request: Request, authorization: Optional[str] = Heade
     return {"success": True, **result}
 
 
-@router.post("/webhooks/openvidu")
-async def openvidu_webhook(request: Request, x_timestamp: Optional[str] = Header(default=None, alias="x-timestamp"),
-                           x_signature: Optional[str] = Header(default=None, alias="x-signature")):
-    """OpenVidu Meet callbacks: x-signature = HMAC-SHA256('<x-timestamp>.<raw body>') keyed with the API key."""
-    body = await request.body()
-    if not openvidu.verify_webhook(body, x_timestamp, x_signature):
-        raise HTTPException(status_code=401, detail="Invalid signature")
-    try:
-        payload = json.loads(body or b"{}")
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid JSON")
-    db = SessionLocal()
-    try:
-        result = openvidu.handle_webhook(db, payload)
-        db.commit()
-    finally:
-        db.close()
-    if result["session_id"] and result["applied"]:
-        kind = "ended" if result["event"] == "meetingEnded" else "participants"
-        await hub.publish(f"live:{result['session_id']}", {"type": kind, "session_id": result["session_id"]})
-    return {"success": True, **result}
-
-
 @router.post("/webhooks/bbb")
 async def bbb_webhook(request: Request, x_bbb_signature: Optional[str] = Header(default=None, alias="X-BBB-Signature")):
     """BigBlueButton callbacks (signed with BBB_SECRET). Events:
@@ -791,7 +773,8 @@ async def bbb_webhook(request: Request, x_bbb_signature: Optional[str] = Header(
                 db.add(Recording(id=rid, college_id=s.college_id, session_id=s.id, batch_id=s.batch_id, title=s.title,
                                  storage_key=payload.get("storage_key") or f"recordings/{s.id}.mp4",
                                  duration_min=int(payload.get("duration_min") or s.duration_min), chapters=[],
-                                 recorded_on=at.date(), status="ready" if fits else "over_quota", size_mb=size_mb))
+                                 recorded_on=at.date(), published_at=datetime.datetime.utcnow() if fits else None,
+                                 status="ready" if fits else "over_quota", size_mb=size_mb))
         else:
             return {"success": True, "ignored": event}
         db.commit()

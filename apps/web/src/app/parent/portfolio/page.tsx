@@ -25,7 +25,8 @@ interface ParentProject {
   live_demo_url?: string;
   github_url: string;
   status: string;
-  score_percent: number;
+  score_percent: number | null;
+  trainer_verified: boolean;
   trainer_feedback?: string;
   is_featured: boolean;
 }
@@ -52,8 +53,8 @@ interface ParentPortfolioData {
     name: string;
     details: string;
     college: string;
-    readiness_score: number;
-    readiness_band: string;
+    readiness_score: number | null;
+    readiness_band: string | null;
   };
   milestone_progress: {
     sprint_name: string;
@@ -63,14 +64,14 @@ interface ParentPortfolioData {
     total_points: number;
     status_text: string;
     deadline: string;
-    build_status: string;
-  };
+    build_status: string | null;
+  } | null;
   featured_projects: ParentProject[];
   mentor_evaluation: {
     trainer_name: string;
     title: string;
     remark: string;
-  };
+  } | null;
   demo_day_invitation: DemoDayInfo | null;   // null when no upcoming event takes RSVPs
   practical_skills: PracticalSkill[];
 }
@@ -162,7 +163,7 @@ export default function ParentPortfolioPage() {
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                   <div className="flex items-center gap-4">
                     <div className="w-16 h-16 rounded-card bg-white/10 backdrop-blur-xs border border-white/20 flex items-center justify-center font-semibold text-2xl text-white shadow-inner flex-shrink-0">
-                      PR
+                      {data.ward.name.split(/\s+/).map(n => n[0]).slice(0, 2).join("")}
                     </div>
                     <div>
                       <div className="text-caption text-[#93C5FD] font-semibold">
@@ -183,7 +184,7 @@ export default function ParentPortfolioPage() {
                         {language === "ta" ? "தயார்நிலை மதிப்பீடு" : "Placement Readiness"}
                       </div>
                       <div className="text-xl font-semibold text-white">
-                        {data.ward.readiness_score} / 100
+                        {data.ward.readiness_score == null ? "—" : data.ward.readiness_score + " / 100"}
                       </div>
                     </div>
                     <span className="text-caption font-semibold px-2.5 py-1 rounded-full bg-success-soft text-success">
@@ -194,6 +195,7 @@ export default function ParentPortfolioPage() {
               </div>
 
               {/* Active Capstone Milestone Progress */}
+              {data.milestone_progress && (
               <div className="bg-white rounded-card border border-line p-6 shadow-card space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -234,13 +236,14 @@ export default function ParentPortfolioPage() {
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Parent-Friendly Projects Showcase */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold text-ink flex items-center gap-2">
                     <Laptop className="w-5 h-5 text-brand" />
-                    <span>{language === "ta" ? "பிரியாவின் பொறியியல் திட்டப்பணிகள்" : "Priya's Working Software Projects"}</span>
+                    <span>{data.ward.name} {language === "ta" ? "திட்டப்பணிகள்" : " · Software Projects"}</span>
                   </h3>
                   <span className="text-xs text-muted font-semibold">
                     {data.featured_projects.length} {t("parent_portfolio.live_projects_count")}
@@ -259,7 +262,7 @@ export default function ParentPortfolioPage() {
                             {proj.category.replace("_", " ")}
                           </span>
                           <span className="text-xs font-semibold text-success bg-success-soft px-2 py-0.5 rounded-full border border-success-line">
-                            Score: {proj.score_percent}%
+                            {proj.trainer_verified ? "Score: " + proj.score_percent + "%" : "Student submission"}
                           </span>
                         </div>
 
@@ -291,7 +294,7 @@ export default function ParentPortfolioPage() {
 
                       {/* Live Demo Action */}
                       <div className="pt-2">
-                        {proj.live_demo_url ? (
+                        {proj.live_demo_url && /^https?:\/\//i.test(proj.live_demo_url) ? (
                           <a
                             href={proj.live_demo_url}
                             target="_blank"
@@ -415,10 +418,11 @@ export default function ParentPortfolioPage() {
               )}
 
               {/* Mentor Remark Card */}
+              {data.mentor_evaluation && (
               <div className="bg-white rounded-card border border-line p-6 shadow-card space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-brand-soft text-brand flex items-center justify-center font-semibold text-sm">
-                    AK
+                    {data.mentor_evaluation.trainer_name.split(/\s+/).map(n => n[0]).slice(0, 2).join("")}
                   </div>
                   <div>
                     <h4 className="text-sm font-semibold text-ink">{data.mentor_evaluation.trainer_name}</h4>
@@ -429,6 +433,7 @@ export default function ParentPortfolioPage() {
                   &ldquo;{data.mentor_evaluation.remark}&rdquo;
                 </div>
               </div>
+              )}
 
               {/* Practical Skills Mastered */}
               <div className="bg-white rounded-card border border-line p-6 shadow-card space-y-4">

@@ -1,6 +1,7 @@
 import os
 from typing import Optional
 from pathlib import Path
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -12,6 +13,12 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     
     # Base URLs
+    IREP_WORKSPACE_KEY: SecretStr = SecretStr("")
+    # Virtual Labs with real workspaces (docs/deploy/LABS.md). Development has them without the switch.
+    WORKSPACES_ENABLED: bool = False
+    WORKSPACE_MANAGER_URL: str = "http://127.0.0.1:19841"
+    WORKSPACE_PUBLIC_ORIGIN: str = "http://localhost:19842"
+    IREP_PORTAL_ORIGIN: str = ""
     PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "http://localhost:3000")
     
     # Security
@@ -45,10 +52,6 @@ class Settings(BaseSettings):
     BBB_URL: str = os.getenv("BBB_URL", "http://localhost:8080/bigbluebutton")
     BBB_SECRET: str = os.getenv("BBB_SECRET", "bbb_demo_secret_2026")
     LIVE_CLASS_ADAPTER: str = os.getenv("LIVE_CLASS_ADAPTER", "fake")
-    # OpenVidu Meet (LIVE_CLASS_ADAPTER=openvidu, docs/deploy/OPENVIDU.md): self-hosted, 3.10 or later.
-    OPENVIDU_MEET_API_URL: str = os.getenv("OPENVIDU_MEET_API_URL", "http://localhost:9080/meet/api/v1")  # as the API reaches it
-    OPENVIDU_MEET_PUBLIC_URL: str = os.getenv("OPENVIDU_MEET_PUBLIC_URL", "")   # as browsers reach it, if different (https)
-    OPENVIDU_MEET_API_KEY: str = os.getenv("OPENVIDU_MEET_API_KEY", "meet-api-key")  # local deployment default; also signs webhooks
     # LiveKit (LIVE_CLASS_ADAPTER=livekit): open-source media server on its own node (infra/livekit).
     LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "http://localhost:7880")           # server API, as the API/workers reach it
     LIVEKIT_WS_URL: str = os.getenv("LIVEKIT_WS_URL", "ws://localhost:7880")        # as students' browsers reach it (wss:// in production)
@@ -86,6 +89,14 @@ class Settings(BaseSettings):
     CYBER_RANGE_API_TOKEN: str = os.getenv("CYBER_RANGE_API_TOKEN", "")
     LAB_APPROVAL_DAYS: int = int(os.getenv("LAB_APPROVAL_DAYS", "30"))                      # Cyber Range access lasts this long
     # Labs v1.5 contract (/api/v1/labs): the only practice limit, and a maintenance notice for the lab pages
+    # Practice on a real company cloud account (services/lab_cloud.py). Everything is off while these are empty.
+    LAB_CLOUD_AWS_ROLE_ARN: str = ""                      # the role students' temporary credentials come from
+    LAB_CLOUD_AWS_ACCESS_KEY_ID: str = ""                 # a user that may only assume that role
+    LAB_CLOUD_AWS_SECRET_ACCESS_KEY: SecretStr = SecretStr("")
+    LAB_CLOUD_AWS_ENDPOINT: str = ""                      # tests only: an AWS emulator
+    LAB_CLOUD_REGIONS: str = "ap-south-1"                 # approved regions, comma-separated
+    LAB_CLOUD_MAX_HOURS: int = 4
+    LAB_CLOUD_MONTHLY_LIMIT_INR: int = 0                  # approvals stop when this much is reserved; 0 = none allowed
     LAB_WEEKLY_PRACTICE_MIN: int = int(os.getenv("LAB_WEEKLY_PRACTICE_MIN", "240"))
     # Host capacity (demo on one OCI A1: 2 labs, 1 of them Docker & K8s). Live labs on the whole host; 0 = no limit.
     LAB_MAX_RUNNING: int = int(os.getenv("LAB_MAX_RUNNING", "0"))

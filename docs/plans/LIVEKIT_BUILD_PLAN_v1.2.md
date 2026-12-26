@@ -564,3 +564,19 @@ No later PR may add a failure to this list.
 - `/egress/*` and `/_next/static/*` skip the demo password gate.
 - Not verified: Playwright not run here (port 8000 was held by another app); no real recorder, so the accept test
   (a person watches the MP4 of a class where a student speaks with the camera on) is still open.
+
+## 17. Merge with master (2026-12-26) and OpenVidu removal
+
+- Merged `origin/master` (SIBI's training workflows, labs, interview rooms). Our migrations moved after SIBI's
+  `0063_lab_coding`: `0064_live_attendance`, `0065_live_moderation`, `0066_live_recording`.
+- OpenVidu removed (owner decision): adapter, webhook, member links, `services/provider_recordings.py`,
+  `OPENVIDU_*` settings, the stage component, `docs/deploy/OPENVIDU.md`. `0067_remove_openvidu` drops
+  `live_meeting_members`, `recordings.provider_recording_id` and `sessions.record_class` (drops data: review
+  before running on a database that ever used OpenVidu).
+- SIBI's syllabus recordings now use LiveKit recordings (`egress_id`): in a training-program class the trainer
+  previews and publishes the replay (students do not see it before); in an academic class it is released when
+  ready, as in PR 6. Interview rooms run on LiveKit; `class_member` admits only the interview's student and
+  trainer. Interview recording is off (it recorded the student; D4 allows trainer-only recordings).
+- Join tokens stay at 10 minutes and never outlive an interview.
+- Trainer pages: SIBI's versions were taken (they carry new features and API shapes); the Fernly shell, theme
+  and settings stay. The Fernly page layouts from commit 295953e can be re-applied on top.

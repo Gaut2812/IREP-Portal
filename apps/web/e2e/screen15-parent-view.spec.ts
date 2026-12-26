@@ -14,7 +14,7 @@ test.describe("Screen 15: Parent View (/parent)", () => {
     const readiness = page.getByTestId("readiness-card");
     await expect(readiness).toContainText("74");
     await expect(readiness).toContainText("Nearly Ready");
-    await expect(page.getByTestId("parent-kpis")).toContainText("92%");
+    await expect(page.getByTestId("parent-kpis")).toContainText("91.38%");
     await expect(page.getByTestId("parent-kpis")).toContainText(/AWS exam on/);
 
     const card = page.getByTestId("monthly-card");

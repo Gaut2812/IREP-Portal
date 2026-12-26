@@ -1,6 +1,7 @@
 """Screen 34 Discussion Groups: 1-1 student thread 403, announcement-only lock,
 keyword filter, reactions, answers, reporting, retention, tenant/role guards."""
 import datetime
+import uuid
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
 from main import app
-from core.database import SessionLocal
+from core.database import SessionLocal, get_db
 from core.security import create_access_token
 from models.schema import BatchTrainer, DiscussionGroup, Student, Trainer, User, GroupMessage, MessageReport, GroupMember
 from routers.discussions import purge_expired_messages
@@ -99,15 +100,27 @@ def test_trainer_creates_group_for_assigned_batch():
     assert created.status_code == 201
     gid = created.json()["id"]
     try:
+        duplicate = client.post(url, headers=ARUN, json={**data, "name": " BATCH  chat test "})
+        assert duplicate.status_code == 409
         groups = client.get("/api/v1/trainer/threads?category=Groups", headers=ARUN).json()["threads"]
         assert any(group["id"] == gid for group in groups)
         groups = client.get("/api/v1/student/discussions/groups", headers=student).json()["groups"]
         assert any(group["id"] == gid for group in groups)
         messages = f"/api/v1/groups/{gid}/messages"
         assert client.get(messages, headers=outsider).status_code == 404
-        assert client.post(messages, headers=ARUN, json={"message_text": "Welcome to our batch group"}).status_code == 200
-        assert client.post(messages, headers=student, json={"message_text": "Thanks, trainer"}).status_code == 200
+        post = {"message_text": "Welcome to our batch group", "client_message_id": str(uuid.uuid4()),
+                "attachment": {"name": "sample.txt", "data": "SGVsbG8="}}
+        mid = client.post(messages, headers=ARUN, json=post).json()["message_id"]
+        assert client.post(messages, headers=ARUN, json=post).json()["message_id"] == mid
+        file = f"/api/v1/messages/{mid}/attachment"
+        assert client.get(file, headers=outsider).status_code == 404
+        assert client.get(file, headers=student).content == b"Hello"
+        assert client.post(messages, headers=student, json={"message_text": "Thanks, trainer", "reply_to_id": mid}).status_code == 200
+        wrong_chat = client.post("/api/v1/groups/grp_doubts/messages", headers=PRIYA,
+                                 json={"message_text": "Wrong chat", "reply_to_id": mid})
+        assert wrong_chat.status_code == 404
         received = client.get(messages, headers=ARUN).json()["messages"]
+        assert received[1]["reply"]["id"] == mid
         assert [message["message_text"] for message in received] == ["Welcome to our batch group", "Thanks, trainer"]
     finally:
         with SessionLocal.begin() as db:
@@ -116,10 +129,10 @@ def test_trainer_creates_group_for_assigned_batch():
             db.execute(delete(DiscussionGroup).where(DiscussionGroup.id == gid))
 
 
-def test_one_to_one_student_thread_is_forbidden():
+def test_only_assigned_trainer_thread_is_allowed():
     r = client.post("/api/v1/threads", json={"to_user_id": _uid("Sneha N")}, headers=PRIYA)
     assert r.status_code == 403 and "turned off" in r.json()["detail"]
-    assert client.post("/api/v1/threads", json={"to_user_id": "usr_arun_01"}, headers=PRIYA).status_code == 403
+    assert client.post("/api/v1/threads", json={"to_user_id": "usr_arun_01"}, headers=PRIYA).status_code == 200
     # trainer <-> parent is allowed
     assert client.post("/api/v1/threads", json={"to_user_id": "usr_lakshmi_01"}, headers=ARUN).status_code == 200
 
@@ -199,3 +212,48 @@ def test_guards():
     assert client.post("/api/v1/groups/grp_doubts/messages", json={"message_text": "hi"}, headers=outsider).status_code == 404
     assert client.get("/api/v1/student/discussions/groups", headers=_token("usr_ramesh_01", "parent")).status_code == 403
     assert client.get("/api/v1/groups/grp_doubts/messages", headers=_token("usr_priya_01", "student", college_id="col_other_999")).status_code == 404
+
+def test_private_trainer_chat_requires_live_assignment_and_preserves_history(monkeypatch):
+    # Run API commits inside an outer transaction that never changes the demo roster.
+    from sqlalchemy.orm import Session
+    from models.schema import DirectMessage
+    with SessionLocal() as outer:
+        connection = outer.connection()
+        if connection.dialect.name == "sqlite" and not connection.connection.driver_connection.in_transaction:
+            connection.exec_driver_sql("BEGIN")
+
+        def scoped():
+            with Session(bind=connection, join_transaction_mode="create_savepoint") as db:
+                yield db
+
+        monkeypatch.setitem(app.dependency_overrides, get_db, scoped)
+        start = "/api/v1/threads"
+        assert client.post(start, headers=PRIYA, json={"to_user_id": "usr_pooja_01"}).status_code == 403
+        tid = client.post(start, headers=ARUN, json={"to_user_id": "usr_priya_01"}).json()["thread_id"]
+        assert client.post(start, headers=PRIYA, json={"to_user_id": "usr_arun_01"}).json()["thread_id"] == tid
+        messages = f"{start}/{tid}/messages"
+        post = {"text": "Review my work", "code_snippet": "print(1)", "client_message_id": str(uuid.uuid4()),
+                "attachment": {"name": "work.txt", "data": "SGVsbG8="}}
+        mid = client.post(messages, headers=PRIYA, json=post).json()["message_id"]
+        assert client.post(messages, headers=PRIYA, json=post).json()["message_id"] == mid
+        file = f"/api/v1/direct-messages/{mid}/attachment"
+        assert client.get(file, headers=ARUN).content == b"Hello"
+        outsider = _token("usr_pooja_01", "trainer")
+        assert client.get(file, headers=outsider).status_code == 404
+        assert client.get(messages, headers=outsider).status_code == 404
+        reply = client.post(messages, headers=ARUN, json={"text": "Reviewed", "reply_to_id": mid})
+        assert reply.status_code == 200
+        received = client.get(messages, headers=PRIYA).json()["messages"]
+        assert [m["id"] for m in received].count(mid) == 1
+        assert received[-1]["reply"]["text"] == post["text"]
+        assert received[-2]["code_snippet"] == post["code_snippet"]
+        assert client.get(messages, headers=ARUN).json()["messages"][-1]["read"]
+        outer.execute(delete(BatchTrainer).where(
+            BatchTrainer.trainer_id.in_(select(Trainer.id).where(Trainer.user_id == "usr_arun_01")),
+            BatchTrainer.batch_id.in_(select(Student.batch_id).where(Student.user_id == "usr_priya_01"))))
+        for actor in (ARUN, PRIYA):
+            assert client.get(messages, headers=actor).status_code == 404
+            assert client.get(file, headers=actor).status_code == 404
+            assert client.post(messages, headers=actor, json={"text": "Invalid"}).status_code == 404
+        assert outer.get(DirectMessage, mid).text_en == post["text"]
+        assert tid not in [row["id"] for row in client.get("/api/v1/student/threads", headers=PRIYA).json()["threads"]]

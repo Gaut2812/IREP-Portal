@@ -277,6 +277,18 @@ def _finish(db: Session, rec: Recording, info: dict) -> None:
                         kind="recording", link="/trainer/live", college_id=rec.college_id)
         return
     rec.status, rec.size_mb = "ready", size
+    rec.duration_seconds = int(round(f["duration_ns"] / 1e9)) if f["duration_ns"] else rec.duration_seconds
+    from models.schema import ProgramBatch
+    if rec.batch_id and db.get(ProgramBatch, rec.batch_id):
+        # a training-program class: the trainer reviews it and presses Publish on the syllabus page first
+        if rec.started_by:
+            notify_user(db, rec.started_by, f"Recording ready to publish: {rec.title}",
+                        "Review it in Courses, then publish it to the group.",
+                        title_ta=f"Recording ready to publish: {rec.title}",
+                        body_ta="Review it in Courses, then publish it to the group.",
+                        kind="recording", link="/trainer/courses", college_id=rec.college_id)
+        return
+    rec.published_at = datetime.datetime.utcnow()          # an academic class: released when ready (plan v1.2 PR 6)
     if rec.batch_id:
         students = db.scalars(batch_students().where(Student.batch_id == rec.batch_id)).all()
         for st in students:

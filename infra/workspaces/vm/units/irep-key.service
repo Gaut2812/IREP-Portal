@@ -1,0 +1,8 @@
+[Unit]
+Description=IREP access key and first-boot host keys
+Before=ssh.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/irep-key
+[Install]
+WantedBy=multi-user.target

@@ -81,7 +81,7 @@ def test_trainer_approval_releases_the_card_to_the_parent(november):
     assert client.get("/api/v1/parent/overview", headers=RAMESH).json()["monthly_card"]["id"] == CARD           # 15 shows it too
     db = SessionLocal()
     try:
-        assert db.execute(select(Notification).where(Notification.user_id == "usr_ramesh_01", Notification.link == "/parent/reports",
+        assert db.execute(select(Notification).where(Notification.user_id == "usr_ramesh_01", Notification.link == f"/parent/reports?card_id={CARD}",
                                                      Notification.kind == "report")).first()
         assert db.execute(select(AuditLog).where(AuditLog.action == "monthly_card.released", AuditLog.entity_id == CARD)).first()
     finally:

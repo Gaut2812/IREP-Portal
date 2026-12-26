@@ -11,7 +11,6 @@ import { SpectateBar } from "@/components/labs/SpectateBar";
 import { CheckinBox } from "@/components/live/CheckinBox";
 import { LivePanels, ReactionBubbles, type Controls } from "@/components/live/LivePanels";
 import { fetchApi, WS_BASE } from "@/lib/api";
-import OpenViduStage from "@/components/live/OpenViduStage";
 import {
   Mic, MicOff, Video, VideoOff, Hand, MessageSquare, BarChart2, Cpu, LogOut, ArrowDown, ThumbsUp,
   CheckCircle2, AlertCircle, RefreshCw, Radio, Square, Plus, Send, Clock, Smile,
@@ -27,6 +26,7 @@ type LkJoin = { ws_url: string; token: string; room: string };
 
 interface LiveState extends Partial<Controls> {
   session_id: string; title: string; subtext: string; trainer: string; role: "student" | "trainer"; provider: string;
+  is_interview?: boolean;
   meeting: { state: "not_started" | "live" | "ended"; started_at: string | null; ended_at: string | null; is_recording: boolean };
   timer: { elapsed_sec: number; duration_sec: number; label: string };
   schedule: { starts_at: string; ends_at: string; join_window_open: boolean };
@@ -135,7 +135,8 @@ export default function LiveClassroomPage() {
   const join = useCallback(async () => {
     setBusy(true);
     try {
-      const res = await fetchApi<{ join_url: string | null; provider?: string; livekit?: LkJoin }>(`/sessions/${sessionId}/join`, { method: "POST" });
+      const res = await fetchApi<{ join_url: string | null; provider?: string; livekit?: LkJoin }>(
+        `/sessions/${sessionId}/join`, { method: "POST" });
       setJoined(true);
       setJoinUrl(res.join_url);
       setJoinProvider(res.provider ?? null);
@@ -153,7 +154,7 @@ export default function LiveClassroomPage() {
   // students drop straight into a live room when they arrive from "Join"
   useEffect(() => {
     if (!st || autoJoinTried.current || joined) return;
-    if (st.role === "student" && st.meeting.state === "live" && st.can_join) {
+    if (st.can_join && (st.is_interview || (st.role === "student" && st.meeting.state === "live"))) {
       autoJoinTried.current = true;
       join();
     }
@@ -174,7 +175,7 @@ export default function LiveClassroomPage() {
 
   const leave = async () => {
     try { await fetchApi(`/sessions/${sessionId}/leave`, { method: "POST" }); } catch { /* ignore */ }
-    router.push(st?.role === "trainer" ? "/trainer" : "/student/live");
+    router.push(st?.is_interview ? `/${st.role}/interviews` : st?.role === "trainer" ? "/trainer" : "/student/live");
   };
 
 
@@ -192,6 +193,10 @@ export default function LiveClassroomPage() {
         method: "POST",
       });
 
+      if (st?.is_interview) {
+        router.push("/trainer/interviews");
+        return;
+      }
       if (res.attendance.pending) {
         setToast(t("live_class.ended_attendance_pending"));
       } else {
@@ -306,6 +311,53 @@ export default function LiveClassroomPage() {
   const a = st.attendance;
   const startsAt = new Date(st.schedule.starts_at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
+  if (st.is_interview) {
+    const ended = st.meeting.state === "ended";
+    const connected = !!(joinUrl || lk);
+    return shell(<>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-soft bg-[#141A29] px-4 py-3">
+        <div className="flex items-center gap-3"><BrandMark className="h-6 w-6" /><h1 className="text-sm font-semibold">Mock Interview</h1></div>
+        <div className="flex items-center gap-3 text-xs text-line">
+          <span>{ended ? "Ended" : `${st.participant_count} of 2 connected`}</span>
+          <span className="font-mono">{fmt(elapsed)} / {fmt(st.timer.duration_sec)}</span>
+        </div>
+      </header>
+      {ended || !connected ? <div className="flex flex-1 items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-4 rounded-card border border-ink-soft bg-[#141A29] p-6">
+          <h2 className="font-semibold">{ended ? "Interview ended" : "Private interview room"}</h2>
+          <p className="text-xs text-line">Trainer {st.trainer} · {startsAt}</p>
+          {!ended && <>
+            <button type="button" disabled={busy || !st.can_join}
+              onClick={join} className="rounded-tile bg-brand px-4 py-2 text-xs font-semibold disabled:opacity-50">
+              {isTrainer ? "Start Interview" : "Join Interview"}
+            </button>
+            {/* the trainer can always end a started interview, also when the video does not connect */}
+            {isTrainer && st.meeting.state === "live" && <button type="button" disabled={busy}
+              className="ml-2 rounded-tile bg-danger px-4 py-2 text-xs font-semibold disabled:opacity-50"
+              onClick={() => { if (window.confirm("End this interview for both participants?")) void endClass(); }}>End Interview</button>}
+          </>}
+          <Link href={`/${st.role}/interviews`} className="block text-xs text-line hover:underline">Back to Mock Interviews</Link>
+        </div>
+      </div> : <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex min-h-[500px] flex-1 gap-3">
+          {lk ? <>
+            <LiveKitStage wsUrl={lk.ws_url} token={lk.token} isTrainer={isTrainer} canShare={true}
+              shareGrants={st.share_grants ?? []} t={t} onModerate={moderate} onToast={setToast} onDisconnected={onLkGone} />
+            {st.chat && <aside className="w-72 overflow-y-auto"><LivePanels sessionId={sessionId} isTrainer={isTrainer} t={t} onChange={load}
+              onToast={setToast} c={{ chat: st.chat, pinned: st.pinned || [], hands: [], my_hand: false, reactions: [],
+                reaction_choices: [], spotlight: null, all_participants: st.all_participants || [], participant_count: st.participant_count }} /></aside>}
+          </> : <div className="flex flex-1 items-center justify-center text-xs text-line" role="status">Video for interviews needs LiveKit.</div>}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="rounded-tile border border-ink-soft px-4 py-2 text-xs font-semibold" onClick={leave}>Leave Interview</button>
+          {isTrainer && <button type="button" className="rounded-tile bg-danger px-4 py-2 text-xs font-semibold" disabled={busy}
+            onClick={() => { if (window.confirm("End this interview for both participants?")) void endClass(); }}>End Interview</button>}
+        </div>
+      </div>}
+      {toast && <p role="status" className="fixed bottom-5 left-5 rounded-tile bg-[#141A29] p-3 text-xs">{toast}</p>}
+    </>);
+  }
+
   // Lobby / ended screens
   if (st.meeting.state === "ended" || (!joined && !(isTrainer && live))) {
     return shell(
@@ -329,7 +381,7 @@ export default function LiveClassroomPage() {
                 </p>
               )}
               <p className="text-xs text-line-strong">{live ? "" : isTrainer ? "" : st.can_join ? "" : `${t("live_class.lobby_not_started")} ${fill(t("live_class.lobby_opens"), { t: startsAt })}`}</p>
-              {isTrainer ? (
+                {isTrainer ? (
                 <button onClick={join} disabled={busy} className="w-full py-3 bg-teal hover:bg-teal-hover text-white font-semibold text-sm rounded-card disabled:opacity-50 flex items-center justify-center gap-2" data-testid="start-class">
                   <Radio className="w-4 h-4" /> {t("live_class.start_class")}
                 </button>
@@ -525,21 +577,10 @@ export default function LiveClassroomPage() {
                 <p className="text-caption text-subtle max-w-sm">{t("live_class.teams_attendance_note")}</p>
                 {!isTrainer && <p className="text-caption text-subtle max-w-sm" data-testid="teams-name-rule">{t("live_class.teams_name_rule")}</p>}
               </div>
-            ) : joinUrl && joinProvider === "openvidu" ? (
-              <OpenViduStage roomUrl={joinUrl} waitingText={t("live_class.ov_opening")} title={st.title} />
             ) : lk ? (
               <LiveKitStage wsUrl={lk.ws_url} token={lk.token} isTrainer={isTrainer} canShare={!!st.share_granted}
                 shareGrants={st.share_grants ?? []} removed={st.removed ?? []}
                 raisedHands={(st.hands ?? []).map((h) => h.user_id)} spotlightId={st.spotlight?.user_id ?? null} t={t} onModerate={moderate} onToast={setToast} onDisconnected={onLkGone} />
-            ) : st.provider === "openvidu" ? (
-              <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" data-testid="ov-connect-panel">
-                <p className="text-sm text-line font-semibold">{t("live_class.lk_not_connected")}</p>
-                <button onClick={join} disabled={busy || !st.can_join} data-testid="ov-connect"
-                  className="px-4 py-2.5 bg-teal hover:bg-teal-hover text-white text-xs font-semibold rounded-card disabled:opacity-40">
-                  {t("live_class.lk_connect")}
-                </button>
-                <p className="text-caption text-subtle max-w-sm">{t("live_class.ov_attendance_note")}</p>
-              </div>
             ) : st.provider === "livekit" ? (
               <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" data-testid="lk-reconnect">
                 <p className="text-sm text-line font-semibold">{t("live_class.lk_not_connected")}</p>
@@ -580,7 +621,7 @@ export default function LiveClassroomPage() {
               </>
             )}
             {/* Participant tiles */}
-            {st.provider !== "livekit" && st.provider !== "openvidu" && <div className="flex items-center gap-2 pt-2 border-t border-[#2D3748] overflow-x-auto" data-testid="participants">
+            {st.provider !== "livekit" && <div className="flex items-center gap-2 pt-2 border-t border-[#2D3748] overflow-x-auto" data-testid="participants">
               {st.participants.map((p, i) => (
                 <div key={p.user_id} className="flex items-center gap-1.5 px-2.5 py-1 rounded-tile bg-[#1E293B] border border-ink-soft text-xs flex-shrink-0">
                   <span className={`w-5 h-5 rounded-full ${AVATAR[i % AVATAR.length]} text-white font-semibold text-caption flex items-center justify-center`}>{p.initials}</span>
@@ -594,7 +635,7 @@ export default function LiveClassroomPage() {
           {/* Control bar */}
           <div className="h-12 bg-[#141A29] rounded-card border border-[#2D3748] px-4 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-2">
-              {st.provider !== "livekit" && st.provider !== "openvidu" && <>
+              {st.provider !== "livekit" && <>
                 <button onClick={() => setMic(!mic)} aria-label={mic ? t("live_class.mute") : t("live_class.unmute")} aria-pressed={mic} className={`p-2 rounded-tile ${mic ? "bg-teal" : "bg-[#1E293B] text-subtle hover:text-white"}`}>{mic ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}</button>
                 <button onClick={() => setCam(!cam)} aria-label={t("live_class.camera")} aria-pressed={cam} className={`p-2 rounded-tile ${cam ? "bg-teal" : "bg-[#1E293B] text-subtle hover:text-white"}`}>{cam ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}</button>
               </>}

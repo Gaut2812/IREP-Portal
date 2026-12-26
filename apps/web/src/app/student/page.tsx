@@ -19,9 +19,9 @@ interface EventRow { id: string; title: string; kind: string; date: string; star
 interface BadgeRow { id: string; name: string; description: string; icon: string; earned_on?: string | null }
 interface DashboardData {
   student: {
-    id: string; name: string; greeting: string; semester: number; branch: string; batch: string; track: string; trainers?: string[];
+    id: string; name: string; greeting: string; semester: number; branch: string; batch: string | null; program: string | null; track: string; trainers?: string[];
     week_label: string; readiness_score: number; readiness_band: string; readiness_delta: number; has_snapshot: boolean;
-    snapshot_date?: string | null; problems_solved: number; problems_delta: number; attendance_pct: number;
+    snapshot_date?: string | null; problems_solved: number; problems_delta: number; attendance_pct: number | null;
     attendance_target: number; sessions_attended: number; sessions_total: number; streak_days: number; streak_best: number;
   };
   skill_progress: SkillRow[];
@@ -31,6 +31,7 @@ interface DashboardData {
     sprint: { number: number; total: number } | null; progress_pct: number; open_tasks: number; pending_prs: number;
   } | null;
   upcoming_events: EventRow[];
+  next_interview?: { starts_at: string; type: string; status: string; can_join: boolean } | null;
   badges: BadgeRow[];
   config: { ready_min: number; nearly_min: number };
 }
@@ -176,7 +177,7 @@ export default function StudentDashboardPage() {
                 <div className="min-w-0">
                   <h2 className="text-heading font-semibold text-ink">{data.student.greeting}</h2>
                   <p className="text-label text-ink mt-0.5">
-                    {t("dashboard.semester")} {data.student.semester} · {data.student.track}{data.student.week_label ? ` · ${data.student.week_label}` : ""}
+                    {t("dashboard.semester")} {data.student.semester} · {data.student.program || data.student.track}{data.student.week_label ? ` · ${data.student.week_label}` : ""}
                     {data.student.batch ? ` · ${data.student.batch}` : ""}
                     {data.student.trainers?.length ? ` · ${data.student.trainers.join(", ")}` : ""}
                   </p>
@@ -208,7 +209,7 @@ export default function StudentDashboardPage() {
                       </div>
                     </>
                   ) : (
-                    <div className="mt-2 text-label text-muted">{t("dashboard.empty_desc")}</div>
+                    <div className="mt-2 text-label text-muted">Not yet assessed</div>
                   )}
                 </button>
 
@@ -221,15 +222,15 @@ export default function StudentDashboardPage() {
                   hint={<span className="flex items-center gap-1"><CheckCircle2 className="w-4 h-4 text-brand" /> {t("dashboard.by_topic")}</span>} />
                 </button>
 
-                <div className={tile}>
+                <div className={tile} data-testid="attendance-tile">
                   <div className="flex items-center justify-between gap-2 text-label font-medium text-muted">
                     <span>{t("dashboard.attendance")}</span>
-                    <Badge tone={data.student.attendance_pct >= data.student.attendance_target ? "success" : "warning"}>
+                    {data.student.attendance_pct != null && <Badge tone={data.student.attendance_pct >= data.student.attendance_target ? "success" : "warning"}>
                       {data.student.attendance_pct >= data.student.attendance_target ? t("dashboard.on_track") : t("dashboard.below_target")}
-                    </Badge>
+                    </Badge>}
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
-                    <span className="text-kpi font-semibold text-ink tabular">{data.student.attendance_pct}%</span>
+                    <span className="text-kpi font-semibold text-ink tabular">{data.student.attendance_pct == null ? "No records" : data.student.attendance_pct + "%"}</span>
                     <span className="text-label text-muted">{t("dashboard.target")} {data.student.attendance_target}%</span>
                   </div>
                   <div className="mt-1.5 text-label text-muted flex items-center gap-1">
@@ -322,7 +323,12 @@ export default function StudentDashboardPage() {
 
                 <Card>
                   <CardHeader title={t("dashboard.upcoming")} actions={<Clock className="w-4 h-4 text-subtle" />} />
-                  {data.upcoming_events.length === 0 ? (
+                  {data.next_interview && <Link href="/student/interviews" className="mb-2 block rounded-tile bg-brand-soft p-3 text-xs text-brand hover:underline">
+                    <span className="block font-semibold">Mock Interview · {data.next_interview.type}</span>
+                    <time dateTime={data.next_interview.starts_at}>{new Date(data.next_interview.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</time>
+                    {data.next_interview.can_join && <span className="block font-semibold">Join Interview</span>}
+                  </Link>}
+                  {data.upcoming_events.length === 0 && !data.next_interview ? (
                     <EmptyState title={t("dashboard.no_upcoming")} />
                   ) : (
                     <ul className="divide-y divide-line-soft -my-2" data-testid="upcoming-events">
@@ -387,7 +393,9 @@ export default function StudentDashboardPage() {
                 <button onClick={() => setWhyOpen(false)} className="p-1.5 rounded-tile hover:bg-line-soft" aria-label={t("dashboard.close")}><X className="w-4 h-4 text-muted" /></button>
               </div>
               {whyLoading && <div className="h-40 bg-line-soft rounded-card animate-pulse" />}
-              {!whyLoading && why && (
+              {!whyLoading && !why && <p role="alert">Unable to load the score breakdown.</p>}
+              {!whyLoading && why && why.score == null && <p>Not yet assessed</p>}
+              {!whyLoading && why && why.score != null && (
                 <>
                   <div className="flex items-baseline gap-3">
                     <span className="text-4xl font-semibold text-ink">{why.score}</span>

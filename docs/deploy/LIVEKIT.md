@@ -3,8 +3,8 @@
 `LIVE_CLASS_ADAPTER=livekit` puts audio, video and screen share inside the portal's live classroom
 (screen 07). **LiveKit is the chosen engine for live classes** (`docs/plans/LIVEKIT_BUILD_PLAN_v1.2.md`):
 LiveKit Cloud's free plan for the demo, self-hosted LiveKit (Apache-2.0, no licence fee) for real classes.
-The Teams and OpenVidu adapters stay in the code but are not developed further; a meeting keeps
-the provider it was created with.
+The Teams adapter stays in the code but is not developed further; a meeting keeps the provider it
+was created with. OpenVidu was removed on 2026-12-26 (migration `0067_remove_openvidu`).
 
 Versions (pinned, never `latest`): `livekit/livekit-server:v1.14.1`, `livekit/egress:v1.15.0` (recording,
 not used yet), `livekit-client` 2.26.x. Both images are published for amd64 and arm64.

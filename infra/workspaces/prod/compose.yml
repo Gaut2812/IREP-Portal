@@ -1,0 +1,62 @@
+# The lab server in production. Used on top of ../compose.yml, on a host of its own. Guide: docs/deploy/LABS.md
+#   docker compose --env-file prod/.env -f compose.yml -f prod/compose.yml up -d --build
+services:
+  gateway:
+    ports: !override []            # Only Caddy reaches it.
+    environment:
+      PORTAL: https://${APP_DOMAIN:?set APP_DOMAIN}
+      LAB_ORIGIN: https://${LAB_DOMAIN:?set LAB_DOMAIN}
+    networks: [default, front]
+    logging: &logging
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}
+  egress:
+    logging: *logging
+  manager:
+    # The portal's API calls it over the private network between the two servers (WireGuard or a cloud VPC), never over the Internet.
+    ports: !override ["${MANAGER_BIND:?set MANAGER_BIND to the private address of this server}:19841:19841"]
+    environment:
+      LAB_ORIGIN: https://${LAB_DOMAIN}
+    logging: *logging
+  caddy:
+    image: irep-labs-caddy:${IREP_VERSION:-local}
+    build:
+      context: prod
+      dockerfile: caddy.Dockerfile
+      args: {DNS_PROVIDER: "${DNS_PROVIDER:-cloudflare}"}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+      DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
+      DNS_API_TOKEN: ${DNS_API_TOKEN:?set DNS_API_TOKEN}
+    volumes:
+      - ./prod/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    networks: [front]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    depends_on: {gateway: {condition: service_healthy}}
+    restart: unless-stopped
+    logging: *logging
+  # Optional: --profile monitoring. Reads the manager's /metrics and sends the alerts of alerts.yml.
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./prod/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prod/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./prod/manager.key:/etc/prometheus/manager.key:ro
+      - prometheus_data:/prometheus
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+networks:
+  front:
+volumes:
+  caddy_data:
+  prometheus_data:

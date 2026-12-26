@@ -1,0 +1,11 @@
+[Unit]
+Description=Google Cloud Storage emulator (fake-gcs-server)
+After=network.target
+[Service]
+User=lab
+StateDirectory=irep-gcs
+Environment="HTTP_PROXY=" "HTTPS_PROXY="
+ExecStart=/usr/local/bin/fake-gcs-server -scheme http -host 127.0.0.1 -port 4443 -public-host localhost:4443 -external-url http://localhost:4443 -filesystem-root /var/lib/irep-gcs
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

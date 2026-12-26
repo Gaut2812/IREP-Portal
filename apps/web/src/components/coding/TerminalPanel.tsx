@@ -41,20 +41,20 @@ export function TerminalPanel({ problemId, code, language, t }: {
   const statusLabel = (s: string) => t(`coding.term_status_${s.toLowerCase().replace(/\s+/g, "_")}`);
 
   return (
-    <div className="h-full grid grid-cols-1 md:grid-cols-5 gap-0 bg-[#0B0F19] text-xs" data-testid="terminal-output">
-      <div className="md:col-span-2 flex flex-col border-b md:border-b-0 md:border-r border-[#1E293B] p-2 gap-2 min-h-0">
-        <label htmlFor="term-stdin" className="text-caption font-semibold text-subtle">{t("coding.term_input")}</label>
+    <div className="h-full w-full grid grid-cols-1 grid-rows-[auto_minmax(0,1fr)] md:grid-cols-5 md:grid-rows-1 bg-[#0B0F19] text-xs" data-testid="terminal-output">
+      <div className="md:col-span-2 flex items-stretch md:flex-col border-b md:border-b-0 md:border-r border-[#1E293B] p-2 gap-2 min-h-0 min-w-0">
+        <label htmlFor="term-stdin" className="sr-only md:not-sr-only text-caption font-semibold text-subtle">{t("coding.term_input")}</label>
         <textarea id="term-stdin" value={stdin} onChange={(e) => setStdin(e.target.value)} spellCheck={false} data-testid="terminal-stdin"
           placeholder={t("coding.term_input_hint")}
-          className="flex-1 min-h-[56px] resize-none bg-[#0F172A] border border-[#1E293B] rounded-tile p-2 font-mono text-caption text-line placeholder-muted focus:outline-none focus:border-brand" />
+          className="flex-1 min-w-0 min-h-0 h-12 md:h-auto resize-none bg-[#0F172A] border border-[#1E293B] rounded-tile p-2 font-mono text-caption text-line placeholder-muted focus:outline-none focus:border-brand" />
         <button type="button" onClick={run} disabled={busy || !code.trim()} data-testid="terminal-run"
           className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-teal hover:bg-teal-hover text-white text-caption font-semibold rounded-tile disabled:opacity-50">
           {busy ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
           {busy ? t("coding.running_code") : t("coding.term_run")}
         </button>
       </div>
-      <div className="md:col-span-3 p-2 overflow-y-auto font-mono text-caption min-h-0" aria-live="polite">
-        {!out && !error && <p className="text-ink-soft italic">{t("coding.term_empty")}</p>}
+      <div className="md:col-span-3 p-2 overflow-y-auto font-mono text-caption min-h-0 min-w-0 [overflow-wrap:anywhere]" aria-live="polite">
+        {!out && !error && <p className="text-subtle italic">{t("coding.term_empty")}</p>}
         {error && <p className="text-danger" role="alert">{error}</p>}
         {out && (
           <div className="space-y-2" data-testid="terminal-result">

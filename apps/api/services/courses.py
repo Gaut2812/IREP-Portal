@@ -9,21 +9,30 @@ from core.security import PLATFORM_TENANT
 from models.schema import Course, Lesson, LessonProgress, ProgramBatch, SkillScore, Student, Batch
 
 
-def visible_courses(db: Session, student: Student) -> List[Course]:
+def course_visibility(student):
     """Keep existing library content, plus published courses assigned to the native active batch."""
-    library = and_(Course.college_id == PLATFORM_TENANT, Course.batch_id.is_(None),
+    # Legacy academic groups are assigned library material by semester and track.
+    # Program groups have their own explicit course assignments.
+    academic = select(Batch.id).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
+        Batch.id == student.batch_id, Batch.is_active.is_(True), Batch.college_id == student.college_id,
+        ProgramBatch.batch_id.is_(None),
+    ).correlate_except(Batch, ProgramBatch).exists()
+    library = and_(academic, Course.college_id == PLATFORM_TENANT, Course.batch_id.is_(None),
                    Course.author_trainer_id.is_(None), Course.semester == student.semester,
-                   Course.track.in_([student.track, "All"]))
+                   or_(Course.track == student.track, Course.track == "All"))
     assigned = and_(
         Course.batch_id == student.batch_id, Course.author_trainer_id.is_not(None),
         select(Batch.id).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
             Batch.id == Course.batch_id, Batch.college_id == Course.college_id, Batch.is_active.is_(True),
             or_(and_(Batch.college_id == student.college_id, Batch.college_id != PLATFORM_TENANT),
                 and_(Batch.college_id == PLATFORM_TENANT, ProgramBatch.batch_id.is_not(None))),
-        ).exists(),
+        ).correlate_except(Batch, ProgramBatch).exists(),
     )
-    return db.execute(select(Course).where(
-        or_(library, assigned), Course.status == "published").order_by(Course.title_en)).scalars().all()
+    return and_(or_(library, assigned), Course.status == "published")
+
+
+def visible_courses(db: Session, student: Student) -> List[Course]:
+    return db.scalars(select(Course).where(course_visibility(student)).order_by(Course.title_en)).all()
 
 
 def skill_progress(db: Session, student: Student, skill_key: str) -> int:

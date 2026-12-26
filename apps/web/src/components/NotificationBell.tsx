@@ -49,11 +49,12 @@ export function useNotificationFeed(errorText: string) {
 
   // Employer recruitment updates arrive without navigation or a WebSocket.
   useEffect(() => {
-    if (user?.role !== "employer" || !token) return;
+    if (!["employer", "trainer", "student"].includes(user?.role || "") || !token) return;
     const poll = () => { if (!document.hidden) void refreshCount(); };
     const timer = window.setInterval(poll, 30000);
     window.addEventListener("focus", poll);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", poll); };
+    window.addEventListener("approvals-changed", poll);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", poll); window.removeEventListener("approvals-changed", poll); };
   }, [user?.role, user?.id, token, refreshCount]);
 
   // a different signed-in user never sees the previous user's list

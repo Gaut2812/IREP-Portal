@@ -70,7 +70,7 @@ def test_development_defaults_are_refused_in_production():
     ({"PARENT_OTP_CHANNEL": "sms"}, "PARENT_OTP_CHANNEL=sms needs SMS_PROVIDER=fast2sms or msg91"),
     ({"STORAGE_ADAPTER": "s3"}, "STORAGE_ADAPTER must be local"),
     ({"GRAPH_CLIENT_SECRET": ""}, "LIVE_CLASS_ADAPTER=teams needs"),
-    ({"LIVE_CLASS_ADAPTER": "fake"}, "LIVE_CLASS_ADAPTER must be teams"),
+    ({"LIVE_CLASS_ADAPTER": "fake"}, "LIVE_CLASS_ADAPTER must be livekit"),
     ({"KEYCLOAK_URL": "http://id.example.in"}, "KEYCLOAK_URL must be the https"),
     ({"ALLOW_DEMO_ADAPTERS": "judge0,study_buddy", "LAB_ADAPTER": "jupyterhub", "JUPYTERHUB_URL": "http://hub:8000",
       "JUPYTERHUB_API_TOKEN": "t"}, "FORGE_ADAPTER must be forgejo"),

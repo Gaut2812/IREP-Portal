@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import TokenPayload, PLATFORM_TENANT
 from core.staff_scope import staff_only
+from models.schema import TrainingProgram
 from models.schema import StudentApplication, College, Branch, Batch, BatchTrainer, ProgramBatch, Trainer, User, Student, AuditLog
+from services.cohort_naming import group_label
 from services.audit import record_audit
 from services.discussion_access import add_allocated_student
 from services.invitations import create_invitation
@@ -22,6 +24,7 @@ class Input(BaseModel):
     model_config=ConfigDict(extra="forbid")
 
 class ApplicationIn(Input):
+    program_id: str | None = Field(None, min_length=1, max_length=64)
     name:str=Field(min_length=2,max_length=255)
     email:str=Field(min_length=5,max_length=255)
     register_no:str=Field(min_length=2,max_length=64)
@@ -80,7 +83,11 @@ def transition(db,row,old,new,**values):
 def directory(db:Session=Depends(get_db)):
     colleges=db.scalars(select(College).where(registration_enabled(), College.id != PLATFORM_TENANT).order_by(College.name)).all()
     branches=db.scalars(select(Branch).where(Branch.college_id.in_([c.id for c in colleges])).order_by(Branch.name)).all()
-    return {"colleges":[{"id":c.id,"name":c.name} for c in colleges],
+    programs = db.scalars(select(TrainingProgram).where(
+        or_(TrainingProgram.end_date.is_(None), TrainingProgram.end_date >= datetime.date.today())
+    ).order_by(TrainingProgram.name))
+    return {"programs":[{"id":p.id,"name":p.name} for p in programs],
+        "colleges":[{"id":c.id,"name":c.name} for c in colleges],
         "departments":[{"id":b.id,"college_id":b.college_id,"name":b.name} for b in branches]}
 
 @router.post("/registration/applications",status_code=202)
@@ -96,11 +103,15 @@ def apply(req:ApplicationIn,request:Request,db:Session=Depends(get_db)):
     if len(name)<2 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or not re.fullmatch(r"[A-Z0-9_-]{2,64}",reg) or not 18<=age<=100:
         raise HTTPException(422,"Check your details. Applicants under 18 must contact IREP for authorized onboarding.")
     active_college(db,req.college_id);department(db,req.college_id,req.branch_id)
+    if req.program_id:
+        program = db.get(TrainingProgram, req.program_id)
+        if not program or (program.end_date and program.end_date < today):
+            raise HTTPException(422, "Choose an available training program")
     # Same generic result for an existing application/account: no public account probing.
     if conflict(db,email,reg) or db.scalar(select(StudentApplication.id).where(
         (StudentApplication.email==email)|(StudentApplication.register_no==reg)).limit(1)):
         return {"status":"submitted","message":"If eligible, IREP will review your application and send an invitation."}
-    row=StudentApplication(id=uid("app_"),college_id=req.college_id,branch_id=req.branch_id,
+    row=StudentApplication(id=uid("app_"),college_id=req.college_id,branch_id=req.branch_id,program_id=req.program_id,
         name=name,email=email,register_no=reg,semester=req.semester,date_of_birth=req.date_of_birth,status="pending")
     try:
         db.add(row);db.flush()
@@ -118,13 +129,14 @@ def apply(req:ApplicationIn,request:Request,db:Session=Depends(get_db)):
 @router.get("/admin/student-applications")
 def applications(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),
                  user=Depends(staff_only),db:Session=Depends(get_db)):
-    rows=db.execute(select(StudentApplication,College.name,Branch.name).join(
+    rows=db.execute(select(StudentApplication,College.name,Branch.name,TrainingProgram.name).join(
         College,College.id==StudentApplication.college_id).join(Branch,Branch.id==StudentApplication.branch_id)
+        .outerjoin(TrainingProgram, TrainingProgram.id == StudentApplication.program_id)
         .order_by(StudentApplication.created_at.desc(),StudentApplication.id).offset(offset).limit(limit)).all()
     total=db.scalar(select(func.count()).select_from(StudentApplication))
     return {"total":total,"items":[{"id":r.id,"name":r.name,"email":r.email,"register_no":r.register_no,
         "college":cn,"department":dn,"semester":r.semester,"status":r.status,
-        "review_reason":r.review_reason,"student_id":r.student_id} for r,cn,dn in rows]}
+        "program":pn,"review_reason":r.review_reason,"student_id":r.student_id} for r,cn,dn,pn in rows]}
 
 @router.post("/admin/student-applications/{aid}/review")
 def review(aid:str,req:ReviewIn,user=Depends(staff_only),db:Session=Depends(get_db)):
@@ -149,8 +161,10 @@ def eligible_batches(db,row):
                         .correlate(Batch).scalar_subquery())
     program_batch = and_(Batch.college_id == PLATFORM_TENANT, ProgramBatch.batch_id.is_not(None),
                          enrollment_count < ProgramBatch.capacity)
+    eligible = (and_(program_batch, ProgramBatch.program_id == row.program_id) if row.program_id else
+                or_(and_(Batch.college_id == row.college_id, Batch.branch_id == row.branch_id), program_batch))
     return select(Batch).outerjoin(ProgramBatch, ProgramBatch.batch_id == Batch.id).where(
-        or_(and_(Batch.college_id == row.college_id, Batch.branch_id == row.branch_id), program_batch),
+        eligible,
         Batch.semester==row.semester,Batch.is_active.is_(True)).where(
         select(BatchTrainer.id).join(Trainer,Trainer.id==BatchTrainer.trainer_id)
         .join(User,User.id==Trainer.user_id).where(BatchTrainer.batch_id==Batch.id,
@@ -164,7 +178,7 @@ def batches(aid:str,user=Depends(staff_only),db:Session=Depends(get_db)):
     if row.status!="verified":
         raise HTTPException(409,"Verify application first")
     active_college(db,row.college_id)
-    return {"items":[{"id":b.id,"name":b.name,"track":b.track} for b in db.scalars(eligible_batches(db,row).order_by(Batch.name))]}
+    return {"items":[{"id":b.id,"name":group_label(b),"track":b.track} for b in db.scalars(eligible_batches(db,row).order_by(Batch.name))]}
 
 @router.post("/admin/student-applications/{aid}/allocate")
 def allocate(aid:str,req:AllocateIn,user=Depends(staff_only),db:Session=Depends(get_db)):

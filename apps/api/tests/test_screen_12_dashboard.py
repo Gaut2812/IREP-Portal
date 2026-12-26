@@ -41,7 +41,7 @@ def test_dashboard_payload_from_rows():
     assert st["greeting"].startswith("Good")
     assert st["readiness_score"] == 74 and st["readiness_band"] == "Nearly Ready" and st["readiness_delta"] == 6
     assert st["has_snapshot"] is True
-    assert st["attendance_pct"] == 92
+    assert st["attendance_pct"] == round(100 * st["sessions_attended"] / st["sessions_total"], 2)
     assert [s["key"] for s in d["skill_progress"]] == ["dsa", "aptitude", "cloud", "track", "future_skills", "communication"]
     assert [s["percentage"] for s in d["skill_progress"]] == [78, 71, 64, 82, 58, 69]
     assert len(d["this_week"]) >= 5

@@ -1,0 +1,14 @@
+[Unit]
+Description=IREP editor
+RequiresMountsFor=/workspace
+After=network.target
+[Service]
+User=lab
+WorkingDirectory=/workspace
+EnvironmentFile=/etc/environment
+Environment=HOME=/home/lab SHELL=/bin/bash PORT=3000
+ExecStartPre=/bin/bash -c 'mkdir -p ~/.openvscode-server/extensions ~/.openvscode-server/data/Machine /tmp/irep-debugpy; [ -e ~/.openvscode-server/extensions/extensions.json ] || echo [] > ~/.openvscode-server/extensions/extensions.json; sed s#/workspace/.venv/bin/python#/usr/bin/python3# /opt/irep/settings.json > ~/.openvscode-server/data/Machine/settings.json'
+ExecStart=/opt/ide/bin/openvscode-server --host 0.0.0.0 --port 8888 --without-connection-token --telemetry-level off --disable-workspace-trust
+Restart=always
+[Install]
+WantedBy=multi-user.target

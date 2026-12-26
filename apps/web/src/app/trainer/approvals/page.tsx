@@ -1,142 +1,439 @@
 "use client";
-
-/** Screen 43 · Approvals (trainer): one queue for leave, Cyber Range access and certificate proofs (links L08, L09, L10). */
-import React, { useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  ArrowRight,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  CircleX,
+  Clock3,
+  History,
+  Inbox,
+  ListChecks,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
-import { useLanguage } from "@/lib/LanguageContext";
-import { ApiError, fetchApi, fetchBlob } from "@/lib/api";
-import { motion } from "motion/react";
-import { Award, CalendarDays, Check, CheckCircle2, FileSearch, ShieldAlert, X } from "lucide-react";
-import { cn } from "@/lib/cn";
-import { BTN, BTN_DANGER, BTN_GHOST, BTN_SOFT, Empty, FIELD, FyCard, Page, Pill, rowV, toneClass, type Tone } from "@/components/trainer/fernly";
+import { fetchApi } from "@/lib/api";
+import {
+  Category,
+  Person,
+  Status,
+  stamp,
+  states,
+  statusError,
+  summary,
+  types,
+  type Item,
+  type State,
+} from "@/components/StudentRequests";
+import { workspace, panel, field, primary, secondary, tabStyle } from "@/components/workspaceStyles";
+import { Drawer } from "./Drawer";
 
-interface Item {
-  type: "leave" | "lab_access" | "certificate"; id: string; student_id: string; student_name: string; batch: string; status: string;
-  detail: { start_date?: string; end_date?: string; reason?: string; requested_by?: string; lab_name?: string; aup_accepted?: boolean; title?: string; issuer?: string; issued_on?: string | null; credential_id?: string | null };
-  decision_note: string | null; requested_at: string | null;
-}
+const metrics = [
+  ["all", "Total Requests", ListChecks, "bg-blue-50 text-brand"],
+  ["pending", "Pending Requests", Clock3, "bg-amber-50 text-amber-700"],
+  ["approved", "Approved Requests", CircleCheck, "bg-green-50 text-green-700"],
+  ["denied", "Rejected Requests", CircleX, "bg-red-50 text-red-700"],
+] as const;
+const tabs = { all: "All Requests", ...states };
+const size = 10;
+const empty = { search: "", group: "", kind: "", from: "", to: "" };
+type Tab = State | "all" | "decided";
 
-export default function ApprovalsPage() {
-  const { t } = useLanguage();
-  const [status, setStatus] = useState("pending");
-  const [items, setItems] = useState<Item[] | null>(null);
-  const [denying, setDenying] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setItems((await fetchApi<{ items: Item[] }>(`/trainer/approvals?status=${status}`)).items);
-      setError("");
-    } catch (e) {
-      setError(e instanceof ApiError ? e.detail : t("approvals.load_failed"));
-    }
-  }, [status, t]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const decide = async (it: Item, decision: "approve" | "deny") => {
-    if (decision === "deny" && note.trim().length < 3) return setError(t("approvals.err_note"));
-    setBusy(true);
-    setError("");
-    try {
-      const url = it.type === "leave" ? `/trainer/approvals/leave/${it.id}` : it.type === "certificate" ? `/trainer/approvals/certificates/${it.id}` : `/trainer/approvals/labs/${it.id}`;
-      const body = it.type === "lab_access" ? { decision, reason: note.trim() || null } : { decision, note: note.trim() || null };
-      await fetchApi(url, { method: "POST", body: JSON.stringify(body) });
-      setDenying(null);
-      setNote("");
-      await load();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.detail : t("approvals.save_failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const viewProof = async (it: Item) => {
-    try { window.open(URL.createObjectURL(await fetchBlob(`/trainer/certificates/${it.id}/proof`)), "_blank", "noopener"); }
-    catch { setError(t("approvals.load_failed")); }
-  };
-
-  const TYPE: Record<Item["type"], { icon: typeof CalendarDays; tone: Tone }> = {
-    leave: { icon: CalendarDays, tone: "info" },
-    certificate: { icon: Award, tone: "success" },
-    lab_access: { icon: ShieldAlert, tone: "warning" },
-  };
-  const statusTone = (st: string): Tone => (st === "approved" ? "success" : st === "denied" || st === "rejected" ? "danger" : "warning");
-
+export default function Page() {
   return (
     <RoleGuard allowedRoles={["trainer"]}>
-      <AppShell pageTitle={t("approvals.title")}>
-        <Page className="max-w-5xl">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="tablist" aria-label={t("approvals.title")} className="inline-flex gap-1 rounded-full bg-surface p-1 shadow-card">
-              {["pending", "decided"].map((s) => {
-                const on = status === s;
-                return (
-                  <button key={s} type="button" role="tab" aria-selected={on} onClick={() => setStatus(s)} data-testid={`tab-${s}`}
-                    className={cn("tr-focus relative h-9 rounded-full px-4 text-label font-medium transition-colors", on ? "text-[var(--tr-on)]" : "text-muted hover:text-ink")}>
-                    {on && <motion.span layoutId="tr-approvals-tab" aria-hidden className="tr-primary absolute inset-0 rounded-full" transition={{ type: "spring", bounce: 0, duration: 0.4 }} />}
-                    <span className="relative">{t(`approvals.tab_${s}`)}</span>
-                    {on && items && <span className="relative ml-1.5 rounded-full bg-[rgb(255_255_255/0.18)] px-1.5 text-caption">{items.length}</span>}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="max-w-xl text-label text-muted">{t("approvals.rule")}</p>
-          </div>
-          {error && <p className="rounded-tile bg-danger-soft px-4 py-2.5 text-label text-danger" role="alert" data-testid="approvals-error">{error}</p>}
-          {items?.length === 0 && <FyCard testId="approvals-empty"><Empty icon={CheckCircle2} title={t("approvals.empty")} /></FyCard>}
-          <ul className="grid gap-3">
-            {items?.map((it, i) => {
-              const ty = TYPE[it.type];
-              const Icon = ty.icon;
-              return (
-                <motion.li key={`${it.type}-${it.id}`} custom={i} variants={rowV} className="rounded-[20px] bg-surface p-4 shadow-card sm:p-5" data-testid={`approval-${it.type}`}>
-                  <div className="flex flex-wrap items-start gap-3.5">
-                    <span aria-hidden className={cn("grid h-11 w-11 flex-none place-items-center rounded-full", toneClass(ty.tone))}><Icon className="h-5 w-5" /></span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-body font-semibold text-ink">{it.student_name}</span>
-                        <span className="text-label text-muted">{it.batch}</span>
-                        <Pill tone={ty.tone}>{t(`approvals.type_${it.type}`)}</Pill>
-                      </div>
-                      <div className="mt-1 text-label text-ink-soft">
-                        {it.type === "leave" ? (
-                          <>{it.detail.start_date} → {it.detail.end_date} · {it.detail.reason} · {t("approvals.by")} {it.detail.requested_by}</>
-                        ) : it.type === "certificate" ? (
-                          <>
-                            {it.detail.title} · {it.detail.issuer}{it.detail.issued_on ? ` · ${it.detail.issued_on}` : ""}{it.detail.credential_id ? ` · ${it.detail.credential_id}` : ""}
-                            <button type="button" onClick={() => viewProof(it)} data-testid="view-proof" className="tr-focus ml-2 inline-flex items-center gap-1 rounded-full px-2 font-semibold text-[var(--tr-text)] hover:bg-[var(--tr-soft)]"><FileSearch className="h-3.5 w-3.5" />{t("approvals.view_proof")}</button>
-                          </>
-                        ) : (
-                          <>{it.detail.lab_name} · {it.detail.aup_accepted ? t("approvals.aup_yes") : t("approvals.aup_no")}</>
-                        )}
-                      </div>
-                      {it.decision_note && <div className="mt-1 text-caption text-muted">{it.decision_note}</div>}
-                    </div>
-                    <Pill tone={statusTone(it.status)} testId="approval-status">{t(`approvals.status_${it.status}`)}</Pill>
-                  </div>
-                  {it.status === "pending" && (denying === it.id ? (
-                    <div className="mt-4 flex flex-wrap gap-2 sm:pl-[58px]">
-                      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("approvals.note")} aria-label={t("approvals.note")} data-testid="deny-note" className={cn(FIELD, "min-w-[220px] flex-1")} autoFocus />
-                      <button type="button" disabled={busy} onClick={() => decide(it, "deny")} data-testid="deny-confirm" className={BTN_DANGER}>{t("approvals.deny")}</button>
-                      <button type="button" onClick={() => setDenying(null)} className={BTN_SOFT}><X className="h-4 w-4" /></button>
-                    </div>
-                  ) : (
-                    <div className="mt-4 flex flex-wrap gap-2 sm:pl-[58px]">
-                      <button type="button" disabled={busy} onClick={() => decide(it, "approve")} data-testid="approve" className={BTN}><Check className="h-4 w-4" />{t("approvals.approve")}</button>
-                      <button type="button" disabled={busy} onClick={() => { setDenying(it.id); setNote(""); }} data-testid="deny" className={BTN_GHOST}>{t("approvals.deny")}</button>
-                    </div>
-                  ))}
-                </motion.li>
-              );
-            })}
-          </ul>
-        </Page>
+      <AppShell pageTitle="Student Requests & Approvals">
+        <Suspense fallback={<p>Loading requests…</p>}>
+          <Dashboard />
+        </Suspense>
       </AppShell>
     </RoleGuard>
+  );
+}
+
+function day(value: string) {
+  if (!value) return "";
+  const date = new Date(value + "Z");
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+function Dashboard() {
+  const [items, setItems] = useState<Item[]>();
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [reload, setReload] = useState(0);
+  const [filters, setFilters] = useState(empty);
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("pending");
+  const [page, setPage] = useState(1);
+  const request = useSearchParams().get("request");
+  const [selected, setSelected] = useState<Item>();
+  const last = useRef<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let serial = 0;
+    async function load() {
+      const ticket = ++serial;
+      try {
+        const result = await fetchApi<{ items: Item[] }>("/trainer/approvals?status=all");
+        if (!live || ticket !== serial) return;
+        setItems(result.items);
+        setError("");
+        if (request && request !== last.current) {
+          const match = result.items.find((it) => it.id === request);
+          if (match) setSelected(match);
+          else setMessage("This request is unavailable.");
+          last.current = request;
+        }
+      } catch (e) {
+        if (live && ticket === serial) setError(statusError(e));
+      }
+    }
+    void load();
+    const refresh = () => {
+      if (!document.hidden) void load();
+    };
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [reload, request]);
+  function close() {
+    setSelected(undefined);
+    if (request) {
+      last.current = null;
+      window.history.replaceState(null, "", "/trainer/approvals");
+    }
+  }
+  function change(t: Tab) {
+    setTab(t);
+    setPage(1);
+    setMessage("");
+  }
+  function update(part: Partial<typeof empty>) {
+    setFilters({ ...filters, ...part });
+    setPage(1);
+  }
+  function reset(t: Tab) {
+    change(t);
+    setFilters(empty);
+  }
+  const all = items || [];
+  const count = (k: string) => (k === "all" ? all.length : all.filter((i) => i.status === k).length);
+  const groups = new Map(all.map((i) => [i.batch_id, i.batch]));
+  const search = filters.search.trim().toLowerCase();
+  const rows = all.filter(
+    (i) =>
+      (tab === "all" || (tab === "decided" ? i.status !== "pending" : i.status === tab)) &&
+      (!search || (i.student_name + " " + i.id).toLowerCase().includes(search)) &&
+      (!filters.group || filters.group === i.batch_id) &&
+      (!filters.kind || i.type === filters.kind) &&
+      (!filters.from || day(i.requested_at) >= filters.from) &&
+      (!filters.to || day(i.requested_at) <= filters.to),
+  );
+  const decisions = all
+    .filter((i) => i.status !== "pending")
+    .sort((a, b) => (b.decided_at || "").localeCompare(a.decided_at || ""));
+  const pages = Math.max(1, Math.ceil(rows.length / size)),
+    current = Math.min(page, pages),
+    start = (current - 1) * size;
+  const active = Object.values(filters).some(Boolean);
+  const caught = !active && (!all.length || (tab === "pending" && !count("pending")));
+  const RowButton = ({ it }: { it: Item }) => (
+    <button
+      className={it.status === "pending" ? primary : secondary}
+      data-testid="review"
+      onClick={() => setSelected(it)}
+    >
+      {it.status === "pending" ? "Review" : "View Details"} <ArrowRight size={14} />
+    </button>
+  );
+  return (
+    <section className={workspace}>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {metrics.map(([key, name, Icon, color]) => (
+          <button
+            key={key}
+            onClick={() => reset(key)}
+            className={
+              panel +
+              " flex items-center gap-3 p-3 sm:p-4 text-left hover:border-brand " +
+              (key === tab ? "ring-1 ring-brand" : "")
+            }
+          >
+            <span className={"flex size-10 rounded-card items-center justify-center shrink-0 " + color}>
+              <Icon size={21} />
+            </span>
+            <span>
+              <span className="block text-slate-600 text-xs sm:text-[13px] font-medium">{name}</span>
+              <strong className="block text-2xl tabular-nums" data-testid={"count-" + key}>
+                {items ? count(key) : "—"}
+              </strong>
+            </span>
+          </button>
+        ))}
+      </div>
+      {message && (
+        <p role="status" className={panel + " px-4 py-3 font-medium"}>
+          {message}
+        </p>
+      )}
+      <div className={panel + " overflow-hidden"}>
+        <div className="px-4 sm:px-5 flex flex-wrap gap-x-5 border-b border-line">
+          {metrics.map(([key]) => (
+            <button
+              key={key}
+              aria-pressed={tab === key}
+              className={tabStyle(tab === key)}
+              data-testid={"tab-" + key}
+              onClick={() => change(key)}
+            >
+              {tabs[key]}
+            </button>
+          ))}
+          {tab === "decided" && <span className={tabStyle(true)}>Request History</span>}
+        </div>
+        <div className="p-4 sm:px-5 flex flex-wrap gap-2 items-center">
+          <label className="relative flex-1 min-w-[min(100%,225px)]">
+            <Search className="absolute left-3 top-2.5 text-slate-400" size={17} />
+            <input
+              type="search"
+              className={field + " pl-9"}
+              aria-label="Student name or request ID"
+              placeholder="Search by student name or request ID"
+              value={filters.search}
+              onChange={(e) => update({ search: e.target.value })}
+            />
+          </label>
+          <select
+            aria-label="Learning group"
+            className={field + " sm:w-auto sm:max-w-56"}
+            value={filters.group}
+            onChange={(e) => update({ group: e.target.value })}
+          >
+            <option value="">All learning groups</option>
+            {[...groups].map(([id, n]) => (
+              <option value={id} key={id}>
+                {n}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Request type"
+            className={field + " sm:w-auto sm:max-w-56"}
+            value={filters.kind}
+            onChange={(e) => update({ kind: e.target.value })}
+          >
+            <option value="">All request types</option>
+            {Object.entries(types).map(([id, [name]]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <button className={secondary} aria-expanded={open} onClick={() => setOpen(!open)}>
+            <SlidersHorizontal size={15} />
+            Filters{filters.from || filters.to ? " •" : ""}
+          </button>
+          {active && (
+            <button className={secondary} onClick={() => update(empty)}>
+              <RotateCcw size={14} />
+              Clear
+            </button>
+          )}
+          {open && (
+            <div className="w-full grid sm:grid-cols-3 gap-3 pt-1">
+              <label>
+                Status
+                <select className={field} value={tab} onChange={(e) => change(e.target.value as Tab)}>
+                  {Object.entries({ ...tabs, decided: "Request History" }).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Submitted from
+                <input
+                  className={field}
+                  type="date"
+                  max={filters.to}
+                  value={filters.from}
+                  onChange={(e) => update({ from: e.target.value })}
+                />
+              </label>
+              <label>
+                Submitted through
+                <input
+                  className={field}
+                  type="date"
+                  min={filters.from}
+                  value={filters.to}
+                  onChange={(e) => update({ to: e.target.value })}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+        {error ? (
+          <div className="p-8 text-center">
+            <p role="alert" className="text-danger mb-3">
+              {error}
+            </p>
+            <button className={secondary} onClick={() => setReload((v) => v + 1)}>
+              Retry
+            </button>
+          </div>
+        ) : !items ? (
+          <p className="p-10 text-center">Loading requests…</p>
+        ) : !rows.length ? (
+          <div className="text-center p-8 border-t border-line">
+            {caught ? (
+              <>
+                <span className="mx-auto flex size-14 rounded-full bg-canvas text-brand items-center justify-center">
+                  <CheckCheck size={29} />
+                </span>
+                <h2 className="text-xl font-semibold mt-3">You&apos;re all caught up!</h2>
+                <p className="mb-4 mt-1 text-slate-600">There are no student requests awaiting your review.</p>
+                {tab !== "decided" && (
+                  <button className={primary} onClick={() => reset("decided")}>
+                    <History size={16} />
+                    View Request History
+                  </button>
+                )}
+                {!all.length && <p className="text-slate-500 mt-3">No requests have been submitted yet.</p>}
+              </>
+            ) : (
+              <>
+                <Inbox className="mx-auto text-slate-400 mb-2" />
+                <h2 className="font-semibold mb-2">
+                  {tab === "decided" && !active ? "No decisions yet" : "No matching requests"}
+                </h2>
+                <button className={secondary} onClick={() => reset("all")}>
+                  Show all requests
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left max-lg:block">
+                <thead className="max-lg:hidden bg-slate-50 text-slate-600 text-xs border-y border-line">
+                  <tr>
+                    {[
+                      "Request ID",
+                      "Student",
+                      "Learning group",
+                      "Request type",
+                      "Submitted",
+                      "Status",
+                      "Action",
+                    ].map((h) => (
+                      <th key={h} className="px-3 py-3 font-semibold first:pl-5">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line max-lg:block">
+                  {rows.slice(start, start + size).map((it) => (
+                    <tr
+                      key={it.type + it.id}
+                      data-testid={"approval-" + it.type}
+                      className="hover:bg-blue-50/40 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2 max-lg:p-4 lg:[&>td]:px-2.5 lg:[&>td]:py-4"
+                    >
+                      <td className="text-xs font-mono text-slate-600 lg:pl-5! max-lg:col-span-2 lg:w-32 lg:max-w-32">
+                        {it.id}
+                      </td>
+                      <td>
+                        <Person item={it} />
+                      </td>
+                      <td className="text-slate-600">{it.batch}</td>
+                      <td className="max-lg:col-span-2 lg:min-w-40">
+                        <Category kind={it.type} />
+                        <p className="text-xs text-slate-500 mt-1">{summary(it)}</p>
+                      </td>
+                      <td className="text-slate-600 lg:min-w-28">{stamp(it.requested_at)}</td>
+                      <td>
+                        <Status value={it.status} />
+                      </td>
+                      <td className="whitespace-nowrap max-lg:col-span-2">
+                        <RowButton it={it} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <footer className="flex flex-wrap justify-between items-center gap-3 p-4 border-t border-line text-slate-600">
+              <span>
+                {start + 1}–{Math.min(start + size, rows.length)} of {rows.length} requests
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  aria-label="Previous page"
+                  className={secondary}
+                  disabled={current === 1}
+                  onClick={() => setPage(current - 1)}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                {current} / {pages}
+                <button
+                  aria-label="Next page"
+                  className={secondary}
+                  disabled={current === pages}
+                  onClick={() => setPage(current + 1)}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </footer>
+          </>
+        )}
+      </div>
+      {caught && decisions.length > 0 && !error && (
+        <div className={panel + " p-5"}>
+          <h2 className="font-semibold text-base mb-2">Recent decisions</h2>
+          {decisions.slice(0, 3).map((it) => (
+            <div key={it.id} className="flex flex-wrap items-center gap-3 border-t border-line py-3">
+              <Person item={it} />
+              <Category kind={it.type} />
+              <span className="ml-auto">{it.decided_at && stamp(it.decided_at)}</span>
+              <Status value={it.status} />
+              <RowButton it={it} />
+            </div>
+          ))}
+        </div>
+      )}
+      {selected && (
+        <Drawer
+          item={selected}
+          items={all}
+          close={close}
+          done={(status) => {
+            close();
+            setMessage(selected.student_name + " · " + types[selected.type][0] + " " + status);
+            setReload((v) => v + 1);
+            window.dispatchEvent(new Event("approvals-changed"));
+          }}
+        />
+      )}
+    </section>
   );
 }

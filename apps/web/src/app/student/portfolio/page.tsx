@@ -1,856 +1,231 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Award, BadgeCheck, ChartNoAxesCombined, Eye, FolderKanban, GraduationCap, Pencil, Plus, Share2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
-import { Button } from "@/components/ui";
-import { useLanguage } from "@/lib/LanguageContext";
+import { Button, Card, Field, Input, StatTile } from "@/components/ui";
 import { fetchApi } from "@/lib/api";
-import {
-  Briefcase, Plus, ExternalLink, CheckCircle2,
-  Award, Star, Trash2, Edit3, X, RefreshCw, AlertCircle,
-  FileText, Sparkles, Layers, Cpu, ShieldCheck, UserCheck,
-  FolderGit2
-} from "lucide-react";
+import { useAuth } from "@/lib/AuthContext";
+import { refreshProfilePhoto, useProfilePhoto } from "@/lib/useProfilePhoto";
+import { base, label, message, type Portfolio, type Showcase } from "@/components/portfolio/types";
+import { Credentials, Dialog, ProjectCard, ProjectDetails, PublicView, WebLink } from "@/components/portfolio/Showcase";
+import { Editor, imageTypes, list, saveProject, textArea, upload } from "@/components/portfolio/Editor";
 
-interface Project {
-  id: string;
-  title: string;
-  tagline?: string;
-  category: string;
-  description: string;
-  parent_summary?: string;
-  role_description?: string;
-  team_size: number;
-  team_name: string;
-  tech_stack: string[];
-  github_url: string;
-  live_demo_url?: string;
-  status: string;
-  is_featured: boolean;
-  trainer_verified: boolean;
-  trainer_name: string;
-  trainer_feedback?: string;
-  score_percent: number;
-}
+type Panel = "profile" | "preview" | "share" | "new" | "edit" | "view" | "delete";
 
-interface Skill {
-  id: string;
-  skill_name: string;
-  category: string;
-  level: string;
-  problems_solved: number;
-  verified_by: string;
-}
-
-interface Certification {
-  title: string;
-  issuer: string;
-  status: string;
-  score: string;
-}
-
-interface PortfolioData {
-  student: {
-    id: string;
-    name: string;
-    roll_no: string;
-    branch: string;
-    semester: number;
-    college: string;
-    readiness_score: number;
-    readiness_band: string;
-    github_url: string;
-    linkedin_url: string;
-    resume_url: string;
-  };
-  stats: {
-    total_projects: number;
-    featured_projects: number;
-    verified_skills_count: number;
-    problems_solved: number;
-    github_commits: number;
-    avg_project_score: number;
-  };
-  projects: Project[];
-  verified_skills: Skill[];
-  certifications: Certification[];
-}
-
-export default function StudentPortfolioPage() {
-  const { t, language } = useLanguage();
-  const [data, setData] = useState<PortfolioData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<string>("all");
-
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingProject, setEditingProject] = useState<Project | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  // Form fields
-  const [formTitle, setFormTitle] = useState("");
-  const [formTagline, setFormTagline] = useState("");
-  const [formCategory, setFormCategory] = useState("machine_learning");
-  const [formDescription, setFormDescription] = useState("");
-  const [formRole, setFormRole] = useState("");
-  const [formTeamSize, setFormTeamSize] = useState(1);
-  const [formTeamName, setFormTeamName] = useState("Solo Capstone");
-  const [formTechStack, setFormTechStack] = useState("");
-  const [formGithubUrl, setFormGithubUrl] = useState("");
-  const [formLiveDemoUrl, setFormLiveDemoUrl] = useState("");
-  const [formIsFeatured, setFormIsFeatured] = useState(false);
-
-  const loadPortfolio = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchApi<PortfolioData>(`/student/portfolio?lang=${language}`);
-      setData(res);
-    } catch (err: any) {
-      console.warn("Failed to fetch student portfolio from API:", err);
-      // Fallback offline mock data if backend not reachable
-      setData({
-        student: {
-          id: "std_priya_01",
-          name: "Priya R",
-          roll_no: "2023-AIDS-042",
-          branch: "AI & DS",
-          semester: 5,
-          college: "Demo Engineering College",
-          readiness_score: 74,
-          readiness_band: "Nearly Ready",
-          github_url: "https://github.com/priya-r",
-          linkedin_url: "https://linkedin.com/in/priya-r-demo",
-          resume_url: "/downloads/Priya_R_Resume_IREP.pdf"
-        },
-        stats: {
-          total_projects: 4,
-          featured_projects: 2,
-          verified_skills_count: 6,
-          problems_solved: 286,
-          github_commits: 48,
-          avg_project_score: 92
-        },
-        projects: [
-          {
-            id: "proj_crop_01",
-            title: "Crop Price Predictor",
-            tagline: "Machine learning system for forecasting agricultural market prices using climate & mandi trade data",
-            category: "machine_learning",
-            description: "Built an end-to-end predictive analytics web platform that estimates wholesale crop prices across Tamil Nadu mandis with 92% accuracy.",
-            parent_summary: "Priya led the machine learning forecasting model for this farming tool, helping farmers predict market prices.",
-            role_description: "Led ML pipeline development and FastAPI prediction endpoints.",
-            team_size: 3,
-            team_name: "Team AgriVision",
-            tech_stack: ["Python", "Scikit-Learn", "FastAPI", "Pandas", "Streamlit", "PostgreSQL"],
-            github_url: "https://github.com/priya-r/crop-price-predictor",
-            live_demo_url: "https://crop-price-demo.demo.edu",
-            status: "deployed",
-            is_featured: true,
-            trainer_verified: true,
-            trainer_name: "Arun Kumar",
-            trainer_feedback: "Exceptional model validation and clear modular structure.",
-            score_percent: 94
-          },
-          {
-            id: "proj_clinic_02",
-            title: "Clinic Appointment & Token System",
-            tagline: "Real-time multi-tenant patient scheduling and digital queue management portal",
-            category: "fullstack",
-            description: "Full-stack healthcare coordination system supporting doctor schedules and digital queue monitors.",
-            parent_summary: "Priya developed the secure patient appointment engine and doctor availability schedule.",
-            role_description: "Architected the backend REST APIs and Next.js patient booking UI.",
-            team_size: 4,
-            team_name: "Team Phoenix",
-            tech_stack: ["React", "Next.js", "FastAPI", "PostgreSQL", "Tailwind CSS", "Docker"],
-            github_url: "https://github.com/priya-r/clinic-appointment-portal",
-            live_demo_url: "https://clinic-demo.demo.edu",
-            status: "in_progress",
-            is_featured: true,
-            trainer_verified: true,
-            trainer_name: "Arun Kumar",
-            trainer_feedback: "Clean separation of concerns between appointment scheduling and notification queues.",
-            score_percent: 88
-          }
-        ],
-        verified_skills: [
-          { id: "s1", skill_name: "Data Structures & Algorithms", category: "Core CS", level: "Gold", problems_solved: 286, verified_by: "Arun Kumar" },
-          { id: "s2", skill_name: "Machine Learning & Scikit-Learn", category: "Core CS", level: "Advanced", problems_solved: 42, verified_by: "Arun Kumar" },
-          { id: "s3", skill_name: "Python Backend & FastAPI", category: "Framework", level: "Proficient", problems_solved: 38, verified_by: "Arun Kumar" },
-          { id: "s4", skill_name: "React & Modern Frontend", category: "Framework", level: "Proficient", problems_solved: 30, verified_by: "Arun Kumar" }
-        ],
-        certifications: [
-          { title: "AWS Certified Cloud Practitioner", issuer: "Amazon Web Services", status: "Scheduled for Nov 22", score: "In Progress" },
-          { title: "IREP DSA Mastery Level 2", issuer: "Industry-Ready Engineer Program", status: "Verified", score: "94%" }
-        ]
-      });
-    } finally {
-      setLoading(false);
+function Workspace() {
+  const {user} = useAuth();
+  const photo = useProfilePhoto(user?.id, true);
+  const [data,setData] = useState<Portfolio>();
+  const [category,setCategory] = useState("");
+  const [panel,setPanel] = useState<Panel>();
+  const [projectId,setProjectId] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  const [selected,setSelected] = useState<string[]>([]);
+  const [preview,setPreview] = useState<Showcase>();
+  const [previewingSelection,setPreviewingSelection] = useState(false);
+  const [copied,setCopied] = useState(false);
+  const generation = useRef(0);
+  const openedAssignment = useRef(false);
+  const load = useCallback(async () => {
+    const seq = ++generation.current;
+    const result = await fetchApi<Portfolio>(base, {cache:"no-store"});
+    if (seq !== generation.current) return;
+    setData(result);
+    if (!openedAssignment.current) {
+      openedAssignment.current = true;
+      const team = new URLSearchParams(window.location.search).get("team");
+      const project = team && result.projects.find(p => p.team_id === team);
+      if (project) { setProjectId(project.id); setPanel("view"); }
     }
-  };
-
+  }, []);
   useEffect(() => {
-    loadPortfolio();
-  }, [language]);
-
-  const openCreateModal = () => {
-    setEditingProject(null);
-    setFormTitle("");
-    setFormTagline("");
-    setFormCategory("machine_learning");
-    setFormDescription("");
-    setFormRole("");
-    setFormTeamSize(1);
-    setFormTeamName("Solo Capstone");
-    setFormTechStack("");
-    setFormGithubUrl("");
-    setFormLiveDemoUrl("");
-    setFormIsFeatured(false);
-    setFormError(null);
-    setIsModalOpen(true);
-  };
-
-  const openEditModal = (p: Project) => {
-    setEditingProject(p);
-    setFormTitle(p.title);
-    setFormTagline(p.tagline || "");
-    setFormCategory(p.category);
-    setFormDescription(p.description);
-    setFormRole(p.role_description || "");
-    setFormTeamSize(p.team_size || 1);
-    setFormTeamName(p.team_name || "Solo Capstone");
-    setFormTechStack(p.tech_stack ? p.tech_stack.join(", ") : "");
-    setFormGithubUrl(p.github_url);
-    setFormLiveDemoUrl(p.live_demo_url || "");
-    setFormIsFeatured(p.is_featured);
-    setFormError(null);
-    setIsModalOpen(true);
-  };
-
-  const handleSaveProject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formTitle.trim() || !formDescription.trim() || !formGithubUrl.trim()) {
-      setFormError("Please fill in project title, description, and GitHub repository URL.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    setFormError(null);
-
-    const stackList = formTechStack
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
-
-    const payload = {
-      title: formTitle.trim(),
-      tagline: formTagline.trim() || formTitle.trim(),
-      category: formCategory,
-      description: formDescription.trim(),
-      role_description: formRole.trim(),
-      team_size: Number(formTeamSize) || 1,
-      team_name: formTeamName.trim() || "Solo Capstone",
-      tech_stack: stackList,
-      github_url: formGithubUrl.trim(),
-      live_demo_url: formLiveDemoUrl.trim() || null,
-      is_featured: formIsFeatured,
-      status: "deployed"
-    };
-
-    try {
-      if (editingProject) {
-        await fetchApi(`/student/portfolio/projects/${editingProject.id}`, {
-          method: "PUT",
-          body: JSON.stringify(payload)
+    const refresh = () => { void load().catch(e => setError(message(e))); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [load]);
+  useEffect(() => {
+    if (!data?.projects.some(p => p.review_state === "pending")) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void load().catch(e => setError(message(e))); }, 20000);
+    return () => clearInterval(timer);
+  }, [data,load]);
+  function open(next?: Panel) {
+    setPanel(next);
+    setError("");
+    setCopied(false);
+  }
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try { await action(); }
+    catch (e) { setError(message(e)); }
+    finally { setBusy(false); }
+  }
+  const warning = error && <p role="alert" className="sticky bottom-0 bg-red-50 rounded-tile p-3 text-danger text-label">{error}</p>;
+  if (!data) return error ? <Card>{warning}<Button onClick={() => run(load)}>Retry</Button></Card> : <p role="status">Loading portfolio…</p>;
+  const {student: s, stats, projects, sharing} = data;
+  const project = projects.find(p => p.id === projectId);
+  const categories = [...new Set(projects.map(p => p.category))];
+  const activeCategory = categories.includes(category) ? category : "";
+  const visible = projects.filter(p => !activeCategory || p.category === activeCategory);
+  const shared = sharing.token ? sharing.projects.filter(key => projects.some(p => p.id === key)) : projects.map(p => p.id);
+  const url = sharing.token ? window.location.origin + "/portfolio/" + sharing.token : "";
+  const projectUrl = base + "/projects/" + projectId;
+  const ready = project && (!project.assigned || (project.tasks.length > 0 && project.tasks.every(t => t.done)));
+  const displayPreview = (keys: string[]) => run(async () => {
+    setPreview(await fetchApi<Showcase>(base + "/preview", {method:"POST",body:JSON.stringify({projects:keys})}));
+    setPreviewingSelection(panel === "share");
+    open("preview");
+  });
+  const cards = [
+    {icon:FolderKanban, title:"Total projects", value:stats.total_projects},
+    {icon:BadgeCheck, title:"Trainer verified", value:stats.verified_projects},
+    {icon:Award, title:"Skill badges", value:stats.skill_badges},
+    {icon:ChartNoAxesCombined, title:"Average project score", value:stats.avg_project_score == null ? "—" : stats.avg_project_score + "%"},
+  ];
+  return <div className="space-y-4 text-body text-ink">
+    {!panel && warning}
+    <Card className="flex flex-wrap items-center gap-3 sm:gap-4 border-t-4 border-t-brand p-4 sm:p-5">
+      <div className="w-12 h-12 self-start sm:self-center sm:w-20 sm:h-20 shrink-0 rounded-full overflow-hidden bg-blue-50 ring-4 ring-blue-50 grid place-items-center text-xl font-semibold text-brand">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {photo ? <img src={photo} className="w-full h-full object-cover" alt={s.name}/> : s.name.split(" ").slice(0,2).map(part => part[0]).join("")}
+      </div>
+      <div className="flex-1 min-w-[60%] sm:min-w-64 [overflow-wrap:anywhere]">
+        <h2 className="font-semibold text-xl">{s.name}</h2>
+        <div className="flex items-center gap-1.5 mt-1 font-medium text-brand"><GraduationCap size={17}/>{s.program || s.branch}</div>
+        <p className="text-label text-muted mt-1">{[s.college,s.program && s.branch,s.semester && `Semester ${s.semester}`].filter(Boolean).join(" · ")}</p>
+        <p className="mt-2 text-ink-soft whitespace-pre-wrap">{s.bio || "Add a bio and links in Edit Profile."}</p>
+        {(s.github || s.linkedin) && <div className="flex gap-4 mt-2"><WebLink url={s.github}>GitHub</WebLink><WebLink url={s.linkedin}>LinkedIn</WebLink></div>}
+      </div>
+      <div className="flex flex-wrap gap-2 lg:flex-col max-sm:[&>button]:grow">
+        <Button variant="secondary" size="sm" onClick={() => open("profile")}><Pencil size={14}/>Edit Profile</Button>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => displayPreview(shared)}><Eye size={15}/>Portfolio Preview</Button>
+        <Button size="sm" onClick={() => {setSelected(sharing.token ? shared : []); open("share");}}><Share2 size={14}/>Share Portfolio</Button>
+      </div>
+    </Card>
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {cards.map(({icon:Icon,title,value}) => <StatTile key={title} tone="brand" className="p-3 sm:p-4" label={<span className="flex gap-2 items-center max-sm:min-h-8"><Icon className="text-brand shrink-0" size={16}/>{title}</span>} value={value}/>)}
+    </div>
+    <div className="flex flex-wrap gap-3 items-center justify-between pt-1">
+      <h2 className="text-lg font-semibold">Projects</h2>
+      {categories.length > 1 && <div className="flex flex-wrap gap-1.5 order-last w-full xl:w-auto xl:order-none xl:flex-1">{["",...categories].map(key =>
+        <button key={key} aria-pressed={key === activeCategory} className="px-3 py-1.5 rounded-full text-label font-medium text-muted hover:bg-blue-50 aria-pressed:bg-blue-100 aria-pressed:text-brand" onClick={() => setCategory(key)}>{key ? label(key) : "All"}</button>)}</div>}
+      <Button onClick={() => {setProjectId("");open("new");}}><Plus size={16}/>Add Project</Button>
+    </div>
+    <div className="grid md:grid-cols-2 gap-4">{visible.map(p => <ProjectCard key={p.id} project={p} open={() => {setProjectId(p.id); open("view");}}/>)}</div>
+    {!projects.length && <Card>Start with a personal project. Your assigned Sprint Board projects will appear here automatically.</Card>}
+    <Credentials data={data} own/>
+    {panel && <Dialog key={panel} busy={busy} close={() => open(panel === "preview" && previewingSelection ? "share" : undefined)} wide={panel === "preview"} title={({
+      profile:"Edit Profile", preview:"Portfolio Preview", share:"Share Portfolio", new:"Add Project", edit:"Edit Project",
+      view:project?.title || "Project unavailable", delete:"Delete Project",
+    })[panel]}>
+      {panel === "profile" && <form className="space-y-4" onSubmit={event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        void run(async () => {
+          const photo = form.get("photo");
+          const payload = {bio:form.get("bio"), github:form.get("github"), linkedin:form.get("linkedin"), skills:list(form.get("skills"))};
+          await fetchApi(base + "/profile", {method:"PUT",body:JSON.stringify(payload)});
+          if (photo instanceof File && photo.size) {
+            await upload("/student/profile/photo",photo,"PUT");
+            refreshProfilePhoto();
+          }
+          await load();
+          open();
         });
-      } else {
-        await fetchApi("/student/portfolio/projects", {
-          method: "POST",
-          body: JSON.stringify(payload)
-        });
-      }
-      setIsModalOpen(false);
-      await loadPortfolio();
-    } catch (err: any) {
-      console.error("Save error:", err);
-      setFormError(err.message || "Failed to save project. Please check fields and retry.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleDeleteProject = async (projectId: string) => {
-    if (!confirm(language === "ta" ? "இந்த திட்டப்பணியை நிச்சயமாக நீக்க வேண்டுமா?" : "Are you sure you want to delete this project?")) {
-      return;
-    }
-    try {
-      await fetchApi(`/student/portfolio/projects/${projectId}`, {
-        method: "DELETE"
-      });
-      await loadPortfolio();
-    } catch (err: any) {
-      alert("Failed to delete project: " + err.message);
-    }
-  };
-
-  const filteredProjects = useMemo(() => {
-    if (!data?.projects) return [];
-    if (activeFilter === "all") return data.projects;
-    if (activeFilter === "featured") return data.projects.filter((p) => p.is_featured);
-    return data.projects.filter((p) => p.category === activeFilter);
-  }, [data?.projects, activeFilter]);
-
-  return (
-    <RoleGuard allowedRoles={["student"]}>
-      <AppShell pageTitle={t("portfolio.title")} pageSubtitle={t("portfolio.subtitle")}
-        pageActions={<Button onClick={openCreateModal}><Plus className="w-4 h-4" /><span>{t("portfolio.add_project")}</span></Button>}>
-        <div className="max-w-7xl space-y-6 pb-16">
-
-          {/* Loading Skeleton */}
-          {loading && !data && (
-            <div className="space-y-6">
-              <div className="h-44 bg-white rounded-card border border-line p-6 animate-pulse" />
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="h-24 bg-white rounded-card border border-line animate-pulse" />
-                ))}
-              </div>
-              <div className="h-96 bg-white rounded-card border border-line animate-pulse" />
-            </div>
-          )}
-
-          {/* Error State */}
-          {error && (
-            <div className="bg-danger-faint border border-danger-line rounded-card p-6 text-center space-y-3">
-              <AlertCircle className="w-8 h-8 text-danger mx-auto" />
-              <h3 className="text-base font-semibold text-danger">{t("portfolio.error_loading")}</h3>
-              <p className="text-xs text-danger">{error}</p>
-              <button
-                onClick={loadPortfolio}
-                className="px-4 py-2 bg-danger text-white text-xs font-semibold rounded-card hover:bg-danger transition cursor-pointer"
-              >
-                {t("portfolio.retry")}
-              </button>
-            </div>
-          )}
-
-          {data && (
-            <>
-              {/* Hero Student Profile Card */}
-              <div className="bg-white rounded-card border border-line p-6 md:p-8 shadow-card flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-brand via-teal to-violet" />
-
-                <div className="flex items-center gap-5">
-                  <div className="w-16 h-16 rounded-card bg-gradient-to-tr from-navy to-brand flex items-center justify-center text-white font-semibold text-2xl shadow-pop border-2 border-white flex-shrink-0">
-                    PR
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <h2 className="text-xl font-semibold text-ink">{data.student.name}</h2>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-semibold bg-success-soft text-success border border-success-line">
-                        <CheckCircle2 className="w-3 h-3" />
-                        {language === "ta" ? "சரிபார்க்கப்பட்டது" : "Verified Profile"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted mt-1 font-medium">
-                      B.Tech {data.student.branch} · Semester {data.student.semester} · {data.student.college}
-                    </p>
-                    <div className="flex items-center gap-3 mt-3">
-                      <a
-                        href={data.student.github_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs text-ink-soft hover:text-ink font-medium bg-line-soft px-2.5 py-1 rounded-tile transition"
-                      >
-                        <FolderGit2 className="w-3.5 h-3.5" />
-                        <span>github.com/priya-r</span>
-                      </a>
-                      <a
-                        href={data.student.resume_url}
-                        className="inline-flex items-center gap-1.5 text-xs text-brand hover:underline font-semibold"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Resume (PDF)</span>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Readiness Score Pill */}
-                <div className="flex items-center gap-4 bg-surface-2 border border-line p-4 rounded-card">
-                  <div className="text-right">
-                    <div className="text-caption font-semibold text-muted">
-                      {language === "ta" ? "வேலைவாய்ப்புத் தயார்நிலை" : "Placement Readiness"}
-                    </div>
-                    <div className="text-2xl font-semibold text-ink flex items-baseline justify-end gap-1">
-                      <span>{data.student.readiness_score}</span>
-                      <span className="text-xs font-semibold text-subtle">/ 100</span>
-                    </div>
-                  </div>
-                  <div className="w-10 h-10 rounded-full bg-warning-soft text-warning border border-warning-line flex items-center justify-center font-semibold text-sm shadow-card">
-                    ★
-                  </div>
-                </div>
-              </div>
-
-              {/* KPI Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-card border border-line p-4 shadow-card flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-card bg-brand-soft text-brand flex items-center justify-center">
-                    <FolderGit2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-lg font-semibold text-ink">{data.stats.total_projects}</div>
-                    <div className="text-caption text-muted font-medium">{t("portfolio.stat_deployed")}</div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-card border border-line p-4 shadow-card flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-card bg-success-faint text-success flex items-center justify-center">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-lg font-semibold text-ink">{data.stats.problems_solved}</div>
-                    <div className="text-caption text-muted font-medium">{t("portfolio.stat_solved")}</div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-card border border-line p-4 shadow-card flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-card bg-violet-soft text-violet flex items-center justify-center">
-                    <Award className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-lg font-semibold text-ink">{data.stats.verified_skills_count}</div>
-                    <div className="text-caption text-muted font-medium">{t("portfolio.stat_badges")}</div>
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-card border border-line p-4 shadow-card flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-card bg-warning-faint text-warning flex items-center justify-center">
-                    <Star className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-lg font-semibold text-ink">{data.stats.avg_project_score}%</div>
-                    <div className="text-caption text-muted font-medium">{t("portfolio.stat_score")}</div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Projects Showcase & Category Tabs */}
-              <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line pb-3">
-                  <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
-                    {[
-                      { id: "all", label: t("portfolio.filter_all") },
-                      { id: "featured", label: t("portfolio.filter_featured") },
-                      { id: "machine_learning", label: t("portfolio.filter_ml") },
-                      { id: "fullstack", label: t("portfolio.filter_fullstack") },
-                      { id: "iot", label: t("portfolio.filter_iot") }
-                    ].map((tab) => (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveFilter(tab.id)}
-                        className={`px-3 py-1.5 rounded-tile text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                          activeFilter === tab.id
-                            ? "bg-brand text-white shadow-card"
-                            : "bg-white text-muted hover:text-ink hover:bg-line/50 border border-line"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <span className="text-xs text-subtle font-semibold self-end sm:self-auto">
-                    {filteredProjects.length} {language === "ta" ? "திட்டப்பணிகள்" : "Projects"}
-                  </span>
-                </div>
-
-                {/* Empty State */}
-                {filteredProjects.length === 0 ? (
-                  <div className="bg-white rounded-card border border-dashed border-line-strong p-12 text-center space-y-4">
-                    <Briefcase className="w-12 h-12 text-subtle mx-auto" />
-                    <div>
-                      <h4 className="text-base font-semibold text-ink">{t("portfolio.no_projects")}</h4>
-                      <p className="text-xs text-muted mt-1 max-w-md mx-auto">{t("portfolio.no_projects_desc")}</p>
-                    </div>
-                    <button
-                      onClick={openCreateModal}
-                      className="px-4 py-2 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-card transition cursor-pointer"
-                    >
-                      {t("portfolio.add_project")}
-                    </button>
-                  </div>
-                ) : (
-                  /* Projects Grid */
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {filteredProjects.map((proj) => (
-                      <div
-                        key={proj.id}
-                        className="bg-white rounded-card border border-line p-6 shadow-card hover:shadow-pop transition-all flex flex-col justify-between space-y-5 relative"
-                      >
-                        <div className="space-y-3">
-                          {/* Card Header Pills */}
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-violet-soft text-violet">
-                                {proj.category.replace("_", " ")}
-                              </span>
-                              {proj.is_featured && (
-                                <span className="inline-flex items-center gap-1 text-caption font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning">
-                                  <Star className="w-3 h-3 fill-current" />
-                                  {language === "ta" ? "சிறப்பு" : "Featured"}
-                                </span>
-                              )}
-                              <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-success-soft text-success border border-success-line">
-                                {proj.status === "deployed" ? t("portfolio.status_deployed") : proj.status}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => openEditModal(proj)}
-                                title={t("portfolio.edit_project")}
-                                className="p-1.5 rounded-tile text-muted hover:text-brand hover:bg-line-soft transition cursor-pointer"
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteProject(proj.id)}
-                                title={t("portfolio.delete_project")}
-                                className="p-1.5 rounded-tile text-muted hover:text-danger hover:bg-danger-faint transition cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Title & Description */}
-                          <div>
-                            <h3 className="text-base font-semibold text-ink hover:text-brand transition">
-                              {proj.title}
-                            </h3>
-                            <p className="text-xs text-muted mt-1.5 leading-relaxed">
-                              {proj.description}
-                            </p>
-                          </div>
-
-                          {/* Team & Role Pill */}
-                          {proj.role_description && (
-                            <div className="bg-surface-2 rounded-tile p-2.5 border border-line text-caption text-ink-soft">
-                              <span className="font-semibold text-ink">{t("portfolio.team_role")}: </span>
-                              <span>{proj.role_description} ({proj.team_name} · Team of {proj.team_size})</span>
-                            </div>
-                          )}
-
-                          {/* Tech Stack Chips */}
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {proj.tech_stack.map((tech, idx) => (
-                              <span
-                                key={idx}
-                                className="text-caption font-medium px-2 py-0.5 bg-line-soft text-ink-soft rounded-tile border border-line"
-                              >
-                                {tech}
-                              </span>
-                            ))}
-                          </div>
-
-                          {/* Trainer Verification Box */}
-                          {proj.trainer_verified && (
-                            <div className="bg-success-faint border border-success-line rounded-card p-3 text-caption space-y-1">
-                              <div className="flex items-center justify-between text-success font-semibold">
-                                <span className="flex items-center gap-1">
-                                  <ShieldCheck className="w-3.5 h-3.5" />
-                                  <span>{t("portfolio.verified_badge")}</span>
-                                </span>
-                                <span>Score: {proj.score_percent}%</span>
-                              </div>
-                              {proj.trainer_feedback && (
-                                <p className="text-success italic">
-                                  &ldquo;{proj.trainer_feedback}&rdquo; — {proj.trainer_name}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Action Links */}
-                        <div className="flex items-center gap-3 pt-3 border-t border-line">
-                          <a
-                            href={proj.github_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-line-soft hover:bg-line text-ink text-xs font-semibold rounded-card transition"
-                          >
-                            <FolderGit2 className="w-4 h-4" />
-                            <span>{t("portfolio.github_repo")}</span>
-                          </a>
-
-                          {proj.live_demo_url && (
-                            <a
-                              href={proj.live_demo_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-teal hover:bg-teal-hover text-white text-xs font-semibold rounded-card shadow-card transition"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                              <span>{t("portfolio.live_demo")}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Verified Technical Skills Section */}
-              <div className="bg-white rounded-card border border-line p-6 shadow-card space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-semibold text-ink flex items-center gap-2">
-                    <Award className="w-5 h-5 text-brand" />
-                    <span>{t("portfolio.verified_skills")}</span>
-                  </h3>
-                  <span className="text-xs text-muted font-medium">
-                    {data.verified_skills.length} {language === "ta" ? "சரிபார்க்கப்பட்ட திறன்கள்" : "Verified Badges"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {data.verified_skills.map((skill) => (
-                    <div
-                      key={skill.id}
-                      className="border border-line rounded-card p-4 bg-surface-2 flex items-start justify-between gap-3"
-                    >
-                      <div>
-                        <div className="text-xs font-semibold text-ink">{skill.skill_name}</div>
-                        <div className="text-caption text-muted mt-0.5">{skill.category}</div>
-                        <div className="text-caption text-success font-medium mt-2 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>{t("portfolio.verified_by")} {skill.verified_by}</span>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-warning-soft text-warning border border-warning-line">
-                          {skill.level}
-                        </span>
-                        <span className="text-caption text-subtle font-semibold">
-                          {skill.problems_solved} {t("portfolio.problems_solved_count")}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Certifications Section */}
-              <div className="bg-white rounded-card border border-line p-6 shadow-card space-y-4">
-                <h3 className="text-base font-semibold text-ink flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-success" />
-                  <span>{t("portfolio.certifications")}</span>
-                </h3>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {data.certifications.map((cert, idx) => (
-                    <div
-                      key={idx}
-                      className="border border-line rounded-card p-4 bg-white hover:border-line-strong transition shadow-card flex flex-col justify-between space-y-3"
-                    >
-                      <div>
-                        <div className="text-xs font-semibold text-ink leading-snug">{cert.title}</div>
-                        <div className="text-caption text-muted mt-1">{cert.issuer}</div>
-                      </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-line-soft">
-                        <span className="text-caption font-semibold text-muted">{cert.status}</span>
-                        <span className="text-caption font-semibold text-brand">{cert.score}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Add / Edit Project Modal */}
-          {isModalOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overflow-y-auto">
-              <div className="bg-white rounded-card border border-line max-w-xl w-full p-6 shadow-pop relative my-8">
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="absolute top-5 right-5 p-1 rounded-tile text-muted hover:text-ink hover:bg-line-soft transition cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-
-                <h3 className="text-lg font-semibold text-ink mb-1">
-                  {editingProject ? t("portfolio.modal_edit_title") : t("portfolio.modal_title")}
-                </h3>
-                <p className="text-xs text-muted mb-5">
-                  {language === "ta"
-                    ? "திட்டப்பணி தகவல்களை உள்ளிட்டு சேமிக்கவும். இது வேலைவாய்ப்பு செல் மதிப்பாய்வு செய்யப்படும்."
-                    : "Enter project specifications and repository URLs to update your verified portfolio."}
-                </p>
-
-                {formError && (
-                  <div className="mb-4 p-3 rounded-card bg-danger-faint border border-danger-line text-xs text-danger">
-                    {formError}
-                  </div>
-                )}
-
-                <form onSubmit={handleSaveProject} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-ink mb-1">
-                      {t("portfolio.form_title")} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formTitle}
-                      onChange={(e) => setFormTitle(e.target.value)}
-                      placeholder="e.g. Smart City Traffic Optimizer"
-                      className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block font-semibold text-ink mb-1">
-                        {t("portfolio.form_category")}
-                      </label>
-                      <select
-                        value={formCategory}
-                        onChange={(e) => setFormCategory(e.target.value)}
-                        className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs bg-white"
-                      >
-                        <option value="machine_learning">Machine Learning & AI</option>
-                        <option value="fullstack">Full-Stack Web</option>
-                        <option value="iot">IoT & Embedded Systems</option>
-                        <option value="cloud">Cloud & DevOps</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-ink mb-1">
-                        {language === "ta" ? "குழு அளவு" : "Team Size"}
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="10"
-                        value={formTeamSize}
-                        onChange={(e) => setFormTeamSize(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1">
-                      {t("portfolio.form_desc")} *
-                    </label>
-                    <textarea
-                      rows={3}
-                      required
-                      value={formDescription}
-                      onChange={(e) => setFormDescription(e.target.value)}
-                      placeholder="Explain problem statement, architecture, dataset, and engineering outcomes..."
-                      className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1">
-                      {t("portfolio.form_role")}
-                    </label>
-                    <input
-                      type="text"
-                      value={formRole}
-                      onChange={(e) => setFormRole(e.target.value)}
-                      placeholder="e.g. Lead Developer, Backend API & Model Training"
-                      className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1">
-                      {t("portfolio.form_stack")}
-                    </label>
-                    <input
-                      type="text"
-                      value={formTechStack}
-                      onChange={(e) => setFormTechStack(e.target.value)}
-                      placeholder="e.g. Python, FastAPI, React, Docker, Postgres"
-                      className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block font-semibold text-ink mb-1">
-                        {t("portfolio.form_github")} *
-                      </label>
-                      <input
-                        type="url"
-                        required
-                        value={formGithubUrl}
-                        onChange={(e) => setFormGithubUrl(e.target.value)}
-                        placeholder="https://github.com/priya-r/my-project"
-                        className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-ink mb-1">
-                        {t("portfolio.form_demo")}
-                      </label>
-                      <input
-                        type="url"
-                        value={formLiveDemoUrl}
-                        onChange={(e) => setFormLiveDemoUrl(e.target.value)}
-                        placeholder="https://my-demo.example.com"
-                        className="w-full px-3 py-2 rounded-card border border-line-strong focus:outline-none focus:border-brand text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2">
-                    <input
-                      type="checkbox"
-                      id="feat_check"
-                      checked={formIsFeatured}
-                      onChange={(e) => setFormIsFeatured(e.target.checked)}
-                      className="rounded border-line-strong text-brand focus:ring-0 cursor-pointer"
-                    />
-                    <label htmlFor="feat_check" className="text-xs text-ink font-semibold cursor-pointer">
-                      {language === "ta" ? "சிறப்பு திட்டப்பணியாக முன்னிலைப்படுத்து" : "Mark as Featured Project on Top Banner"}
-                    </label>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-3 pt-4 border-t border-line">
-                    <button
-                      type="button"
-                      onClick={() => setIsModalOpen(false)}
-                      className="px-4 py-2 rounded-card border border-line-strong text-ink-soft hover:bg-line-soft font-semibold text-xs transition cursor-pointer"
-                    >
-                      {t("portfolio.form_cancel")}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="px-5 py-2 rounded-card bg-brand hover:bg-brand-hover text-white font-semibold text-xs shadow-card transition cursor-pointer disabled:opacity-50"
-                    >
-                      {isSubmitting ? t("portfolio.saving") : t("portfolio.form_save")}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          )}
+      }}>
+        <Field label="Profile photo" hint="PNG, JPEG or WebP up to 2 MB"><input name="photo" type="file" className="w-full" accept={imageTypes}/></Field>
+        <Field label="Professional bio"><textarea className={textArea} rows={4} name="bio" defaultValue={s.bio || ""} maxLength={800}/></Field>
+        <Field label="GitHub profile"><Input type="url" name="github" placeholder="https://github.com/…" defaultValue={s.github || ""}/></Field>
+        <Field label="LinkedIn profile"><Input type="url" name="linkedin" placeholder="https://www.linkedin.com/in/…" defaultValue={s.linkedin || ""}/></Field>
+        <Field label="Self-reported skills" hint="Separate skills with commas"><Input name="skills" defaultValue={s.skills.join(", ")}/></Field>
+        <Button type="submit" disabled={busy}>Save Profile</Button>
+      </form>}
+      {(panel === "new" || (panel === "edit" && project)) && <Editor project={panel === "new" ? undefined : project} busy={busy} submit={form => run(async () => {
+        const saved = await saveProject(form, panel === "new" ? undefined : project);
+        setProjectId(saved.id);
+        setCategory("");
+        open("view");
+        await load();
+        if (saved.error) setError("Project saved. Check your images in Edit Project. " + message(saved.error));
+      })}/>}
+      {panel === "view" && project && <>
+        <div className="flex flex-wrap gap-2">
+          {(!project.assigned || project.team_id) && <Button variant="secondary" size="sm" onClick={() => open("edit")}><Pencil size={14}/>Edit Project</Button>}
+          {!project.assigned && <Button variant="ghost" size="sm" className="text-danger" onClick={() => open("delete")}>Delete Project</Button>}
         </div>
-      </AppShell>
-    </RoleGuard>
-  );
+        <ProjectDetails project={project}/>
+        {!project.trainer_verified && project.review_state !== "pending" && (ready ?
+          <form className="space-y-3" onSubmit={event => {
+            event.preventDefault();
+            const evidence = new FormData(event.currentTarget).get("evidence");
+            void run(async () => {
+              await fetchApi(projectUrl + "/submit", {method:"POST",body:JSON.stringify({evidence})});
+              await load();
+            });
+          }}>
+            <Field label="Evidence for your trainer" hint="Describe your work and include supporting links or commit references.">
+              <textarea name="evidence" required minLength={3} maxLength={4000} className={textArea}/>
+            </Field>
+            <Button disabled={busy} type="submit">Submit for Verification</Button>
+          </form> : <p>Complete your assigned Sprint Board tasks before submitting project evidence.</p>)}
+      </>}
+      {panel === "delete" && project && <>
+        <p>Delete {project.title} and its images from your portfolio? This cannot be undone.</p>
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => open("view")}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => run(async () => {
+            await fetchApi(projectUrl,{method:"DELETE"});
+            await load();
+            open();
+          })}>Confirm Delete</Button>
+        </div>
+      </>}
+      {panel === "preview" && preview && <>
+        {previewingSelection && <Button variant="secondary" onClick={() => open("share")}>Back to sharing</Button>}
+        <PublicView data={preview}/>
+      </>}
+      {panel === "share" && <>
+        {!sharing.allowed ? <p>Public sharing is off. Manage public portfolio consent in <Link href="/student/settings#consent" className="text-brand underline">My Data &amp; Consent</Link>.</p> : <>
+          <p>Anyone with the link can see your name, program, bio, professional links, skills, badges, earned certificates and selected projects, including thumbnails and links. Changes appear automatically.</p>
+          <p className="text-label text-muted">Check your descriptions and images for private information. Scores, feedback, team names and screenshots stay private.</p>
+          <fieldset className="space-y-2"><legend className="font-semibold mb-1">Public projects</legend>
+            {projects.map(p => <label className="flex gap-2 items-center" key={p.id}>
+              <input type="checkbox" checked={selected.includes(p.id)} onChange={event => setSelected(event.target.checked ? [...selected,p.id] : selected.filter(id => id !== p.id))}/>{p.title}
+            </label>)}
+            {!projects.length && <p>No projects yet.</p>}
+          </fieldset>
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="secondary" disabled={busy} onClick={() => displayPreview(selected)}>Preview selection</Button>
+            <Button disabled={busy} onClick={() => run(async () => {
+              await fetchApi(base + "/share",{method:"POST",body:JSON.stringify({projects:selected})});
+              setCopied(false);
+              await load();
+            })}>{url ? "Replace public link" : "Create public link"}</Button>
+          </div>
+          {url && <div className="border-t border-line pt-3 space-y-3">
+            <Field label="Current public link" hint="Replacing the link disables the previous one."><Input readOnly value={url} onFocus={e => e.target.select()}/></Field>
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="secondary" disabled={busy} onClick={() => run(async () => {await navigator.clipboard.writeText(url);setCopied(true);})}>{copied ? "Copied" : "Copy link"}</Button>
+              <Button variant="danger" disabled={busy} onClick={() => run(async () => {
+                await fetchApi(base + "/share",{method:"DELETE"});
+                await load();
+                setSelected([]);
+              })}>Revoke link</Button>
+            </div>
+          </div>}
+        </>}
+      </>}
+      {warning}
+    </Dialog>}
+  </div>;
+}
+
+export default function PortfolioPage() {
+  return <RoleGuard allowedRoles={["student"]}><AppShell pageTitle="Student Portfolio"><Workspace/></AppShell></RoleGuard>;
 }

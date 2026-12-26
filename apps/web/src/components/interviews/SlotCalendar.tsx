@@ -26,7 +26,7 @@ export function SlotCalendar({ slots, busyId, onBook, t, locale }: {
   const [picked, setPicked] = useState<string | null>(null);
 
   const today = new Date();
-  const thisMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const thisMonth = new Date(first.getFullYear(), first.getMonth(), 1);
   const lastSlot = slots.length ? new Date(slots[slots.length - 1].starts_at) : today;
   const lastMonth = new Date(lastSlot.getFullYear(), lastSlot.getMonth(), 1);
 
@@ -37,15 +37,19 @@ export function SlotCalendar({ slots, busyId, onBook, t, locale }: {
   while (cells.length % 7) cells.push(null);
   const weekdays = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: "narrow" }));
 
-  const list = picked ? byDay[picked] || [] : slots.slice(0, 8);
+  const list = picked ? byDay[picked] || [] : slots.filter(slot => {
+    const date = new Date(slot.starts_at);
+    return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
+  });
 
   return (
-    <div className="space-y-3" data-testid="slot-calendar">
+    <div className="grid gap-5 sm:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]" data-testid="slot-calendar">
+      <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} disabled={month <= thisMonth}
+        <button type="button" onClick={() => { setPicked(null); setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1)); }} disabled={month <= thisMonth}
           className="p-1 rounded-tile hover:bg-line-soft disabled:opacity-30" aria-label={t("interviews.prev_month")}><ChevronLeft className="w-4 h-4" /></button>
         <span className="text-xs font-semibold text-ink" data-testid="calendar-month">{month.toLocaleDateString(locale, { month: "long", year: "numeric" })}</span>
-        <button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} disabled={month >= lastMonth}
+        <button type="button" onClick={() => { setPicked(null); setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1)); }} disabled={month >= lastMonth}
           className="p-1 rounded-tile hover:bg-line-soft disabled:opacity-30" aria-label={t("interviews.next_month")}><ChevronRight className="w-4 h-4" /></button>
       </div>
       <div className="grid grid-cols-7 gap-1 text-center" role="grid" aria-label={t("interviews.calendar")}>
@@ -71,7 +75,9 @@ export function SlotCalendar({ slots, busyId, onBook, t, locale }: {
         {(["technical", "hr", "ai_coding"] as const).map((rt) => <span key={rt} className="inline-flex items-center gap-1"><span className={`w-2 h-2 rounded-full ${TYPE_DOT[rt]}`} />{t(`interviews.type_${rt}`)}</span>)}
       </div>
 
-      <div className="text-caption font-semibold text-muted" data-testid="slot-list-title">
+      </div>
+      <div className="space-y-2 sm:max-h-96 sm:overflow-y-auto sm:pr-1">
+      <div className="text-xs font-semibold text-muted" data-testid="slot-list-title">
         {picked ? new Date(`${picked}T00:00:00`).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" }) : t("interviews.next_slots")}
       </div>
       {list.length === 0 ? (
@@ -95,6 +101,7 @@ export function SlotCalendar({ slots, busyId, onBook, t, locale }: {
           {s.blocked_reason && <p className="text-caption text-warning" data-testid={`blocked-${s.id}`}>{s.blocked_reason}</p>}
         </div>
       ))}
+      </div>
     </div>
   );
 }

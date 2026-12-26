@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+"""In the guest: offer loopback applications to the preview gateway, and report which preview ports are in use."""
+import asyncio
+import json
+import re
+
+PORTS = (80, 3000, 5173, 5000, 8000, 8080, 8501, 9001, 9090, 30080)
+
+
+async def copy(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    finally:
+        writer.close()
+
+
+def handler(port):
+    async def handle(reader, writer):
+        for host in ("127.0.0.1", "::1"):
+            try:
+                up_reader, up_writer = await asyncio.open_connection(host, port)
+                break
+            except OSError:
+                continue
+        else:
+            writer.close()
+            return
+        await asyncio.gather(copy(reader, up_writer), copy(up_reader, writer))
+    return handle
+
+
+async def report(reader, writer):
+    open_ports = set()
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        with open(table) as f:
+            open_ports |= {int(m[1], 16) for m in re.finditer(r"^\s*\d+: [0-9A-F]+:([0-9A-F]{4}) \S+ 0A ", f.read(), re.M)}
+    writer.write(json.dumps([p for p in PORTS if p in open_ports]).encode())
+    await writer.drain()
+    writer.close()
+
+
+async def main():
+    servers = [await asyncio.start_server(handler(p), "0.0.0.0", p + 10000) for p in PORTS]
+    servers.append(await asyncio.start_server(report, "0.0.0.0", 18999))
+    await asyncio.gather(*(s.serve_forever() for s in servers))
+
+
+asyncio.run(main())

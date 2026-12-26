@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { loginAs } from "./helpers/auth";
+import { bearer, loginAs } from "./helpers/auth";
 
 /** S16 DPDP: a minor asks, the parent (fresh OTP sign-in) approves; notices in Tamil; role guards.
  *  Demo: Vinoth S (17, vinoth.s@demo.edu) and his mother Selvi S (mobile 9876543216). Re-seed before a re-run. */
@@ -10,7 +10,8 @@ test.describe.serial("S16 DPDP: consent for minors", () => {
   test("a minor asks; the parent approves and declines on the Consent page", async ({ page }) => {
     await loginAs(page, "student", VINOTH);
     await page.goto("/student/privacy");
-    await expect(page.getByRole("heading", { level: 1, name: "My data & consent" })).toBeVisible();
+    await expect(page).toHaveURL(/student\/settings#consent/);
+    await expect(page.getByRole("heading", { name: "My Data & Consent" })).toBeVisible();
     await expect(page.getByTestId("purpose-ai_hints").getByTestId("purpose-state")).toHaveText("Requested");
     await expect(page.getByTestId("ask-parent")).toContainText("under 18");
     await page.getByTestId("grant-recordings").click();
@@ -28,6 +29,21 @@ test.describe.serial("S16 DPDP: consent for minors", () => {
     await child.getByTestId("decline-recordings").click();
     await expect(child.getByTestId("purpose-recordings").getByTestId("purpose-state")).toHaveText("Off");
     await expect(child.getByTestId("purpose-ai_hints")).toContainText("Anthropic");   // the notice says where questions go
+  });
+
+  test("withdrawing approved AI consent restricts Study Buddy again", async ({ page }) => {
+    const { token } = await loginAs(page, "student", VINOTH);
+    await page.goto("/student/settings");
+    await page.getByTestId("withdraw-ai_hints").click();
+    await expect(page.getByTestId("purpose-ai_hints").getByTestId("purpose-state")).toHaveText("Off");
+    await page.reload();
+    await expect(page.getByTestId("purpose-ai_hints").getByTestId("purpose-state")).toHaveText("Off");
+    const api = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
+    const blocked = await page.request.post(api + "/student/buddy/ask", {
+      headers: bearer(token), data: { question: "What is a linked list?" },
+    });
+    expect(blocked.status()).toBe(403);
+    expect((await blocked.json()).detail.code).toBe("parental_consent_required");
   });
 
   test("supports the Tamil toggle", async ({ page }) => {

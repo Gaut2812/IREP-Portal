@@ -13,6 +13,7 @@ from core.database import get_db
 from core.security import TokenPayload
 from models.schema import Batch, DriveRound, Event, MockDrive, PracticeTest, Student, Trainer
 from services import drives as svc
+from services.cohort_naming import group_names
 from services.audit import record_audit
 from services.interviews import ROUND_LABEL, rubric_config
 from services.notifications import notify_user
@@ -59,13 +60,13 @@ def _summary(db: Session, d: MockDrive, e: Event, batches: dict, lang: str) -> d
 def list_drives(lang: str = "en", current_user: TokenPayload = Depends(student_records), db: Session = Depends(get_db)):
     rows = db.execute(select(MockDrive, Event).join(Event, Event.id == MockDrive.event_id)
                       .where(MockDrive.college_id == current_user.college_id).order_by(Event.starts_at.desc())).all()
-    batches = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == current_user.college_id)).all())
+    batches = group_names(db, Batch.college_id == current_user.college_id)
     return {"drives": [_summary(db, d, e, batches, lang) for d, e in rows]}
 
 
 def _detail(db: Session, d: MockDrive, lang: str) -> dict:
     e = db.get(Event, d.event_id)
-    batches = dict(db.execute(select(Batch.id, Batch.name).where(Batch.college_id == d.college_id)).all())
+    batches = group_names(db, Batch.college_id == d.college_id)
     tests = dict(db.execute(select(PracticeTest.id, PracticeTest.title).where(PracticeTest.college_id == d.college_id,
                                                                             PracticeTest.status == "published")).all())
     trainers = svc.batch_trainers(db, d.college_id, d.batch_id)

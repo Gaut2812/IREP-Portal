@@ -1,0 +1,6 @@
+global: {scrape_interval: 15s, evaluation_interval: 15s}
+rule_files: [alerts.yml]
+scrape_configs:
+  - job_name: irep-labs
+    authorization: {credentials_file: /etc/prometheus/manager.key}   # the value of IREP_WORKSPACE_KEY, chmod 644 inside a 700 folder
+    static_configs: [{targets: ["manager:19841"]}]

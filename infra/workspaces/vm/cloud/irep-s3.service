@@ -1,0 +1,11 @@
+[Unit]
+Description=S3 object storage (SeaweedFS)
+After=network.target
+[Service]
+User=lab
+StateDirectory=irep-s3
+Environment="HTTP_PROXY=" "HTTPS_PROXY="
+ExecStart=/usr/local/bin/weed server -dir=/var/lib/irep-s3 -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.volumeSizeLimitMB=128 -volume.max=40 -master.telemetry=false -volume.port=9340 -filer.port=9341 -s3 -s3.port=8333 -s3.config=/opt/irep/s3.json
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

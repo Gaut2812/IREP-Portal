@@ -12,6 +12,7 @@ test.describe("Screen 34: Discussion Groups (/student/discussions)", () => {
     const groupsResponse = page.waitForResponse(r => r.url().endsWith("/student/discussions/groups"));
     const infoResponse = page.waitForResponse(r => r.url().endsWith("/groups/grp_doubts/info"));
     await page.goto("/student/discussions");
+    await page.getByTestId("open-info").click();
     const [groups, details] = await Promise.all([groupsResponse, infoResponse]);
     expect(groups.status()).toBe(200);
     expect(details.status()).toBe(200);
@@ -30,14 +31,15 @@ test.describe("Screen 34: Discussion Groups (/student/discussions)", () => {
     const convo = page.getByTestId("conversation");
     await expect(convo).toContainText("Track Doubts · ML");
     await expect(convo).toContainText("Moderated by Arun K. & Meena S.");
-    await expect(convo).toContainText(`${info.online} online`);
+    await expect(convo).not.toContainText(" online");
     await expect(convo).toContainText("Post code as snippets");
     await expect(convo).toContainText("Marked as answer");
     await expect(convo).toContainText("X_scaled = scaler.fit_transform(X)");
 
     await expect(page.getByTestId("group-info")).toContainText(`${info.students} students`);
     await expect(page.getByTestId("group-info")).toContainText(`${info.doubts_answered} doubts answered`);
-    await expect(page.getByTestId("top-helpers")).toContainText(`${info.top_helpers[0].name} · ${info.top_helpers[0].answers} answers`);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByTestId("group-info")).not.toBeVisible();
 
     // post a doubt with a code snippet
     await page.getByTestId("message-input").fill("Why does my XGBoost model overfit?");
@@ -72,7 +74,7 @@ test.describe("Screen 34: Discussion Groups (/student/discussions)", () => {
     await page.goto("/student/discussions");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByText("My groups")).toBeVisible();
-    await expect(page.getByText("Top helpers")).toBeVisible();
+    await expect(page.getByText("Top helpers")).toHaveCount(0);
   });
 
   test("blocks the parent role", async ({ page }) => {

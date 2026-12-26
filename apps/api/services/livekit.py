@@ -60,14 +60,20 @@ def join_token(session: SessionItem, meeting: LiveMeeting, user: User, role: str
                now: Optional[datetime.datetime] = None) -> str:
     """Token for one person in one class. Trainers moderate and share; students get
     camera and mic, and screen share only when the trainer granted it. It expires after 10 minutes, so a
-    token kept by someone the trainer then removed stops working soon (the webhook removes them meanwhile)."""
+    token kept by someone the trainer then removed stops working soon (the webhook removes them meanwhile). An interview
+    token never outlives the interview."""
+    now = now or datetime.datetime.now()
+    ttl = int(JOIN_TOKEN_TTL.total_seconds())
+    if session.interview_id:
+        end = session.scheduled_end or session.scheduled_start + datetime.timedelta(minutes=session.duration_min)
+        ttl = max(1, min(ttl, int((end - now).total_seconds())))
     is_trainer = role == "trainer"
-    sources = STUDENT_SOURCES + SHARE_SOURCES if is_trainer or user.id in (meeting.share_grants or []) else STUDENT_SOURCES
+    sources = STUDENT_SOURCES + SHARE_SOURCES if is_trainer or session.interview_id or user.id in (meeting.share_grants or []) else STUDENT_SOURCES
     video = {"room": meeting.external_meeting_id, "roomJoin": True, "canSubscribe": True, "canPublish": True,
              "canPublishData": True, "canPublishSources": sources, "roomAdmin": is_trainer}
     metadata = {"role": "trainer" if is_trainer else "student", "initials": user.avatar_initials or ""}
     return _jwt({"sub": user.id, "name": user.name, "video": video, "metadata": json.dumps(metadata)},
-                int(JOIN_TOKEN_TTL.total_seconds()))
+                ttl)
 
 
 def _admin_token(room: str, *, create: bool = False) -> str:

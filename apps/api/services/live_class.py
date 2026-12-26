@@ -107,26 +107,10 @@ class LiveKitAdapter(LiveClassAdapter):
 
     def join_url(self, meeting_id, user_id, full_name, role):
         return None
-class OpenViduAdapter(LiveClassAdapter):
-    """Self-hosted OpenVidu Meet (services/openvidu.py). The room is created at the first join, and each person
-    gets their own member link from the join route; there is no shared URL."""
-    name = "openvidu"
-
-    def create_meeting(self, session: SessionItem) -> str:
-        from services.openvidu import PENDING
-        return f"{PENDING}{session.id}"[:128]   # no network call here: viewing the page must not create rooms
-
-    def join_url(self, meeting_id, user_id, full_name, role):
-        return None
-
-
 def get_live_adapter(provider: Optional[str] = None) -> LiveClassAdapter:
     name = (
         provider or getattr(settings, "LIVE_CLASS_ADAPTER", None) or "fake"
     ).lower()
-
-    if name == "openvidu":
-        return OpenViduAdapter()
 
     if name == "teams":
         return TeamsAdapter()
@@ -223,7 +207,7 @@ def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime
                   meeting: Optional[LiveMeeting] = None) -> dict:
     q = select(JoinEvent.event, JoinEvent.at, JoinEvent.participant_sid).where(JoinEvent.session_id == session.id,
                                                                                JoinEvent.user_id == user_id)
-    if meeting is not None and meeting.provider in ("teams", "livekit", "openvidu"):
+    if meeting is not None and meeting.provider in ("teams", "livekit"):
         q = q.where(JoinEvent.source == meeting.provider)   # a join click is not attendance; the provider's record is
     events = [tuple(e) for e in db.execute(q).all()]
     start, end = session_window(session, meeting)
@@ -246,6 +230,9 @@ def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime
 def finalize_session(db: Session, session: SessionItem, meeting: Optional[LiveMeeting], now: datetime.datetime) -> Dict[str, int]:
     """Meeting ended: compute presence for every student in the batch and upsert
     attendance (Present at >= 75% of scheduled time). Manual overrides win."""
+    if session.interview_id:
+        from services.interview_rooms import finish
+        return finish(db, session, meeting, now)
     from core.security import PLATFORM_TENANT
     from services.training_scope import batch_students
     if session.college_id == PLATFORM_TENANT:
@@ -289,6 +276,12 @@ def class_member(db: Session, session: SessionItem, user_id: str) -> Optional[Us
     user = db.get(User, user_id) if user_id else None
     if user is None:
         return None
+    if session.interview_id:                  # a private interview room: only its student and trainer
+        from models.schema import Interview
+        interview = db.get(Interview, session.interview_id)
+        student = db.get(Student, interview.student_id) if interview else None
+        trainer = db.get(Trainer, interview.trainer_id) if interview else None
+        return user if user.id in {p.user_id for p in (student, trainer) if p} else None
     role = normalize_role(user.role)
     if role == "student":
         student = db.scalar(select(Student).where(Student.user_id == user.id, Student.college_id == user.college_id))
@@ -379,7 +372,7 @@ def ensure_meeting(db: Session, session: SessionItem) -> LiveMeeting:
         adapter = get_live_adapter()
         m = LiveMeeting(id=f"lm_{session.id}"[:64], college_id=session.college_id, session_id=session.id,
                         provider=adapter.name, external_meeting_id=adapter.create_meeting(session), flow_steps=[],
-                        unmatched_attendees=[])
+                        unmatched_attendees=[], is_recording=adapter.name == "fake")
         db.add(m)
         db.flush()
         if adapter.name == "teams":

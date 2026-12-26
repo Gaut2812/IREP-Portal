@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import ProjectHome from "@/features/labs/projects/ProjectHome";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
@@ -119,7 +120,9 @@ export default function LegacyVirtualLabs() {
 
   return (
     <RoleGuard allowedRoles={["student"]}>
-      <AppShell pageTitle={t("labs.title")}>
+      <AppShell pageTitle="Virtual Lab">
+        <ProjectHome />
+        <h2 className="mt-8 mb-4 text-heading font-semibold">Practice labs &amp; sessions</h2>
         <div className="space-y-6 max-w-7xl mx-auto" data-testid="virtual-labs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2" role="tablist">

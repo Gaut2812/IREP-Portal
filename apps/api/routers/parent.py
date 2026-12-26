@@ -102,12 +102,19 @@ def get_parent_portfolio(
 ):
     college_id = current_user.college_id
     student = get_child_for_parent(current_user, db, child_id)
+    from services.consent import is_granted
+    from services.readiness import latest_snapshot
+    from services.sprint_board import build_board
+    from models.schema import College, Team, TeamMember, Sprint
+
+    if not is_granted(db, student.id, "parent_data_processing"):
+        raise HTTPException(status_code=403, detail="Consent is required to view this portfolio.")
     ward_name = get_user_name(db, student.user_id, "Student")
     ward_branch = "Sem " + str(student.semester) + " · " + student.branch
 
     # Query the child's projects inside this tenant
     projects = db.execute(
-        select(StudentProject).filter_by(college_id=college_id, student_id=student.id)
+        select(StudentProject).filter_by(college_id=college_id, student_id=student.id).order_by(StudentProject.created_at.desc(), StudentProject.id)
     ).scalars().all()
 
     formatted_projects = []
@@ -130,8 +137,9 @@ def get_parent_portfolio(
             "live_demo_url": p.live_demo_url,
             "github_url": p.github_url,
             "status": p.status,
-            "score_percent": p.score_percent,
-            "trainer_feedback": p.trainer_feedback,
+            "trainer_verified": p.trainer_verified,
+            "score_percent": p.score_percent if p.trainer_verified else None,
+            "trainer_feedback": p.trainer_feedback if p.trainer_verified else None,
             "is_featured": p.is_featured
         })
 
@@ -139,52 +147,52 @@ def get_parent_portfolio(
     from routers.events import next_demo_day_for_parent
     demo_day_info = next_demo_day_for_parent(db, current_user, student, lang)
 
+    college = db.get(College, student.college_id)
+    snapshot = latest_snapshot(db, student)
+    band = snapshot.band if snapshot else None
+    # Only the linked team's aggregate progress, using the board's calculation.
+    team = db.scalar(select(Team).join(TeamMember).join(Sprint, Sprint.team_id == Team.id).where(
+        TeamMember.student_id == student.id, Sprint.status == "active"
+    ).order_by(Sprint.created_at.desc(), Sprint.id).limit(1))
+    milestone = None
+    if team:
+        board = build_board(db, team, viewer_student_id=student.id)
+        sprint, metrics = board["sprint"], board["metrics"]
+        milestone = {
+            "sprint_name": f"Sprint {sprint['number']} of {sprint['total']}",
+            "active_project": team.project_title,
+            "progress_percent": metrics["progress_pct"],
+            "completed_points": metrics["points_done"],
+            "total_points": metrics["points_total"],
+            "status_text": sprint["status"].title(),
+            "deadline": f"Week {sprint['ends_week']}",
+            "build_status": board["build"]["status"].title() if board["build"] else None,
+        }
+    reviewed = next((p for p in projects if p.trainer_verified and p.trainer_feedback), None)
+    skills = db.scalars(select(StudentSkill).filter_by(college_id=student.college_id, student_id=student.id))
     return {
         "ward": {
             "name": ward_name,
             "details": ward_branch,
-            "college": "Demo Engineering College",
-            "readiness_score": student.readiness_score,
-            "readiness_band": student.readiness_band if lang == "en" else BAND_TA.get(student.readiness_band, student.readiness_band)
+            "college": college.name if college else None,
+            "readiness_score": snapshot.score if snapshot else None,
+            "readiness_band": band if lang == "en" else BAND_TA.get(band, band),
         },
-        "milestone_progress": {
-            "sprint_name": "Sprint 2 of 3",
-            "active_project": "Clinic Appointment & Token System",
-            "progress_percent": 58,
-            "completed_points": 21,
-            "total_points": 36,
-            "status_text": "On Track" if lang == "en" else "சரியான பாதையில் உள்ளது",
-            "deadline": "Week 8 Capstone Deadline",
-            "build_status": "Passing · Deployed to Staging"
-        },
+        "milestone_progress": milestone,
         "featured_projects": formatted_projects,
         "mentor_evaluation": {
-            "trainer_name": "Arun Kumar",
-            "title": "Lead Software Architecture Trainer",
-            "remark": "Priya has taken an admirable leadership role in both the Crop Price Predictor and Clinic Appointment projects. Her code passes all automated unit tests, and she collaborates exceptionally well with her engineering peers." if lang == "en" else "பயிர் விலை கணிப்பு மற்றும் கிளினிக் நியமனத் திட்டங்கள் இரண்டிலும் பிரியா பாராட்டத்தக்க தலைமைப் பாத்திரத்தை வகித்துள்ளார். இவரது குறியீடு அனைத்து தானியங்கு சோதனைகளையும் கடந்துள்ளதுடன், சக பொறியாளர்களுடன் மிகச் சிறப்பாக இணைந்து செயல்படுகிறார்."
-        },
+            "trainer_name": reviewed.trainer_name,
+            "title": reviewed.title,
+            "remark": reviewed.trainer_feedback,
+        } if reviewed else None,
         "demo_day_invitation": demo_day_info,
         "practical_skills": [
-            {
-                "skill": "Full-Stack Web Development",
-                "tamil_label": "முழுமையான வலைப்பயன்பாட்டு உருவாக்கம்",
-                "description": "Able to design and build complete web applications with modern frontend and backend databases.",
-                "level": "Proficient"
-            },
-            {
-                "skill": "Machine Learning & AI Modeling",
-                "tamil_label": "இயந்திரக் கற்றல் மற்றும் AI மாடலிங்",
-                "description": "Applies predictive algorithms to solve real-world agricultural and business forecasting problems.",
-                "level": "Advanced"
-            },
-            {
-                "skill": "API & Database Architecture",
-                "tamil_label": "API மற்றும் தரவுத்தள வடிவமைப்பு",
-                "description": "Designs high-speed, secure data pipelines and structured PostgreSQL storage.",
-                "level": "Proficient"
-            }
-        ]
+            {"skill": skill.skill_name, "tamil_label": skill.skill_name,
+             "description": skill.category, "level": skill.level}
+            for skill in skills
+        ],
     }
+
 
 @router.post("/portfolio/rsvp")
 def submit_portfolio_rsvp(

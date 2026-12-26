@@ -1,0 +1,30 @@
+#!/bin/bash
+# Container entry point: the bridge for the lab screens, then the environment's own program.
+#   start vm | code | lab | ui
+here=/opt/irep-lab
+[ "$1" = vm ] || export PYTHONPATH=$here/py
+(while :; do /usr/local/bin/python $here/bridge.py; sleep 1; done) &
+unset BRIDGE_TOKEN
+[ "$1" = vm ] && exec irep-vm
+if [ "$1" = lab ]; then
+  # A Run All button in the notebook toolbar. A student's own setting wins.
+  panel="$HOME/.jupyter/lab/user-settings/@jupyterlab/notebook-extension/panel.jupyterlab-settings"
+  [ -e "$panel" ] || { mkdir -p "$(dirname "$panel")" && cp $here/panel.json "$panel"; }
+  # The image sets Agg, which is right for scripts and jobs: they have no window. Without it a notebook kernel chooses
+  # its inline backend, so that plt.show() puts the chart into the notebook.
+  unset MPLBACKEND
+  export PYTHONSTARTUP=$here/notebook.py
+  # Do not ask students about Jupyter news.
+  news="$HOME/.jupyter/lab/user-settings/@jupyterlab/apputils-extension/notification.jupyterlab-settings"
+  [ -e "$news" ] || { mkdir -p "$(dirname "$news")" && echo '{"fetchNews": "false", "checkForUpdates": false}' > "$news"; }
+fi
+[ "$1" = ui ] || exec irep-start "$1"
+# No editor server: these labs have their own screen, which saves about 200 MB per student.
+mkdir -p "$HOME/.cache" "$TMPDIR"
+find "$TMPDIR" -mindepth 1 -delete 2>/dev/null
+cd /workspace
+if [ -L node_modules ] && [ "$(readlink node_modules)" = /opt/web/node_modules ]; then rm node_modules; fi
+[ -e .venv ] || { cp -a /opt/venv-template .venv.new && mv .venv.new .venv; }
+(while :; do irep-relay; sleep 1; done) >/dev/null 2>&1 &
+if [ -x /usr/sbin/mariadbd ]; then exec $here/databases; fi
+exec sleep infinity

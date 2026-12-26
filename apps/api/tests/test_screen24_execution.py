@@ -218,7 +218,7 @@ def test_hidden_results_dedicated_allowlist_model(db, student_user, stub_judge0_
     assert res["status"] == "Accepted"
     assert res["tests_passed"] == 18
     assert res["tests_total"] == 18
-    assert "18 / 18 hidden tests passed" in res["message"]
+    assert "18 / 18 tests passed" in res["message"]
 
     # Allowlist rule: only sample cases appear in 'cases' list
     assert len(res["cases"]) == 2

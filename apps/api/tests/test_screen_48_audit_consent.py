@@ -86,12 +86,14 @@ def _drain():
 
 @pytest.mark.link("L38")
 def test_trail_is_filtered_paged_and_read_only(support_session):
-    client.post("/api/v1/consent", json={"purpose": "sms_alerts", "status": "granted"}, headers=RAMESH)   # makes a fresh row
+    # Priya is an adult. Only she can grant her optional SMS permission.
+    created = client.post("/api/v1/consent", json={"purpose": "sms_alerts", "status": "granted"}, headers=PRIYA)
+    assert created.status_code == 201
     r = client.get("/api/v1/admin/audit?college_id=col_demo_001&action=consent.&page_size=5", headers=STAFF).json()
     assert r["total"] >= 1 and len(r["items"]) <= 5
     assert all(i["action"].startswith("consent.") and i["college_id"] == "col_demo_001" for i in r["items"])
     newest = r["items"][0]
-    assert newest["action"] == "consent.recorded" and newest["actor_name"] == "Mr. Ramesh K"
+    assert newest["action"] == "consent.recorded" and newest["actor_name"] == "Priya R"
     page2 = client.get("/api/v1/admin/audit?college_id=col_demo_001&page=2&page_size=5", headers=STAFF).json()
     assert {i["id"] for i in page2["items"]}.isdisjoint({i["id"] for i in r["items"]}) or r["total"] <= 5
     # no write/delete endpoint exists for the trail

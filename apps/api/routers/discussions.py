@@ -16,12 +16,13 @@ from models.schema import (
     DiscussionGroup, GroupMessage, GroupMember, MessageReaction, MessageReport, User, College, TrainerDirectThread,
     Student, ParentStudent, Batch, BatchTrainer, Trainer,
 )
-from services.chat_policy import can_message
+from services.chat_policy import assigned_contacts, can_message, student_thread_id
+from services.chat_content import ChatContent, message_content, reply_previews, download
 from services.moderation import REASONS as MOD_REASONS, check_text
 from services.notifications import notify_user
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
-from services.discussion_access import eligible_recipients, group_memberships
+from services.discussion_access import eligible_moderators, eligible_recipients, group_memberships, sync_discussion_groups
 from services.training_scope import assigned_batches, batch_students
 
 router = APIRouter(tags=["Discussion Groups"])
@@ -32,10 +33,8 @@ EDIT_WINDOW_MIN = 15          # a sent message can be edited for this long
 REACTIONS = ("👍", "❤️", "😂", "😮", "🙏", "👏")     # one reaction per person per message, as in WhatsApp
 
 
-class MessageIn(BaseModel):
+class MessageIn(ChatContent):
     message_text: str = Field(min_length=1, max_length=4000)
-    code_snippet: Optional[str] = Field(default=None, max_length=8000)
-    client_message_id: Optional[uuid.UUID] = None
 
 
 class EditIn(BaseModel):
@@ -96,6 +95,7 @@ def _serialize(db: Session, msgs, user: TokenPayload) -> list:
     now = datetime.datetime.utcnow()
     reported = set(db.execute(select(MessageReport.message_id).where(MessageReport.message_id.in_(ids), MessageReport.reporter_user_id == user.sub)).scalars().all())
     out = []
+    parents = reply_previews(db, GroupMessage, msgs)
     for m in msgs:
         is_mine = m.sender_user_id == user.sub
         gone = m.is_removed or m.deleted_at is not None
@@ -103,6 +103,8 @@ def _serialize(db: Session, msgs, user: TokenPayload) -> list:
         out.append({
             "id": m.id, "sender_name": m.sender_name, "sender_role": m.sender_role, "sender_initials": m.sender_initials,
             "is_mine": is_mine,
+            "reply": None if gone else parents.get((m.group_id, m.reply_to_id)),
+            "attachment_name": None if gone else m.attachment_name,
             "message_text": ("This message was removed by a moderator." if m.is_removed
                              else "This message was deleted." if m.deleted_at else m.message_text),
             "code_snippet": None if gone else m.code_snippet, "is_removed": m.is_removed,
@@ -121,6 +123,7 @@ def _serialize(db: Session, msgs, user: TokenPayload) -> list:
 
 
 class GroupIn(BaseModel):
+    announcements: bool = False
     name: str = Field(min_length=1, max_length=128)
     batch_id: str = Field(min_length=1, max_length=64)
 
@@ -134,15 +137,19 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     if not batch:
         raise HTTPException(status_code=404, detail="Assigned batch not found")
     cid = batch.college_id
-    name = req.name.strip()
+    name = " ".join(req.name.split())
     if not name:
         raise HTTPException(status_code=422, detail="Enter a group name")
+    names = db.scalars(select(DiscussionGroup.name).where(DiscussionGroup.batch_id == batch.id))
+    if any(" ".join(other.split()).casefold() == name.casefold() for other in names):
+        raise HTTPException(409, "This learning group already has a chat with that name")
     students = db.scalars(batch_students().with_only_columns(Student.user_id)
                           .where(Student.batch_id == batch.id)).all()
     if not students:
         raise HTTPException(status_code=422, detail="This batch has no active students")
     group = DiscussionGroup(id=f"grp_{uuid.uuid4().hex}", college_id=cid, name=name, batch_id=batch.id,
-                            kind="batch", moderators=(current_user.name or "Trainer")[:255],
+                            kind="announcements" if req.announcements else "batch", is_locked_announcement=req.announcements,
+                            moderators=(current_user.name or "Trainer")[:255],
                             members_count=len(students) + 1, online_count=0)
     db.add(group)
     db.flush()
@@ -157,17 +164,20 @@ def create_group(req: GroupIn, current_user: TokenPayload = Depends(require_role
     for uid in students:
         notify_user(db, uid, "New discussion group", name, kind="info", link="/student/discussions")
     db.commit()
+    for uid in students:
+        publish_sync(f"inbox:{uid}", {"type": "refresh"})
     return {"id": group_id}
 
 
 @router.get("/student/discussions/groups")
 def list_groups(current_user: TokenPayload = Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
+    sync_discussion_groups(db, current_user)
     rows = db.execute(group_memberships(db, current_user)).all()
     order = ["batch", "track_doubts", "daily_dsa", "team", "announcements", "gd"]
     out = []
     for g, m in sorted(rows, key=lambda r: (order.index(r[0].kind) if r[0].kind in order else 99, r[0].name)):
         last = db.execute(select(GroupMessage).where(GroupMessage.group_id == g.id, GroupMessage.is_removed.is_(False),
-                                                     GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc())).scalars().first()
+                                                     GroupMessage.deleted_at.is_(None)).order_by(GroupMessage.created_at.desc(), GroupMessage.id.desc()).limit(1)).scalars().first()
         unread_q = select(func.count(GroupMessage.id)).where(GroupMessage.group_id == g.id, GroupMessage.sender_user_id != current_user.sub, GroupMessage.is_removed.is_(False), GroupMessage.deleted_at.is_(None))
         if m.last_read_at:
             unread_q = unread_q.where(GroupMessage.created_at > m.last_read_at)
@@ -175,13 +185,15 @@ def list_groups(current_user: TokenPayload = Depends(require_role(GROUP_ROLES)),
             "id": g.id, "name": g.name, "kind": g.kind, "icon": g.icon, "is_locked": g.is_locked_announcement,
             "unread": db.execute(unread_q).scalar_one(),
             "preview": (f"{last.sender_name.split(' ')[0]}: {last.message_text[:60]}" if last else ""),
+            "last_at": last.created_at.isoformat() + "Z" if last else None,
             "my_role": m.role,
         })
     return {"groups": out}
 
 
 @router.get("/groups/{group_id}/messages")
-def get_messages(group_id: str, after: Optional[str] = None, current_user: TokenPayload = Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
+def get_messages(group_id: str, after: Optional[str] = None, current_user: TokenPayload = Depends(require_role(GROUP_ROLES)),
+                 db: Session = Depends(get_db), before: Optional[str] = None):
     g, m = _membership(db, group_id, current_user)
     q = select(GroupMessage).where(GroupMessage.group_id == g.id)
     if after:
@@ -192,28 +204,35 @@ def get_messages(group_id: str, after: Optional[str] = None, current_user: Token
         if since.tzinfo:
             since = since.astimezone(datetime.timezone.utc).replace(tzinfo=None)
         q = q.where(GroupMessage.created_at > since)
-    msgs = db.execute(q.order_by(GroupMessage.created_at.desc()).limit(60)).scalars().all()[::-1]
+    if before:
+        cursor = db.get(GroupMessage, before)
+        if not cursor or cursor.group_id != g.id:
+            raise HTTPException(404, "Message not found")
+        q = q.where((GroupMessage.created_at < cursor.created_at) |
+                    ((GroupMessage.created_at == cursor.created_at) & (GroupMessage.id < cursor.id)))
+    page = db.scalars(q.order_by(GroupMessage.created_at.desc(), GroupMessage.id.desc()).limit(61)).all()
+    msgs = page[:60][::-1]
     now = datetime.datetime.utcnow()
     newest_other = max((x.created_at for x in msgs if x.sender_user_id != current_user.sub), default=None)
     read_something_new = newest_other is not None and (m.last_read_at is None or newest_other > m.last_read_at)
-    if read_something_new:
+    if read_something_new and not before:
         db.execute(update(GroupMember).where(
             GroupMember.id == m.id,
             (GroupMember.last_read_at.is_(None) | (GroupMember.last_read_at < newest_other)),
         ).values(last_read_at=newest_other))
     m.last_seen_at = now
     db.commit()
-    if read_something_new:
+    if read_something_new and not before:
         publish_sync(f"group:{g.id}", {"type": "read", "group_id": g.id})
     mods = db.execute(select(User.name).join(GroupMember, GroupMember.user_id == User.id).where(GroupMember.group_id == g.id, GroupMember.role == "moderator").order_by(User.name)).scalars().all()   # stable order on every database
     muted = bool(m.muted_until and m.muted_until > now)
-    can_post = not muted and (not g.is_locked_announcement or m.role == "moderator")
+    can_post = not muted and (not g.is_locked_announcement or (current_user.role == "trainer" and m.role == "moderator"))
     return {
         "group": {"id": g.id, "name": g.name, "kind": g.kind, "icon": g.icon, "is_locked": g.is_locked_announcement, "pinned_note": g.pinned_note,
                   "moderators": [n.replace("Arun Kumar", "Arun K.").replace("Meena S", "Meena S.") for n in mods]},
         "me": {"role": m.role, "can_post": can_post, "muted_until": m.muted_until.isoformat() if muted else None},
         "reactions": list(REACTIONS), "edit_window_min": EDIT_WINDOW_MIN,
-        "messages": _serialize(db, msgs, current_user),
+        "messages": _serialize(db, msgs, current_user), "has_more": len(page) > 60,
     }
 
 
@@ -251,6 +270,10 @@ def group_info(group_id: str, current_user: TokenPayload = Depends(require_role(
 
 @router.post("/groups/{group_id}/messages")
 def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
+    g, m = _membership(db, group_id, current_user)
+    # The scanner writes its own audit transaction on rejection. Scan before
+    # serializing sends, otherwise SQLite would block that transaction.
+    content = message_content(db, GroupMessage, g.id, req, current_user, g.college_id)
     db.execute(update(DiscussionGroup).where(DiscussionGroup.id == group_id).values(id=DiscussionGroup.id))
     g, m = _membership(db, group_id, current_user)
     message_text = req.message_text.strip()
@@ -263,7 +286,7 @@ def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Dep
         if db.get(GroupMessage, msg_id):
             return {"success": True, "message_id": msg_id}
     now = datetime.datetime.utcnow()
-    if g.is_locked_announcement and m.role != "moderator":
+    if g.is_locked_announcement and (current_user.role != "trainer" or m.role != "moderator"):
         raise HTTPException(status_code=403, detail="This is an announcement-only group. Students can read and react.")
     if m.muted_until and m.muted_until > now:
         raise HTTPException(status_code=403, detail="A moderator has muted you in this group for now.")
@@ -280,11 +303,13 @@ def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Dep
     role = "Trainer" if normalize_role(current_user.role) == "trainer" else "Student"
     msg = GroupMessage(id=msg_id, college_id=g.college_id, group_id=g.id, sender_user_id=user.id,
                        sender_name=user.name, sender_role=role, sender_initials=user.avatar_initials, message_text=message_text,
-                       code_snippet=(req.code_snippet or "").rstrip() or None, timestamp_str=datetime.datetime.now().strftime("%I:%M %p").lstrip("0"),
+                       **content,
+                       timestamp_str=datetime.datetime.now().strftime("%I:%M %p").lstrip("0"),
                        reactions_count=0)
     db.add(msg)
     m.last_seen_at = now
-    for uid, recipient_role in eligible_recipients(db, g):
+    recipients = eligible_recipients(db, g)
+    for uid, recipient_role in recipients:
         if uid != user.id:
             link = "/trainer/messages" if recipient_role == "trainer" else "/student/discussions"
             notify_user(db, uid, "New group message", kind="message", link=link)
@@ -292,9 +317,11 @@ def post_message(group_id: str, req: MessageIn, current_user: TokenPayload = Dep
         db.flush()
         db.add(MessageReport(id=f"rep_{uuid.uuid4().hex[:14]}", college_id=g.college_id, message_id=msg.id, group_id=g.id,
                              reporter_user_id="system", reason=f"Auto-flag: '{verdict[1]}'", status="open"))
-        for uid in db.execute(select(GroupMember.user_id).filter_by(group_id=g.id, role="moderator")).scalars().all():
-            notify_user(db, uid, f"Message flagged in {g.name}", f"Contains '{verdict[1]}'", kind="approval", link="/trainer/messages", college_id=g.college_id)
+        for uid in eligible_moderators(db, g):
+            notify_user(db, uid, f"Message flagged in {g.name}", f"Contains '{verdict[1]}'", kind="approval", link="/trainer/messages")
     db.commit()
+    for uid, _ in recipients:
+        publish_sync(f"inbox:{uid}", {"type": "refresh"})
     publish_sync(f"group:{g.id}", {"type": "message", "group_id": g.id, "message_id": msg.id})
     return {"success": True, "message_id": msg.id}
 
@@ -305,6 +332,12 @@ def _message_for(db: Session, message_id: str, user: TokenPayload):
         raise HTTPException(status_code=404, detail="Message not found")
     g, m = _membership(db, msg.group_id, user)
     return msg, g, m
+
+
+@router.get("/messages/{message_id}/attachment")
+def group_attachment(message_id: str, user=Depends(require_role(GROUP_ROLES)), db: Session = Depends(get_db)):
+    msg, _, _ = _message_for(db, message_id, user)
+    return download(msg)
 
 
 @router.post("/messages/{message_id}/react")
@@ -396,8 +429,8 @@ def report(message_id: str, req: ReportIn, current_user: TokenPayload = Depends(
     rep = MessageReport(id=f"rep_{uuid.uuid4().hex[:14]}", college_id=g.college_id, message_id=msg.id, group_id=g.id,
                         reporter_user_id=current_user.sub, reason=req.reason.strip(), status="open")
     db.add(rep)
-    for uid in db.execute(select(GroupMember.user_id).filter_by(group_id=g.id, role="moderator")).scalars().all():
-        notify_user(db, uid, f"Message reported in {g.name}", req.reason, kind="approval", link="/trainer/messages", college_id=g.college_id)
+    for uid in eligible_moderators(db, g):
+        notify_user(db, uid, f"Message reported in {g.name}", req.reason, kind="approval", link="/trainer/messages")
     record_audit(db, current_user, "group.report", "group_message", msg.id, {"reason": req.reason})
     db.commit()
     return {"success": True, "report_id": rep.id}
@@ -406,7 +439,29 @@ def report(message_id: str, req: ReportIn, current_user: TokenPayload = Depends(
 @router.post("/threads")
 def create_thread(req: ThreadIn, current_user: TokenPayload = Depends(require_role(["student", "trainer", "parent", "college_admin"])), db: Session = Depends(get_db)):
     """One-to-one threads obey the messaging policy at the API, not just in the UI."""
-    other = db.execute(select(User).filter_by(id=req.to_user_id, college_id=current_user.college_id)).scalar_one_or_none()
+    other = db.get(User, req.to_user_id)
+    if other and {normalize_role(current_user.role), normalize_role(other.role)} == {"student", "trainer"}:
+        trainer_id, student_id = ((current_user.sub, other.id) if current_user.role == "trainer"
+                                  else (other.id, current_user.sub))
+        if other.id not in assigned_contacts(db, current_user, other.id):
+            raise HTTPException(403, "Choose a currently assigned trainer or student")
+        db.execute(update(User).where(User.id == student_id).values(id=User.id))
+        if other.id not in assigned_contacts(db, current_user, other.id):
+            raise HTTPException(403, "The trainer assignment has changed")
+        thread = db.scalar(select(TrainerDirectThread).filter_by(
+            trainer_user_id=trainer_id, contact_user_id=student_id, contact_category="Students"))
+        if not thread:
+            contact = db.get(User, student_id)
+            thread = TrainerDirectThread(
+                id=student_thread_id(trainer_id, student_id), college_id=contact.college_id,
+                trainer_user_id=trainer_id, contact_user_id=contact.id, contact_name=contact.name,
+                contact_category="Students", contact_role_chip="Student", avatar_initials=contact.avatar_initials,
+                pref_language="Prefers English", last_message_time="")
+            db.add(thread)
+        db.commit()
+        return {"success": True, "thread_id": thread.id}
+    if other and other.college_id != current_user.college_id:
+        other = None
     if not other:
         raise HTTPException(status_code=404, detail="User not found")
     ok, why = can_message(current_user.role, other.role)
@@ -461,7 +516,7 @@ def run_retention(current_user: TokenPayload = Depends(require_role(["college_ad
 @router.websocket("/ws/groups/{group_id}")
 async def group_socket(websocket: WebSocket, group_id: str, token: Optional[str] = None):
     payload = websocket_user(token)          # local or Keycloak token, and still active
-    if not payload:
+    if not payload or payload.role not in GROUP_ROLES:
         await websocket.close(code=4401)
         return
     db = SessionLocal()

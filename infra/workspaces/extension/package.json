@@ -1,0 +1,31 @@
+{
+  "name": "irep-runner",
+  "displayName": "IREP Runner",
+  "description": "Save, run and stop the current file in the integrated terminal.",
+  "publisher": "irep",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.95.0" },
+  "main": "./extension.js",
+  "extensionKind": ["workspace"],
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "irep.run", "title": "Run File", "category": "IREP", "icon": "$(play)" },
+      { "command": "irep.runArgs", "title": "Run File with Arguments...", "category": "IREP", "icon": "$(run-all)" },
+      { "command": "irep.stop", "title": "Stop Running Program", "category": "IREP", "icon": "$(debug-stop)" }
+    ],
+    "taskDefinitions": [{ "type": "irep", "properties": { "file": { "type": "string" } } }],
+    "keybindings": [
+      { "command": "irep.run", "key": "ctrl+f5", "when": "!inDebugMode && editorIsOpen" },
+      { "command": "irep.run", "key": "ctrl+alt+n", "when": "editorIsOpen" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "irep.run", "group": "0_irep@1", "when": "resourceScheme != output" },
+        { "command": "irep.runArgs", "group": "0_irep@2", "when": "resourceScheme != output" }
+      ],
+      "editor/title": [{ "command": "irep.stop", "group": "navigation@-100", "when": "irep.running" }],
+      "explorer/context": [{ "command": "irep.run", "group": "navigation@50", "when": "!explorerResourceIsFolder" }]
+    }
+  }
+}

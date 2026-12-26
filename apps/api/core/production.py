@@ -77,14 +77,9 @@ def problems(settings) -> List[str]:
 
     # live classes
     live = settings.LIVE_CLASS_ADAPTER.lower()
-    if live not in ("teams", "bbb", "livekit", "openvidu") and "live_classes" not in demo:
-        out.append("LIVE_CLASS_ADAPTER must be teams, livekit, openvidu (or bbb). Until one is set up, add live_classes to "
+    if live not in ("teams", "bbb", "livekit") and "live_classes" not in demo:
+        out.append("LIVE_CLASS_ADAPTER must be livekit (or teams, bbb). Until one is set up, add live_classes to "
                    "ALLOW_DEMO_ADAPTERS to keep the in-portal classroom without video.")
-    if live == "openvidu":
-        if settings.OPENVIDU_MEET_API_KEY in ("", "meet-api-key") or len(settings.OPENVIDU_MEET_API_KEY) < 24:
-            out.append("LIVE_CLASS_ADAPTER=openvidu needs the deployment's real OPENVIDU_MEET_API_KEY (24+ characters; docs/deploy/OPENVIDU.md).")
-        if not (settings.OPENVIDU_MEET_PUBLIC_URL or settings.OPENVIDU_MEET_API_URL).startswith("https://"):
-            out.append("OPENVIDU_MEET_PUBLIC_URL must be an https:// address in production (browsers block camera and mic otherwise).")
     if live == "bbb" and settings.BBB_SECRET in ("", "bbb_demo_secret_2026"):
         out.append("LIVE_CLASS_ADAPTER=bbb needs the real BBB_URL and BBB_SECRET.")
     if live == "livekit":
@@ -118,6 +113,8 @@ def problems(settings) -> List[str]:
     # files and background work
     if settings.STORAGE_ADAPTER.lower() != "local":
         out.append("STORAGE_ADAPTER must be local for now (the S3 adapter is an interface only, see services/storage.py).")
+    from services import workspace_provider  # Late, because it reads the settings of this module's caller.
+    out += workspace_provider.problems()
     if settings.OUTBOX_RUNNER != "celery":
         out.append("OUTBOX_RUNNER must be celery (the worker container drains the outbox).")
     if local_utc_offset() != COLLEGE_UTC_OFFSET:

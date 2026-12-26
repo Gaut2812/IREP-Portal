@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: irep-app }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: irep-app } }
+  template:
+    metadata: { labels: { app: irep-app } }
+    spec:
+      containers:
+        - name: web
+          image: irep-app:1
+          imagePullPolicy: Never # Built on this machine with Docker.
+          ports: [{ containerPort: 8000 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: irep-app }
+spec:
+  type: NodePort
+  selector: { app: irep-app }
+  ports: [{ port: 8000, nodePort: 30080 }]

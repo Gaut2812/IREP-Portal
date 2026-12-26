@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <description>Edit this job, or make your own.</description>
+  <builders>
+    <hudson.tasks.Shell><command>echo "Building in $(pwd)"; test $((2 + 2)) -eq 4 &amp;&amp; echo "Tests passed"</command></hudson.tasks.Shell>
+  </builders>
+</project>

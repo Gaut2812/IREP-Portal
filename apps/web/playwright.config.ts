@@ -42,7 +42,7 @@ export default defineConfig({
       env: { IREP_PLAYWRIGHT: "1", OTP_IP_REQUESTS_PER_WINDOW: "100000", OTP_IP_VERIFY_FAILS_PER_WINDOW: "100000", LOGIN_IP_FAILS_PER_WINDOW: "100000" },
     },
     {
-      command: `pnpm start --port ${webUrl.port || "3000"}`,
+      command: `node node_modules/next/dist/bin/next start --port ${webUrl.port || "3000"}`,
       url: webUrl.origin,
       reuseExistingServer: !isolatedServers,
       timeout: 60000,

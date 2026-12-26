@@ -15,7 +15,7 @@ from typing import Dict, List, Optional
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from models.schema import ReadinessConfig, ReadinessSnapshot, SessionAttendance, SkillScore, Student
+from models.schema import ReadinessConfig, ReadinessSnapshot, SessionAttendance, SessionItem, SkillScore, Student
 
 DEFAULT_WEIGHTS: Dict[str, float] = {
     "dsa": 0.25,
@@ -35,7 +35,11 @@ SKILL_LABELS: Dict[str, Dict[str, str]] = {
     "future_skills": {"en": "Future Skills: AI engineering", "ta": "எதிர்காலத் திறன்கள்: AI பொறியியல்", "color": "orange"},
     "communication": {"en": "Communication", "ta": "தொடர்புத் திறன்", "color": "blue"},
 }
-COMPONENT_LABELS = {**{k: v for k, v in SKILL_LABELS.items()}, "attendance": {"en": "Attendance", "ta": "வருகை", "color": "green"}}
+# Approved lab assignments (student workspaces). Not in DEFAULT_WEIGHTS: it counts only after an administrator gives it a
+# weight for a college (set_lab_weight).
+PRACTICALS = "virtual_labs"
+COMPONENT_LABELS = {**{k: v for k, v in SKILL_LABELS.items()}, PRACTICALS: {"en": "Virtual lab assignments", "ta": "மெய்நிகர் ஆய்வகப் பணிகள்", "color": "purple"},
+                    "attendance": {"en": "Attendance", "ta": "வருகை", "color": "green"}}
 
 
 def get_config(db: Session, college_id: str) -> ReadinessConfig:
@@ -78,12 +82,16 @@ def compute_score(skills: Dict[str, int], attendance_pct: int, weights: Dict[str
     return int(round(total))
 
 
+def latest_snapshot_query(student):
+    """Use the same published snapshot in individual views and aggregate reports."""
+    return (select(ReadinessSnapshot)
+            .where(ReadinessSnapshot.student_id == student.id, ReadinessSnapshot.college_id == student.college_id)
+            .order_by(ReadinessSnapshot.snapshot_date.desc(), ReadinessSnapshot.created_at.desc(),
+                      ReadinessSnapshot.id.desc()).limit(1))
+
+
 def latest_snapshot(db: Session, student: Student) -> Optional[ReadinessSnapshot]:
-    return db.execute(
-        select(ReadinessSnapshot)
-        .filter_by(student_id=student.id, college_id=student.college_id)
-        .order_by(ReadinessSnapshot.snapshot_date.desc(), ReadinessSnapshot.created_at.desc())
-    ).scalars().first()
+    return db.scalar(latest_snapshot_query(student))
 
 
 def student_skills(db: Session, student: Student) -> Dict[str, int]:
@@ -111,6 +119,55 @@ def lab_assessment_pcts(db: Session, student: Student) -> List[float]:
     return list(latest.values())
 
 
+def practical_marks(db: Session, student: Student) -> List[int]:
+    """One mark per lab assignment: the newest version, once the trainer has approved it. Lab assessments (above) are other
+    records and count in the cloud skill, so nothing counts twice."""
+    from models.schema import LabPracticalWork
+    rows = db.execute(select(LabPracticalWork.practical_id, LabPracticalWork.status, LabPracticalWork.marks)
+                      .where(LabPracticalWork.student_id == student.id, LabPracticalWork.college_id == student.college_id,
+                             LabPracticalWork.version > 0).order_by(LabPracticalWork.version)).all()
+    last = {key: (status, marks) for key, status, marks in rows}
+    return [marks for status, marks in last.values() if status in ("Approved", "Completed") and marks is not None]
+
+
+def rebalance(weights: Dict[str, float], share: float) -> Dict[str, float]:
+    """Give the lab assignments this share and scale the other parts, so that the sum stays 1."""
+    others = {k: v for k, v in weights.items() if k != PRACTICALS}
+    total = sum(others.values()) or 1
+    out = {k: round(v / total * (1 - share), 6) for k, v in others.items()}
+    return {**out, PRACTICALS: share} if share else out
+
+
+def scoring_inputs(db: Session, student: Student, cfg: ReadinessConfig):
+    """The skills and weights of one student. Without an approved lab assignment the other parts carry the full weight, so
+    that a new student neither loses points nor waits for a score."""
+    weights = cfg.weights or DEFAULT_WEIGHTS
+    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))
+    if PRACTICALS in weights:
+        marks = practical_marks(db, student)
+        if marks:
+            skills = {**skills, PRACTICALS: int(round(sum(marks) / len(marks)))}
+        else:
+            weights = rebalance(weights, 0)
+    return skills, weights
+
+
+def set_lab_weight(db: Session, user, college_id: str, share: float) -> ReadinessConfig:
+    """An administrator's decision, recorded with the old and new weights. Published snapshots keep their own weights."""
+    from services.audit import record_audit
+    cfg = get_config(db, college_id)
+    before = dict(cfg.weights or DEFAULT_WEIGHTS)
+    if share == before.get(PRACTICALS, 0):
+        return cfg
+    if cfg not in db:
+        db.add(cfg)
+    cfg.weights = rebalance(before, share)
+    cfg.version = (cfg.version or 1) + 1
+    record_audit(db, user, "readiness.lab_weight_set", "readiness_config", cfg.id,
+                 {"share": share, "before": before, "after": cfg.weights, "version": cfg.version}, college_id=college_id)
+    return cfg
+
+
 def with_lab_assessments(skills: Dict[str, int], pcts: List[float]) -> Dict[str, int]:
     if not pcts:
         return skills
@@ -123,14 +180,12 @@ def with_lab_assessments(skills: Dict[str, int], pcts: List[float]) -> Dict[str,
 def has_complete_inputs(db: Session, student: Student, cfg: Optional[ReadinessConfig] = None) -> bool:
     """Apply the existing readiness disclosure evidence requirements to new calculations."""
     config = cfg or get_config(db, student.college_id)
-    weights = config.weights or DEFAULT_WEIGHTS
-    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))   # what compute_snapshot scores (L34)
+    skills, weights = scoring_inputs(db, student, config)   # what compute_snapshot scores (L34)
     if any(not 0 <= skills.get(key, -1) <= 100 for key in weights if key != "attendance"):
         return False
     return "attendance" not in weights or bool(db.scalar(
-        select(SessionAttendance.id).where(
+        eligible_marks().with_only_columns(SessionAttendance.id).where(
             SessionAttendance.student_id == student.id, SessionAttendance.college_id == student.college_id,
-            SessionAttendance.status.in_(["Present", "Absent", "Partial"]),
         ).limit(1)
     ))
 
@@ -143,20 +198,88 @@ def refresh_readiness(db: Session, student: Student, today: Optional[datetime.da
     return True
 
 
+def evaluated_readiness(student):
+    """A stored readiness score is reportable once the learner has a published snapshot."""
+    return (func.lower(student.readiness_band) != "not evaluated") & select(ReadinessSnapshot.id).where(
+        ReadinessSnapshot.student_id == student.id,
+        ReadinessSnapshot.college_id == student.college_id,
+    ).exists()
+
+
 DELTA_DAYS = 30
+
+
+ATTENDANCE_TARGET = 85  # Existing dashboard target, separate from readiness band thresholds.
+
+
+def eligible_marks():
+    return select(SessionAttendance).join(SessionItem, SessionItem.id == SessionAttendance.session_id).where(
+        SessionItem.status != "Cancelled", SessionItem.interview_id.is_(None),
+        SessionAttendance.status.in_(("Present", "Absent", "Partial")),
+    )
+
+
+def attendance_counts(db: Session, student: Student) -> tuple[int, int]:
+    """Same eligible register for dashboards, support decisions and scoring."""
+    rows = dict(db.execute(eligible_marks().with_only_columns(
+        SessionAttendance.status, func.count(SessionAttendance.id)
+    ).where(SessionAttendance.student_id == student.id, SessionAttendance.college_id == student.college_id)
+      .group_by(SessionAttendance.status)).all())
+    return rows.get("Present", 0), sum(rows.values())
+
+
+def register_percentage(db: Session, student: Student) -> Optional[float]:
+    present, total = attendance_counts(db, student)
+    return round(100 * present / total, 2) if total else None
+
+
+def roster_metrics(db: Session, students):
+    """Fetch published scores and eligible marks for an already authorized roster."""
+    from sqlalchemy import case
+    students = list(students)
+    if not students:
+        return {}, {}
+    ids = [s.id for s in students]
+    marks = eligible_marks().with_only_columns(
+        SessionAttendance.student_id, SessionAttendance.college_id,
+        func.sum(case((SessionAttendance.status == "Present", 1), else_=0)), func.count()
+    ).where(SessionAttendance.student_id.in_(ids)).group_by(SessionAttendance.student_id, SessionAttendance.college_id)
+    attendance = {(sid, cid): round(100 * present / total, 2) for sid, cid, present, total in db.execute(marks)}
+    snap = ReadinessSnapshot
+    rank = func.row_number().over(partition_by=(snap.student_id, snap.college_id), order_by=(
+        snap.snapshot_date.desc(), snap.created_at.desc(), snap.id.desc())).label("rank")
+    latest = select(snap.student_id, snap.college_id, snap.score, snap.band, rank).where(
+        snap.student_id.in_(ids)).subquery()
+    scores = {(r.student_id, r.college_id): (r.score, r.band) for r in db.execute(
+        select(latest).where(latest.c.rank == 1))}
+    return ({s.id: scores.get((s.id, s.college_id), (None, "Not evaluated")) for s in students},
+            {s.id: attendance.get((s.id, s.college_id)) for s in students})
+
+
+def group_metrics(db: Session, students):
+    from collections import defaultdict
+    from statistics import mean
+    scores, attendance = roster_metrics(db, students)
+    groups = defaultdict(list)
+    for student in students:
+        groups[student.batch_id].append(student.id)
+
+    def average(values):
+        available = [n for n in values if n is not None]
+        return mean(available) if available else None
+
+    return {bid: (len(ids), average(scores[i][0] for i in ids), average(attendance[i] for i in ids))
+            for bid, ids in groups.items()}
 
 
 def recompute_attendance(db: Session, student: Student) -> Optional[int]:
     """L34 attendance input: Present / (Present + Absent + Partial) over the register.
     Excused (approved leave, screen 43) is left out; trainer overrides count as finally
     marked. Returns None (and keeps the stored value) when nothing is marked yet."""
-    rows = dict(db.execute(select(SessionAttendance.status, func.count(SessionAttendance.id))
-                           .where(SessionAttendance.student_id == student.id, SessionAttendance.college_id == student.college_id)
-                           .group_by(SessionAttendance.status)).all())
-    marked = rows.get("Present", 0) + rows.get("Absent", 0) + rows.get("Partial", 0)
+    attended, marked = attendance_counts(db, student)
     if not marked:
         return None
-    pct = int(round(100 * rows.get("Present", 0) / marked))
+    pct = int(round(100 * attended / marked))
     student.attendance_pct = pct
     return pct
 
@@ -178,9 +301,8 @@ def compute_snapshot(db: Session, student: Student, snapshot_date: Optional[date
     One snapshot per student per day: a re-run the same day replaces it.
     The delta is against about a month ago ("+6 this month" on 12 and 15)."""
     cfg = get_config(db, student.college_id)
-    weights = cfg.weights or DEFAULT_WEIGHTS
     day = snapshot_date or datetime.date.today()
-    skills = with_lab_assessments(student_skills(db, student), lab_assessment_pcts(db, student))
+    skills, weights = scoring_inputs(db, student, cfg)
     breakdown = compute_breakdown(skills, student.attendance_pct, weights)
     score = int(round(sum(r["contribution"] for r in breakdown)))
     before = _month_ago_score(db, student, day)

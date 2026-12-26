@@ -2,3 +2,7 @@
 *.sh text eol=lf
 infra/prod/* text eol=lf
 infra/livekit/prod/** text eol=lf
+
+# Copied into Linux containers: a CRLF shebang makes them unrunnable.
+infra/workspaces/** text eol=lf
+apps/api/seed/lab_starters/** text eol=lf

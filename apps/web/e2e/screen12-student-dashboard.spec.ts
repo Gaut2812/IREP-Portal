@@ -3,7 +3,7 @@ import { loginAs } from "./helpers/auth";
 
 test.describe("Screen 12: Student Dashboard (/student)", () => {
   test("renders readiness, skills, week plan, project, upcoming and badges from the API", async ({ page }) => {
-    await loginAs(page, "student");
+    const { token } = await loginAs(page, "student");
     await page.goto("/student");
 
     const topBar = page.getByTestId("top-bar");
@@ -20,7 +20,12 @@ test.describe("Screen 12: Student Dashboard (/student)", () => {
     await expect(readiness).toContainText("Nearly Ready");
     await expect(readiness).toContainText("+6 this month");
     await expect(page.getByText("Problems solved")).toBeVisible();
-    await expect(page.getByText("92%")).toBeVisible();
+    const api = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
+    const { student } = await (await page.request.get(api + "/student/dashboard", {
+      headers: { Authorization: "Bearer " + token },
+    })).json();
+    const attendance = Number((100 * student.sessions_attended / student.sessions_total).toFixed(2));
+    await expect(page.getByTestId("attendance-tile")).toContainText(attendance + "%");
     await expect(page.getByText("Practice streak")).toBeVisible();
 
     // Row 2 skills + week plan

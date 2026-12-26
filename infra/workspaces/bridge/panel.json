@@ -1,0 +1,5 @@
+{
+  "toolbar": [
+    { "name": "irep-run-all", "command": "notebook:run-all-cells", "label": "Run All", "caption": "Run all cells", "rank": 31 }
+  ]
+}

@@ -21,22 +21,24 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await loginAs(page, "student");
   });
 
-  test("should render 3-column layout matching PDF 3 with problem statement, editor, and AI reviewer", async ({ page }) => {
+  test("problem and reviewer share the left pane beside the editor and results", async ({ page }) => {
     await page.goto("/student/coding/prob_connected_components");
 
-    // 1. Left column: problem statement & tags
     await expect(page.getByText("Number of Connected Components in an Undirected Graph")).toBeVisible();
     await expect(page.getByText("Medium")).toBeVisible();
     await expect(page.getByText("Union-Find")).toBeVisible();
     await expect(page.getByText("Week 8 · Pattern drill · 3 of 6 solved")).toBeVisible();
 
-    // 2. Middle column: editor & buttons
     await expect(page.getByRole("button", { name: /Run/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Submit/i })).toBeVisible();
     await expect(page.getByText("Test Results")).toBeVisible();
 
-    // 3. Right column: AI reviewer & trainer note
-    await expect(page.getByText("AI Code Reviewer")).toBeVisible();
+    const pane = page.getByTestId("problem-pane");
+    await expect(page.getByTestId("ai-reviewer")).toHaveCount(1);
+    await expect(pane.getByText("AI Code Reviewer")).toBeVisible();
+    const constraints = await pane.getByTestId("problem-constraints").boundingBox();
+    const reviewer = await pane.getByTestId("ai-reviewer").boundingBox();
+    expect(reviewer!.y).toBeGreaterThanOrEqual(constraints!.y + constraints!.height);
     // before "Analyze Code" the reviewer asks for a run: no canned review that fits only one problem
     await expect(page.getByTestId("review-empty")).toBeVisible();
     await expect(page.getByText("Trainer note")).toBeVisible();
@@ -44,6 +46,65 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     // the problem list opens from one place only (the switcher), not a second footer button
     await expect(page.getByTestId("browse-problems-footer-button")).toHaveCount(0);
     await expect(page.getByTestId("problem-switcher-button")).toBeVisible();
+  });
+
+  test("the workspace stays in view while reading feedback and resizing the lab", async ({ page }) => {
+    await page.goto("/student/coding/prob_connected_components");
+    const pane = page.getByTestId("problem-pane");
+    const workspace = page.getByTestId("coding-workspace");
+    const editor = page.getByTestId("editor-area");
+    const drawer = page.getByTestId("test-results-drawer");
+    const review = page.waitForResponse(r => r.url().endsWith("/prob_connected_components/review"));
+    await pane.getByTestId("run-ai-review-button").click();
+    const response = await review;
+    expect(response.ok()).toBeTruthy();
+    const feedback = await response.json();
+    await expect(pane.getByTestId("ai-good-practice")).toBeVisible();
+    await expect(pane).toContainText(feedback.try_next);
+    const stdout = "x".repeat(500);
+    await page.route("**/api/v1/student/coding/*/execute", route => route.fulfill({
+      json: { status: "Finished", stdout, stderr: "", compile_output: "", runtime_ms: 8, memory_mb: 14, driver: false },
+    }));
+    await page.getByTestId("tab-terminal").click();
+    await page.getByTestId("terminal-stdin").fill("Preserve my input");
+    await page.getByTestId("terminal-run").click();
+    await expect(page.getByTestId("terminal-stdout")).toHaveText(stdout);
+    const monaco = editor.locator(".monaco-editor").first();
+    await expect(monaco).toBeVisible();
+    for (const [width, height] of [[1440, 900], [1024, 680], [820, 1024], [390, 844], [320, 640], [1280, 720]]) {
+      await page.setViewportSize({ width, height });
+      const left = (await pane.boundingBox())!;
+      const right = (await workspace.boundingBox())!;
+      if (width >= 768) {
+        expect(right.width / (left.width + right.width)).toBeCloseTo(0.65, 2);
+        expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+      } else {
+        expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+      }
+      const area = (await editor.boundingBox())!;
+      expect(area.height).toBeGreaterThan(60);
+      await expect.poll(async () => {
+        const box = (await monaco.boundingBox())!;
+        return Math.max(Math.abs(box.width - area.width), Math.abs(box.height - area.height));
+      }).toBeLessThanOrEqual(1);
+      const terminal = (await page.getByTestId("terminal-output").boundingBox())!;
+      expect(Math.abs(terminal.width - area.width)).toBeLessThanOrEqual(1);
+      expect(right.width - terminal.width).toBeLessThanOrEqual(2);
+      expect(terminal.y + terminal.height).toBeLessThanOrEqual(height);
+      for (const region of [pane, workspace, drawer, page.getByTestId("terminal-stdout"), page.getByTestId("app-scroll")]) {
+        expect(await region.evaluate(el => el.scrollWidth - el.clientWidth), `overflow at ${width}`).toBeLessThanOrEqual(1);
+      }
+      expect(await page.getByTestId("app-scroll").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+      await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      // On the narrowest screen the note is taller than the pane, so its label is above the last scroll position.
+      await pane.getByText("Trainer note").scrollIntoViewIfNeeded();
+      await expect(pane.getByText("Trainer note")).toBeInViewport();
+      expect(await editor.boundingBox()).toEqual(area);
+      await pane.evaluate(el => { el.scrollTop = 0; });
+    }
+    await expect(page.getByTestId("terminal-stdin")).toHaveValue("Preserve my input");
+    await expect(page.getByTestId("terminal-stdout")).toHaveText(stdout);
+    await expect(pane).toContainText(feedback.try_next);
   });
 
   test("should allow running sample test cases and receiving runtime metrics", async ({ page }) => {
@@ -102,7 +163,7 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
   test("mock Judge0 contract displays the returned result without hidden cases", async ({ page }) => {
     await page.setExtraHTTPHeaders({ "X-Playwright-Providers": "contract" });
     // the starter is now an empty stub, so the solution comes from a saved draft (the editor keeps drafts per problem)
-    await page.addInitScript((code) => localStorage.setItem("irep_code:prob_connected_components:python", code), SOLUTION);
+    await page.addInitScript((code) => localStorage.setItem("irep_code:usr_priya_01:prob_connected_components:python", code), SOLUTION);
     await page.goto("/student/coding/prob_connected_components");
 
     const submitBtn = page.getByRole("button", { name: /Submit/i });
@@ -115,6 +176,8 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     expect(body.tests_passed).toBe(body.tests_total);
     expect(body.cases.length).toBeLessThan(body.tests_total);
     await expect(page.getByText(`${body.tests_total} / ${body.tests_total} hidden tests passed`)).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("result-summary")).toContainText(`${body.tests_total} / ${body.tests_total}`);
   });
 
   test("a failed submit or hint says so: never Accepted, never an invented hint", async ({ page }) => {
@@ -170,12 +233,16 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await expect(editor).toContainText("pass");
     await expect(editor).not.toContainText("seen = {}");                  // the reference answer is never shown
 
-    await page.evaluate(() => localStorage.setItem("irep_code:prob_two_sum:python", "# my draft\nclass Solution:\n    pass\n"));
+    await page.evaluate(() => localStorage.setItem("irep_code:other:prob_two_sum:python", "# private draft"));
+    await page.reload();
+    await expect(page.locator(".monaco-editor").first()).toContainText("def twoSum");
+    await expect(page.locator(".monaco-editor").first()).not.toContainText("# private draft");
+    await page.evaluate(() => localStorage.setItem("irep_code:usr_priya_01:prob_two_sum:python", "# my draft\nclass Solution:\n    pass\n"));
     await page.reload();
     await expect(page.locator(".monaco-editor").first()).toContainText("# my draft");
     await page.getByTestId("reset-code").click();
     await expect(page.locator(".monaco-editor").first()).toContainText("def twoSum");
-    expect(await page.evaluate(() => localStorage.getItem("irep_code:prob_two_sum:python"))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem("irep_code:usr_priya_01:prob_two_sum:python"))).toBeNull();
   });
 
   test("the terminal runs on my input and says plainly when no code runner is set up", async ({ page }) => {
@@ -197,7 +264,7 @@ test.describe("Screen 24 - Coding Lab (/student/coding/:problemId)", () => {
     await expect(page.locator(".monaco-editor").first()).toContainText("public class Main");
   });
 
-  test("full screen hides the problem and reviewer columns; Esc or the button brings them back", async ({ page }) => {
+  test("full screen hides the problem pane and restores it on exit", async ({ page }) => {
     await page.goto("/student/coding/prob_two_sum");
     await expect(page.getByText("AI Code Reviewer")).toBeVisible();
     await page.getByTestId("full-screen").click();

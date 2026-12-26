@@ -6,7 +6,7 @@ from sqlalchemy import create_engine,select
 from sqlalchemy.orm import Session
 from core.database import Base
 from core.security import TokenPayload
-from models.schema import College, User, Student, EmployerProfile, RecruitmentProfile, Notification
+from models.schema import Certificate, College, User, Student, EmployerProfile, RecruitmentProfile, Notification
 from services import recruitment as r
 
 @pytest.fixture(scope="session",autouse=True)
@@ -29,6 +29,19 @@ def test_recruitment_routing_and_consent():
         r.share(db,student,"Python, SQL",True)
         p=db.scalar(select(RecruitmentProfile));candidate_id=p.candidate_id
         assert r.profile_out(db,r.verified_employer(db,employer),p,db.get(Student,"s1"))["readiness"] is None
+        db.add_all([Certificate(id=state, student_id="s1",college_id="c1",title=state,status=state,
+                                issuer="Issuer",credential_id="secret",proof_key="private")
+                    for state in ["earned","pending_proof","revoked","rejected"]])
+        db.commit()
+        def view():
+            return r.profile_out(db,r.verified_employer(db,employer),p,db.get(Student,"s1"))
+        assert "certificates" not in view()
+        r.share(db,student,"Python, SQL",True,share_certificates=True)
+        shared = view()["certificates"]
+        assert [c["title"] for c in shared] == ["earned"]
+        assert "secret" not in str(shared) and "private" not in str(shared)
+        r.share(db,student,"Python, SQL",True,share_certificates=False)
+        assert "certificates" not in view()
         assert r.employer_summary(db,employer)["available_candidates"]==1
         rid=r.create_request(db,employer,candidate_id,"Intern","Demo role")
         assert r.employer_summary(db,employer)["awaiting_college"]==1

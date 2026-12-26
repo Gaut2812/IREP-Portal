@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { loginAs } from "./helpers/auth";
 
+// The browser simulation is off for real students. Build with NEXT_PUBLIC_LAB_SIMULATION=true, then set IREP_LAB_SIMULATION=1.
+test.skip(process.env.IREP_LAB_SIMULATION !== "1", "Requires a build with the browser simulation");
 async function selectSimulation(page: Page) {
   await page.addInitScript(() => {
     if (window === window.top) sessionStorage.setItem("irep-lab-demo", "yes");

@@ -99,7 +99,7 @@ export function CoursesWorkspace({initialTab="syllabus"}:{initialTab?:Tab}) {
     window.history.replaceState(null, "", "?"+new URLSearchParams({batch,tab:next}));
   }
   return <RoleGuard allowedRoles={["trainer"]}><AppShell pageTitle="Courses">
-    <div className="space-y-3 text-body text-ink">
+    <div className="space-y-6 text-body text-ink">
       {error ? <p role="alert" className="text-danger">{error}</p> : !groups ? <p role="status">Loading learning groups…</p> :
         !group ? <div className={card}><EmptyState title="No assigned learning groups" hint="Your courses will appear here when an IREP admin assigns you to a group."/></div> :
         <>

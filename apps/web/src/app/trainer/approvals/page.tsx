@@ -174,7 +174,7 @@ function Dashboard() {
               (key === tab ? "ring-1 ring-brand" : "")
             }
           >
-            <span className={"flex size-10 rounded-xl items-center justify-center shrink-0 " + color}>
+            <span className={"flex size-10 rounded-card items-center justify-center shrink-0 " + color}>
               <Icon size={21} />
             </span>
             <span>
@@ -304,10 +304,10 @@ function Dashboard() {
           <div className="text-center p-8 border-t border-line">
             {caught ? (
               <>
-                <span className="mx-auto flex size-14 rounded-full bg-[#E8F4FF] text-brand items-center justify-center">
+                <span className="mx-auto flex size-14 rounded-full bg-canvas text-brand items-center justify-center">
                   <CheckCheck size={29} />
                 </span>
-                <h2 className="text-xl font-bold mt-3">You&apos;re all caught up!</h2>
+                <h2 className="text-xl font-semibold mt-3">You&apos;re all caught up!</h2>
                 <p className="mb-4 mt-1 text-slate-600">There are no student requests awaiting your review.</p>
                 {tab !== "decided" && (
                   <button className={primary} onClick={() => reset("decided")}>

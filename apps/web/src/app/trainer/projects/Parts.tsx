@@ -8,7 +8,7 @@ export function Progress({ value }: { value: number }) {
       aria-label="Completion"
       aria-valuenow={value}
     >
-      <div className="h-full rounded-full bg-[#00B3A7]" style={{ width: value + "%" }} />
+      <div className="h-full rounded-full bg-teal-vivid" style={{ width: value + "%" }} />
     </div>
   );
 }
@@ -37,7 +37,7 @@ export function Avatars({ project: p }: { project: Project }) {
           key={m.student_id}
           title={m.name}
           aria-label={m.name}
-          className={`grid place-items-center rounded-full size-8 ring-2 ring-white text-[11px] font-bold ${["bg-blue-100 text-blue-800", "bg-teal-100 text-teal-800", "bg-violet-100 text-violet-800", "bg-orange-100 text-orange-900"][i % 4]}`}
+          className={`grid place-items-center rounded-full size-8 ring-2 ring-white text-caption font-semibold ${["bg-blue-100 text-blue-800", "bg-teal-100 text-teal-800", "bg-violet-100 text-violet-800", "bg-orange-100 text-orange-900"][i % 4]}`}
         >
           {m.initials}
         </span>

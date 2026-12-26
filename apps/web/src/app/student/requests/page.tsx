@@ -106,7 +106,7 @@ function Requests() {
     <div className={workspace}>
       <section className={panel + " p-5 space-y-4"}>
         <div className="flex flex-wrap gap-2 items-center">
-          <h2 className="text-lg font-bold mr-auto">New request</h2>
+          <h2 className="text-lg font-semibold mr-auto">New request</h2>
           <Link className={secondary} href="/student/labs">
             Virtual lab access <ArrowUpRight size={14} />
           </Link>
@@ -225,7 +225,7 @@ function Requests() {
       </section>
       {data && (
         <section className={panel + " p-5"}>
-          <h2 className="text-lg font-bold pb-3">Request history</h2>
+          <h2 className="text-lg font-semibold pb-3">Request history</h2>
           {!data.items.length && <p>No requests yet.</p>}
           {data.items.map((it) => (
             <details key={it.type + it.id} className="py-4 border-t border-line">
@@ -237,7 +237,7 @@ function Requests() {
                   <Status value={it.status} />
                 </span>
               </summary>
-              <div className="bg-slate-50 rounded-xl p-4 mt-3">
+              <div className="bg-slate-50 rounded-card p-4 mt-3">
                 <p className="font-mono text-slate-500 mb-2">{it.id}</p>
                 <Details item={it} />
               </div>

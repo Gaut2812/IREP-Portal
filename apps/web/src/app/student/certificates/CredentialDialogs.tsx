@@ -59,7 +59,7 @@ export function Upload({cert, close, saved}: {cert?: Cert; close: () => void; sa
       <label className="block rounded-tile bg-brand-soft border border-dashed border-brand-line p-4">
         <span className="flex gap-2 items-center text-brand"><FileUp size={17}/>{exam ? "Exam result" : "Certificate proof"}</span>
         <input type="file" name="file" required accept="application/pdf,image/png,image/jpeg" data-testid={cert ? "cert-proof-input" : "cert-file"}
-          className="block my-2 w-full file:mr-3 file:rounded-md file:bg-white file:border file:border-line file:px-3 file:py-1.5"/>
+          className="block my-2 w-full file:mr-3 file:rounded-tile file:bg-white file:border file:border-line file:px-3 file:py-1.5"/>
         <span className="text-caption text-ink-soft">PDF, PNG or JPEG · Maximum 5 MB</span>
       </label>
       {error && <p role="alert" data-testid="certs-error" className="text-danger">{error}</p>}

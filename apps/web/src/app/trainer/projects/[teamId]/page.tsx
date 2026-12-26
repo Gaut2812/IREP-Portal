@@ -77,7 +77,7 @@ function Details() {
   }, [load]);
   const p = project;
   return (
-    <div className="bg-[#E8F4FF] -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-6rem)] text-[13px] [overflow-wrap:anywhere] space-y-4 [--color-brand:#1E6FD9] [--color-teal:#00B3A7]">
+    <div className="bg-canvas -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-6rem)] text-[13px] [overflow-wrap:anywhere] space-y-4 [--color-brand:#1E6FD9] [--color-teal:#00B3A7]">
       <Link href={base} className="inline-flex items-center font-semibold gap-1 text-brand">
         <ArrowLeft size={16} />
         All Projects
@@ -93,7 +93,7 @@ function Details() {
           <div className={panel + " px-4 sm:px-5"}>
             <div className="flex flex-wrap items-center gap-3 py-4">
               <div className="flex-1 min-w-[50%] space-y-1">
-                <h2 className="font-bold text-xl">{p.project_title}</h2>
+                <h2 className="font-semibold text-xl">{p.project_title}</h2>
                 <p className="text-slate-600">{[p.domain, p.name, ...p.groups].filter(Boolean).join(" · ")}</p>
               </div>
               <Status project={p} />
@@ -121,14 +121,14 @@ function Details() {
             <>
               <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
                 <section className={panel + " p-5 space-y-3"}>
-                  <h3 className="font-bold text-base">Project brief</h3>
+                  <h3 className="font-semibold text-base">Project brief</h3>
                   <p className="whitespace-pre-wrap">{p.description || "No description recorded."}</p>
                   <h4 className="font-semibold">Objectives</h4>
                   <p className="whitespace-pre-line">{p.goals || "No objectives recorded."}</p>
                   <h4 className="font-semibold">Technology stack</h4>
                   <div className="flex gap-2 flex-wrap">
                     {p.tech_stack?.split(",").map((v, i) => (
-                      <span key={i} className="bg-blue-50 text-blue-800 rounded-lg px-2 py-1">
+                      <span key={i} className="bg-blue-50 text-blue-800 rounded-tile px-2 py-1">
                         {v.trim()}
                       </span>
                     )) || "Not specified"}
@@ -146,7 +146,7 @@ function Details() {
                   )}
                 </section>
                 <section className={panel + " p-5 space-y-4"}>
-                  <h3 className="font-bold text-base flex items-center gap-2">
+                  <h3 className="font-semibold text-base flex items-center gap-2">
                     <CalendarDays size={17} />
                     Project timeline
                   </h3>
@@ -165,7 +165,7 @@ function Details() {
                 </section>
               </div>
               <section className={panel + " p-5 space-y-3"}>
-                <h3 className="font-bold text-base">Sprint plan</h3>
+                <h3 className="font-semibold text-base">Sprint plan</h3>
                 {p.sprints.map((s) => (
                   <div key={s.id} className="border-t border-line pt-3 grid gap-3 sm:grid-cols-[1fr_32%]">
                     <div className="space-y-1">
@@ -192,7 +192,7 @@ function Details() {
           {tab === "board" && <SprintBoard embedded />}
           {tab === "submissions" && (
             <section className={panel + " p-5 space-y-3"}>
-              <h3 className="font-bold text-base">Student evidence</h3>
+              <h3 className="font-semibold text-base">Student evidence</h3>
               {p.members.map((m) => (
                 <div className="border-t border-line py-3" key={m.student_id}>
                   {entries[m.student_id] ? (
@@ -219,7 +219,7 @@ function Details() {
             <>
               <PortfolioReviews projects={[p]} teamId={p.id} refresh={load} />
               <section className={panel + " p-5 space-y-3"}>
-                <h3 className="font-bold text-base flex gap-2 items-center">
+                <h3 className="font-semibold text-base flex gap-2 items-center">
                   <CheckCheck size={18} />
                   Final approval
                 </h3>
@@ -262,7 +262,7 @@ function Details() {
 function Contributions({ project: p }: { project: Project }) {
   return (
     <section className={panel + " p-4 sm:p-5 space-y-4"}>
-      <h3 className="font-bold text-base">Individual contributions</h3>
+      <h3 className="font-semibold text-base">Individual contributions</h3>
       <table className="block xl:table w-full text-left xl:table-fixed">
         <thead className="hidden xl:table-header-group text-slate-600">
           <tr>

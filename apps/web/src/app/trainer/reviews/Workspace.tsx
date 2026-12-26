@@ -155,7 +155,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
                   <GitPullRequest size={16} className="text-brand" />
                   <strong>{current.pr_number}</strong> · {origins[current.origin]} <Badge state={current.status} />
                 </div>
-                <h2 className="text-xl font-bold tracking-tight">{current.title}</h2>
+                <h2 className="text-xl font-semibold tracking-tight">{current.title}</h2>
               </div>
               {editable && (
                 <div className="flex gap-2 flex-wrap">
@@ -197,7 +197,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
               <label className="ml-auto font-semibold">
                 Revision{" "}
                 <select
-                  className="p-1.5 border rounded-lg border-line"
+                  className="p-1.5 border rounded-tile border-line"
                   value={data.revision}
                   onChange={(e) => {
                     setVersion(Number(e.target.value));
@@ -269,7 +269,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
                   <Icon size={16} />
                   {name}
                   {key === "files" && (
-                    <span className="text-xs px-1.5 rounded-md bg-slate-100">{data.files.length}</span>
+                    <span className="text-xs px-1.5 rounded-tile bg-slate-100">{data.files.length}</span>
                   )}
                 </button>
               ))}
@@ -430,7 +430,7 @@ function Checks({ data }: { data: Detail }) {
   return (
     <div className="p-5 space-y-2">
       {results.map(([name, value], i) => (
-        <details key={i} className="border border-line rounded-lg p-3">
+        <details key={i} className="border border-line rounded-tile p-3">
           <summary className="cursor-pointer font-semibold">
             {name}
             <span className="float-right text-slate-600 font-medium">{value ?? "Not Run"}</span>
@@ -490,7 +490,7 @@ function Timeline({ data, feedback, view }: { data: Detail; feedback?: boolean; 
             {Object.entries(h.ratings || {}).map(
               ([k, v]) =>
                 v != null && (
-                  <span key={k} className="bg-slate-100 rounded-md px-2 py-1 text-xs">
+                  <span key={k} className="bg-slate-100 rounded-tile px-2 py-1 text-xs">
                     {criteria[k as keyof typeof criteria]} · {v}/5
                   </span>
                 ),

@@ -213,13 +213,13 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
           <PanelLeft size={16} />
         </button>
         <strong className="flex-1 min-w-[110px] font-mono">{file.filename}</strong>
-        <div className="rounded-lg bg-slate-100 p-1 flex">
+        <div className="rounded-tile bg-slate-100 p-1 flex">
           {["Unified", "Side by side"].map((name, i) => (
             <button
               key={name}
               className={
-                "rounded-md py-1.5 px-2 font-semibold " +
-                (split === !!i ? "text-brand bg-white shadow-sm" : "text-slate-600")
+                "rounded-tile py-1.5 px-2 font-semibold " +
+                (split === !!i ? "text-brand bg-white shadow-card" : "text-slate-600")
               }
               aria-pressed={split === !!i}
               onClick={() => {
@@ -275,7 +275,7 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
                 key={f.id}
                 aria-pressed={index === i}
                 className={
-                  "w-full flex items-start gap-2 p-2 text-xs text-left rounded-lg " +
+                  "w-full flex items-start gap-2 p-2 text-xs text-left rounded-tile " +
                   (index === i ? "text-brand bg-blue-100/70 font-semibold" : "hover:bg-slate-100")
                 }
                 onClick={() => {

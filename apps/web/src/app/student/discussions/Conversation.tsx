@@ -117,7 +117,7 @@ export function Conversation({ chat, avatar, back, refresh }: Props) {
       <button onClick={back} aria-label="Back to chats" className="md:hidden"><ArrowLeft size={20} /></button>
       {avatar}
       <div className="min-w-0 flex-1">
-        <h2 className="truncate text-base font-bold text-ink" title={chat.name}>{chat.name}</h2>
+        <h2 className="truncate text-base font-semibold text-ink" title={chat.name}>{chat.name}</h2>
         <p className="truncate text-xs text-muted">{direct ? "Trainer · Private conversation" : group?.is_locked ? "Announcements" : "Group discussion"}</p>
       </div>
       {!direct && <button onClick={showInfo} data-testid="open-info" aria-label="Group information" className="flex items-center gap-2 rounded-tile p-2 text-xs font-semibold text-brand hover:bg-brand-soft">
@@ -143,10 +143,10 @@ export function Conversation({ chat, avatar, back, refresh }: Props) {
             <hr className="flex-1 border-line" />{day(m)}<hr className="flex-1 border-line" />
           </div>}
           <article data-testid={`msg-${m.id}`} className={`flex items-start gap-2 ${m.is_mine ? "flex-row-reverse" : ""}`}>
-            <div className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold text-white ${trainer ? "bg-teal" : m.is_mine ? "bg-brand" : "bg-navy"}`}>
+            <div className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-white ${trainer ? "bg-teal" : m.is_mine ? "bg-brand" : "bg-navy"}`}>
               {m.sender_initials || m.sender_name.split(" ").map(n => n[0]).slice(0, 2).join("")}
             </div>
-            <div className={`min-w-0 max-w-[85%] space-y-1.5 rounded-2xl border px-3.5 py-2.5 text-sm text-ink shadow-sm sm:max-w-[76%] ${m.is_mine ? "rounded-tr-sm border-brand-line bg-brand-soft" : "rounded-tl-sm border-line bg-white"}`}>
+            <div className={`min-w-0 max-w-[85%] space-y-1.5 rounded-card border px-3.5 py-2.5 text-sm text-ink shadow-card sm:max-w-[76%] ${m.is_mine ? "rounded-tr-sm border-brand-line bg-brand-soft" : "rounded-tl-sm border-line bg-white"}`}>
               <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-brand">
                 <span className="[overflow-wrap:anywhere]">{m.is_mine ? "You" : m.sender_name}</span>
                 {trainer && <span className="rounded bg-success-soft px-1.5 text-caption text-success">Trainer</span>}

@@ -34,7 +34,7 @@ function Overview() {
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     {metrics.map(([key, label, href]) => (
       <Link key={key} href={href} className="group rounded-card focus-visible:outline-brand">
-        <Card className="h-full transition hover:border-brand hover:shadow-md group-focus-visible:border-brand">
+        <Card className="h-full transition hover:border-brand hover:shadow-pop group-focus-visible:border-brand">
           <h2 className="flex items-center justify-between gap-2 text-body font-semibold">{label}
             <ArrowUpRight size={18} aria-hidden className="text-brand transition-transform motion-safe:group-hover:translate-x-0.5" />
           </h2>

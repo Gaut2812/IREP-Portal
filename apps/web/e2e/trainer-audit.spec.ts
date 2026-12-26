@@ -41,7 +41,7 @@ test("Arun signs in and uses the fourteen English trainer modules", async ({ pag
     page.off("response", capture);
     expect.soft(res?.ok(), path + " received " + calls.join(",")).toBeTruthy();
     const payload = await res?.json();
-    const title = page.getByTestId("top-bar").getByRole("heading").first();
+    const title = page.getByRole("heading", { level: 1 }).first()   /* in the top bar, or in the page header on Assessments */;
     await expect.soft(title).toBeVisible();
     await expect.soft(page.locator("html")).toHaveAttribute("lang", "en");
     console.log(path || "dashboard", await title.textContent(), payload && Object.keys(payload).slice(0,8));

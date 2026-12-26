@@ -107,7 +107,7 @@ export function Person({ item }: { item: Item }) {
     <div className="flex gap-2.5 items-center font-semibold lg:min-w-24">
       <span
         aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-full ring-2 ring-white bg-[#E8F4FF] text-brand text-xs"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full ring-2 ring-white bg-canvas text-brand text-xs"
       >
         {item.avatar || item.student_name[0]}
       </span>

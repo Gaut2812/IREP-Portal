@@ -23,7 +23,7 @@ type Data = {
   sharing: {allowed: boolean; token: string | null};
 };
 type Action = {kind:"upload"; cert?: Cert} | {kind:"preview" | "delete"; cert: Cert} | {kind:"verify"; id: string} | {kind:"share"};
-const action = "inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-label font-semibold text-brand hover:bg-brand-soft";
+const action = "inline-flex items-center justify-center gap-1.5 rounded-tile px-2 py-2 text-label font-semibold text-brand hover:bg-brand-soft";
 const card = "min-w-0 rounded-card border border-line bg-white shadow-card [overflow-wrap:anywhere]";
 
 function Thumbnail({cert}: {cert: Cert}) {
@@ -31,9 +31,9 @@ function Thumbnail({cert}: {cert: Cert}) {
   const [broken, setBroken] = useState(false);
   if (file?.url && !broken) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={file.url} alt="" onError={() => setBroken(true)} className="w-24 h-18 rounded-md border border-line object-contain"/>;
+    return <img src={file.url} alt="" onError={() => setBroken(true)} className="w-24 h-18 rounded-tile border border-line object-contain"/>;
   }
-  return <div aria-hidden className="relative overflow-hidden w-24 h-18 rounded-md border border-brand-line p-1 bg-linear-to-br from-white via-brand-soft to-info-soft text-brand">
+  return <div aria-hidden className="relative overflow-hidden w-24 h-18 rounded-tile border border-brand-line p-1 bg-linear-to-br from-white via-brand-soft to-info-soft text-brand">
     <div className="h-full border border-brand-line grid place-content-center justify-items-center gap-1">
       <Award size={24} strokeWidth={1.6}/>
       <span className="h-0.5 w-11 bg-brand/50"/><span className="h-0.5 w-7 bg-brand/25"/>
@@ -109,7 +109,7 @@ export default function StudentCertificatesPage() {
   const add = <button className={primary} onClick={() => open({kind:"upload"})}><Plus size={17}/>Add Certificate</button>;
   return <RoleGuard allowedRoles={["student"]}>
     <AppShell pageTitle="Certificates" pageSubtitle="Manage credentials, track reviews and submit exam results." pageActions={add}>
-      <div className="space-y-4 text-ink text-label">
+      <div className="space-y-6 text-ink text-label">
         {message && <p role="status" data-testid="certs-msg" className="text-success font-medium">{message}</p>}
         {error && <p role="alert" className="text-danger">{error} <button className="underline" onClick={load}>Retry</button></p>}
         {!data && !error && <p role="status">Loading certificates…</p>}

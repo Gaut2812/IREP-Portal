@@ -148,7 +148,7 @@ export function Badge({ state }: { state: Status }) {
       }
     >
       <span
-        className={"rounded-full size-1.5 shrink-0 " + (state === "approved" ? "bg-[#00B3A7]" : "bg-current")}
+        className={"rounded-full size-1.5 shrink-0 " + (state === "approved" ? "bg-teal-vivid" : "bg-current")}
       />
       {labels[state]}
     </span>
@@ -165,7 +165,7 @@ export function CheckStatus({ pr }: { pr: Review }) {
     >
       <span
         className={
-          "rounded-full size-2 " + (state == null ? "bg-slate-300" : state ? "bg-[#00B3A7]" : "bg-rose-500")
+          "rounded-full size-2 " + (state == null ? "bg-slate-300" : state ? "bg-teal-vivid" : "bg-rose-500")
         }
       />
       {state == null ? (pr.origin === "irep" ? "Not Run" : "Unavailable") : state ? "Passed" : "Failed"}

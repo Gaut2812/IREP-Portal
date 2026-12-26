@@ -113,6 +113,40 @@ def candidate(db,cid):
     active_college(db,st.college_id)
     return p,st
 
+def program_name(batch_id):
+    from models.schema import TrainingProgram, ProgramBatch
+    return (select(TrainingProgram.name).join(ProgramBatch)
+            .where(ProgramBatch.batch_id == batch_id).scalar_subquery())
+
+
+def student_summary(db, st):
+    """Private student view. Never include this object in employer responses."""
+    from models.schema import Batch, Certificate, Interview, StudentProject, TestAttempt
+    from services.cohort_naming import group_label
+    from services.dashboard_details import solved_count
+
+    batch = db.get(Batch, st.batch_id) if st.batch_id else None
+    snapshot = readiness.latest_snapshot(db, st)
+    accuracy = db.scalar(select(func.avg(TestAttempt.accuracy_pct)).filter_by(
+        student_id=st.id, status="submitted"))
+    interview = db.scalar(select(Interview.overall_score).filter_by(
+        student_id=st.id, status="submitted").order_by(Interview.submitted_at.desc()).limit(1))
+    return {
+        "name": db.get(User, st.user_id).name,
+        "college": active_college(db, st.college_id).name,
+        "program": db.scalar(select(program_name(st.batch_id))) if batch else None,
+        "batch": group_label(batch) if batch else None,
+        "readiness": snapshot.score if snapshot else None,
+        "solved": solved_count(db, st),
+        "test_accuracy": round(accuracy, 2) if accuracy is not None else None,
+        "interview_score": interview,
+        "projects": list(db.scalars(select(StudentProject.title).filter_by(
+            student_id=st.id, college_id=st.college_id, trainer_verified=True).order_by(StudentProject.title))),
+        "certificates": list(db.scalars(select(Certificate.title).filter_by(
+            student_id=st.id, college_id=st.college_id, status="earned").order_by(Certificate.title))),
+    }
+
+
 def profile_out(db,e,p,st):
     c=active_college(db,st.college_id)
     saved=bool(db.scalar(select(RecruitmentShortlist.id).where(RecruitmentShortlist.employer_id==e.id,RecruitmentShortlist.candidate_id==p.candidate_id)))
@@ -125,10 +159,14 @@ def profile_out(db,e,p,st):
             score={"score":snap.score,"recorded_on":snap.snapshot_date.isoformat()}
     existing=db.scalar(select(RecruitmentRequest.id).where(
         RecruitmentRequest.employer_id==e.id,RecruitmentRequest.candidate_id==p.candidate_id))
-    return {"candidate_id":p.candidate_id,"college":c.name,"program":st.track,"skills":p.skills,
+    from services import credentials
+    shared = {}
+    if p.share_certificates and not p.revoked_at:
+        shared["certificates"] = [credentials.summary(cert) for cert in credentials.earned(db, st)]
+    return {**shared,"candidate_id":p.candidate_id,"college":c.name,"program":db.scalar(select(program_name(st.batch_id))) or st.track,"skills":p.skills,
             "readiness":score,"saved":saved,"request_id":existing}
 
-def share(db,actor,skills,share_readiness):
+def share(db,actor,skills,share_readiness,share_certificates=False):
     st=student_identity(db,actor)
     lock(db,Student,st.id);st=student_identity(db,actor)
     if consent.is_minor(st):fail("Recruitment sharing requires a verified adult student",403)
@@ -145,8 +183,9 @@ def share(db,actor,skills,share_readiness):
     if not p:
         p=RecruitmentProfile(id=uid("rp_"),college_id=st.college_id,student_id=st.id,candidate_id=uid("cand_"),shared_at=now(),skills=skills)
         db.add(p)
+    p.share_certificates=share_certificates
     p.skills=skills;p.share_readiness=share_readiness;p.shared_at=now()
-    record_audit(db,actor,"recruitment.consent_granted","student",st.id,{"notice":"recruitment-v1","readiness":share_readiness})
+    record_audit(db,actor,"recruitment.consent_granted","student",st.id,{"notice":"recruitment-v1","readiness":share_readiness,"certificates":share_certificates})
     db.commit()
 
 def revoke(db,actor):

@@ -1,234 +1,532 @@
 "use client";
 
-/** Trainer · Projects: create project teams from my batches (title, client, description, goals, repo, sprints),
- *  edit them, start the next sprint, and open each team's Sprint Board (screen 30). */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import {
+  ArrowRight,
+  CalendarDays,
+  CheckCheck,
+  CircleCheckBig,
+  ClipboardCheck,
+  Ellipsis,
+  FilePenLine,
+  FolderKanban,
+  GraduationCap,
+  Kanban,
+  LayoutGrid,
+  List,
+  Pencil,
+  PlayCircle,
+  Plus,
+  Search,
+  SkipForward,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
-import { useLanguage } from "@/lib/LanguageContext";
-import { ApiError, fetchApi } from "@/lib/api";
-import { ConfirmDelete, DeleteButton, EmptyState } from "@/components/ui";
-import { FolderKanban, Pencil, Plus, SkipForward, ExternalLink } from "lucide-react";
+import { ConfirmDelete } from "@/components/ui";
+import { Dialog } from "@/components/portfolio/Showcase";
+import { fetchApi } from "@/lib/api";
+import {
+  base,
+  control,
+  date,
+  errorText,
+  panel,
+  primary,
+  secondary,
+  statuses,
+  type Draft,
+  type Listing,
+  type Project,
+} from "./model";
+import { Avatars, Progress, Status } from "./Parts";
+import Editor from "./Editor";
+import PortfolioReviews from "./PortfolioReviews";
 
-interface Member { student_id: string; name: string; initials: string; role: string; batch: string | null }
-interface Project {
-  id: string; name: string; project_title: string; client: string; description: string | null; goals: string | null; repo: string | null;
-  members: Member[]; sprint: { id: string; number: number; total: number; goal: string | null; status: string } | null; progress_pct: number; tasks: number; has_history: boolean;
-}
-interface StudentRow { student_id: string; name: string; batch: string | null; team_id: string | null }
-
-const EMPTY = { name: "", project_title: "", client_name: "Trainer", description: "", goals: "", repo_full_name: "", total_sprints: 3, sprint_goal: "",
-  member_ids: [] as string[], lead_id: "" };
+type Filter = "all" | keyof typeof statuses;
+const tabs = { all: "All Projects", ...statuses };
+type Modal =
+  | { kind: "edit"; project: Project }
+  | { kind: "delete"; project: Project }
+  | { kind: "next"; project: Project }
+  | { kind: "create"; draft?: Draft }
+  | { kind: "discard"; draft: Draft };
 
 export default function TrainerProjectsPage() {
-  const { t } = useLanguage();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [students, setStudents] = useState<StudentRow[]>([]);
-  const [form, setForm] = useState<typeof EMPTY | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [otherReviews, setOtherReviews] = useState(0);
+  const [data, setData] = useState<Listing>();
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  const [del, setDel] = useState<Project | null>(null);
-  const [nextFor, setNextFor] = useState<Project | null>(null);
-  const [nextGoal, setNextGoal] = useState("");
-
+  const [modal, setModal] = useState<Modal>();
+  const [list, setList] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [group, setGroup] = useState("");
+  const [domain, setDomain] = useState("");
   const load = useCallback(async () => {
     try {
-      const r = await fetchApi<{ projects: Project[]; students: StudentRow[] }>("/trainer/projects");
-      setProjects(r.projects);
-      setStudents(r.students);
+      setData(await fetchApi<Listing>(base));
+      setError("");
     } catch (e) {
-      setError(e instanceof ApiError ? e.detail : t("projects.load_failed"));
+      setError(errorText(e));
     }
-  }, [t]);
+  }, []);
   useEffect(() => {
     load();
-    const timer = setInterval(load, 10000);
-    const refresh = () => { if (document.visibilityState === "visible") load(); };
-    window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    const timer = setInterval(load, 15000);
+    window.addEventListener("focus", load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
   }, [load]);
-
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true); setError(""); setMsg("");
-    try { await fn(); } catch (e) { setError(e instanceof ApiError ? e.detail : t("projects.save_failed")); } finally { setBusy(false); }
+  const projects = data?.projects || [];
+  const domains = Array.from(new Set(projects.map((p) => p.domain || "Unspecified"))).sort();
+  const visible = projects.filter(
+    (p) =>
+      (filter === "all" || p.status === filter) &&
+      (!group || p.batch_ids.includes(group)) &&
+      (!domain || (p.domain || "Unspecified") === domain) &&
+      (p.project_title + " " + p.name).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const stats = [
+    { name: "Total Projects", value: projects.length, icon: FolderKanban, color: "text-blue-700 bg-blue-50" },
+    {
+      name: "Active Projects",
+      value: projects.filter((p) => p.status === "active").length,
+      icon: PlayCircle,
+      color: "text-violet-700 bg-violet-50",
+    },
+    {
+      name: "Pending Project Reviews",
+      value: projects.reduce((n, p) => n + p.pending_reviews + Number(p.can_approve), otherReviews),
+      icon: ClipboardCheck,
+      color: "text-amber-700 bg-amber-50",
+    },
+    {
+      name: "Completed Projects",
+      value: projects.filter((p) => p.status === "completed").length,
+      icon: CircleCheckBig,
+      color: "text-teal-700 bg-teal-50",
+    },
+  ];
+  function reset() {
+    setQuery("");
+    setFilter("all");
+    setDomain("");
+    setGroup("");
+  }
+  function saved(text: string) {
+    setMessage(text);
+    setModal(undefined);
+    reset();
+    load();
+  }
+  const close = () => {
+    setModal(undefined);
+    setError("");
   };
-
-  const openNew = () => { setEditing(null); setForm({ ...EMPTY }); };
-  const openEdit = (p: Project) => {
-    setEditing(p.id);
-    setForm({ name: p.name, project_title: p.project_title, client_name: p.client, description: p.description || "", goals: p.goals || "",
-      repo_full_name: p.repo || "", total_sprints: p.sprint?.total || 3, sprint_goal: p.sprint?.goal || "",
-      member_ids: p.members.map((m) => m.student_id), lead_id: p.members.find((m) => m.role === "lead")?.student_id || "" });
-  };
-
-  const save = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form) return;
-    if (form.name.trim().length < 2 || form.project_title.trim().length < 3) return setError(t("projects.err_title"));
-    if (!form.member_ids.length) return setError(t("projects.err_members"));
-    run(async () => {
-      const details = { name: form.name, project_title: form.project_title, client_name: form.client_name || "Trainer", description: form.description,
-        goals: form.goals, repo_full_name: form.repo_full_name, sprint_goal: form.sprint_goal };
-      if (editing) {
-        await fetchApi(`/trainer/projects/${editing}`, { method: "PUT", body: JSON.stringify({ ...details, member_ids: form.member_ids, lead_id: form.lead_id || null }) });
-        setMsg(t("projects.saved"));
-      } else {
-        await fetchApi("/trainer/projects", { method: "POST", body: JSON.stringify({ ...details, repo_full_name: form.repo_full_name || null,
-          total_sprints: form.total_sprints, member_ids: form.member_ids, lead_id: form.lead_id || null }) });
-        setMsg(t("projects.created"));
-      }
-      setForm(null);
-      setEditing(null);
-      await load();
-    });
-  };
-
-  const startNext = () => nextFor && run(async () => {
-    await fetchApi(`/trainer/projects/${nextFor.id}/next-sprint`, { method: "POST", body: JSON.stringify({ goal: nextGoal }) });
-    setMsg(nextFor.sprint?.number === nextFor.sprint?.total ? "Project completed." : t("projects.next_started"));
-    setNextFor(null);
-    setNextGoal("");
-    await load();
-  });
-
-  // Show all students in assigned batches; existing memberships remain visible but unavailable.
-  const pickable = useMemo(() => {
-    const groups: Record<string, StudentRow[]> = {};
-    for (const s of students) {
-      (groups[s.batch || "—"] ||= []).push(s);
-    }
-    return groups;
-  }, [students]);
-
-  const toggleMember = (id: string) => form && setForm({
-    ...form,
-    member_ids: form.member_ids.includes(id) ? form.member_ids.filter((x) => x !== id) : [...form.member_ids, id],
-    lead_id: form.lead_id === id && form.member_ids.includes(id) ? "" : form.lead_id,
-  });
-
-  const cls = "w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile text-xs";
-  const nameOf = (id: string) => students.find((s) => s.student_id === id)?.name || id;
-
+  const upcoming = modal?.kind === "next" ? modal.project.sprints.find((s) => s.status === "planned") : null;
   return (
     <RoleGuard allowedRoles={["trainer"]}>
-      <AppShell pageTitle={t("projects.title")} pageSubtitle={t("projects.subtitle")}
-        pageActions={<button type="button" onClick={openNew} data-testid="project-new" className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" />{t("projects.new")}</button>}>
-        <div className="space-y-4 max-w-6xl">
-          {msg && <p className="text-xs text-success font-semibold" role="status" data-testid="project-msg">{msg}</p>}
-          {error && !form && <p className="text-xs text-danger" role="alert" data-testid="project-error">{error}</p>}
-
-          {projects.length === 0 && <EmptyState title={t("projects.none")} />}
-          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="project-list">
-            {projects.map((p) => (
-              <li key={p.id} className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="project-card">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink flex items-center gap-1.5"><FolderKanban className="w-4 h-4 text-brand" />{p.project_title}</div>
-                    <div className="text-caption text-muted">{p.name} · {t("projects.client")}: {p.client}</div>
-                  </div>
-                  {p.sprint?.status === "closed" && <span className="chip-green">Completed</span>}
-                  {p.sprint && p.sprint.status !== "closed" && <span className="chip-purple shrink-0">{t("projects.sprint_of").replace("{n}", String(p.sprint.number)).replace("{t}", String(p.sprint.total))}</span>}
-                </div>
-                {p.description && <p className="text-xs text-ink-soft line-clamp-2">{p.description}</p>}
-                <div className="flex flex-wrap gap-1">{p.members.map((m) => <span key={m.student_id} className={m.role === "lead" ? "chip-blue" : "chip-green"}>{m.name}</span>)}</div>
-                <div className="h-1.5 bg-line-soft rounded-full overflow-hidden" aria-label={`${p.progress_pct}%`}><div className="h-full bg-teal" style={{ width: `${p.progress_pct}%` }} /></div>
-                <div className="text-caption text-muted">{p.progress_pct}% · {p.tasks} {t("projects.cards")}</div>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Link href={`/student/projects/${p.id}/board`} className="px-2.5 py-1 border border-brand text-brand text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-open-board">
-                    <ExternalLink className="w-3.5 h-3.5" />{t("projects.open_board")}
-                  </Link>
-                  {p.sprint?.status !== "closed" && <button type="button" onClick={() => openEdit(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-edit"><Pencil className="w-3.5 h-3.5" />{t("projects.edit")}</button>}
-                  {p.sprint?.status === "active" && (p.sprint.number < p.sprint.total || (p.tasks > 0 && p.progress_pct === 100)) && (
-                    <button type="button" onClick={() => setNextFor(p)} className="px-2.5 py-1 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1" data-testid="project-next-sprint"><SkipForward className="w-3.5 h-3.5" />{p.sprint.number === p.sprint.total ? "Complete project" : t("projects.next_sprint")}</button>
-                  )}
-                  {!p.has_history && <DeleteButton onClick={() => setDel(p)} testId="project-delete" className="ml-auto" />}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {form && (
-          <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="project-form-title">
-            <button type="button" className="absolute inset-0 bg-ink/40" aria-label={t("projects.cancel")} onClick={() => setForm(null)} tabIndex={-1} />
-            <form onSubmit={save} noValidate className="relative w-full max-w-lg h-full bg-white shadow-pop p-5 overflow-y-auto space-y-3" data-testid="project-form">
-              <h2 id="project-form-title" className="text-heading font-semibold text-ink">{editing ? t("projects.edit_title") : t("projects.new")}</h2>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-caption font-semibold text-ink-soft">{t("projects.team_name")}<input className={cls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} data-testid="project-name" /></label>
-                <label className="text-caption font-semibold text-ink-soft">{t("projects.client")}<input className={cls} value={form.client_name} onChange={(e) => setForm({ ...form, client_name: e.target.value })} /></label>
-              </div>
-              <label className="block text-caption font-semibold text-ink-soft">{t("projects.project_title")}<input className={cls} value={form.project_title} onChange={(e) => setForm({ ...form, project_title: e.target.value })} data-testid="project-title" /></label>
-              <label className="block text-caption font-semibold text-ink-soft">{t("projects.description")}<textarea className={cls} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} data-testid="project-description-input" /></label>
-              <label className="block text-caption font-semibold text-ink-soft">{t("projects.goals")}<textarea className={cls} rows={3} value={form.goals} placeholder={t("projects.goals_hint")} onChange={(e) => setForm({ ...form, goals: e.target.value })} data-testid="project-goals-input" /></label>
-              <div className="grid grid-cols-2 gap-2">
-                <label className="text-caption font-semibold text-ink-soft">{t("projects.repo")}<input className={cls} value={form.repo_full_name} placeholder="org/repo" onChange={(e) => setForm({ ...form, repo_full_name: e.target.value })} /></label>
-                {!editing && (
-                  <label className="text-caption font-semibold text-ink-soft">{t("projects.sprints")}
-                    <select className={cls} value={form.total_sprints} onChange={(e) => setForm({ ...form, total_sprints: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}</select>
-                  </label>
-                )}
-              </div>
-              <label className="block text-caption font-semibold text-ink-soft">{t("projects.sprint_goal")}<input className={cls} value={form.sprint_goal} onChange={(e) => setForm({ ...form, sprint_goal: e.target.value })} /></label>
-
-              <fieldset className="space-y-2">
-                <legend className="text-caption font-semibold text-ink-soft">{t("projects.members")} ({form.member_ids.length})</legend>
-                <p className="text-caption text-muted">Students already assigned to another project are shown but cannot be added to a second team.</p>
-                <div className="max-h-56 overflow-y-auto border border-line rounded-tile p-2 space-y-2" data-testid="project-members">
-                  {Object.entries(pickable).map(([batch, rows]) => (
-                    <div key={batch}>
-                      <div className="text-caption font-semibold text-muted">{batch}</div>
-                      {rows.map((s) => {
-                        const unavailable = !!s.team_id && s.team_id !== editing;
-                        const existing = projects.find(p => p.id === s.team_id);
-                        return (
-                          <label key={s.student_id} className="flex items-center gap-2 text-xs py-0.5">
-                            <input type="checkbox" disabled={unavailable} checked={form.member_ids.includes(s.student_id)} onChange={() => toggleMember(s.student_id)} data-testid={`member-${s.student_id}`} />
-                            <span className="min-w-0">{s.name}{unavailable && <span className="block text-caption text-muted">Assigned to {existing?.name || "another project"}{existing ? ` · ${existing.project_title}` : ""}</span>}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-                <label className="block text-caption font-semibold text-ink-soft">{t("projects.lead")}
-                  <select className={cls} value={form.lead_id} onChange={(e) => setForm({ ...form, lead_id: e.target.value })} data-testid="project-lead">
-                    <option value="">—</option>
-                    {form.member_ids.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
-                  </select>
-                </label>
-              </fieldset>
-              {error && <p className="text-xs text-danger" role="alert" data-testid="project-form-error">{error}</p>}
-              <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => { setForm(null); setError(""); }} className="flex-1 py-2 border border-line-strong text-xs font-semibold rounded-tile">{t("projects.cancel")}</button>
-                <button type="submit" disabled={busy} className="flex-1 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="project-save">{editing ? t("projects.save") : t("projects.create")}</button>
-              </div>
-            </form>
+      <AppShell pageTitle="Projects">
+        <div className="space-y-4 text-[13px] text-ink [--color-brand:#1E6FD9] [--color-teal:#00B3A7] bg-[#E8F4FF] -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-5rem)]">
+          <div className="flex flex-wrap gap-3 justify-between items-center">
+            <h2 className="text-[22px] font-bold tracking-tight">Projects &amp; Sprints</h2>
+            <button
+              className={primary + " shadow-sm"}
+              onClick={() => setModal({ kind: "create" })}
+              disabled={!data}
+              data-testid="project-new"
+            >
+              <Plus size={17} />
+              Create Project
+            </button>
           </div>
-        )}
-
-        {nextFor && (
-          <div className="fixed inset-0 z-50 bg-ink/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="next-sprint-title">
-            <div className="bg-white rounded-card border border-line shadow-pop max-w-md w-full p-5 space-y-3">
-              <h2 id="next-sprint-title" className="text-heading font-semibold text-ink">{nextFor.sprint?.number === nextFor.sprint?.total ? "Complete project" : t("projects.next_sprint")}: {nextFor.project_title}</h2>
-              <p className="text-xs text-ink-soft">{nextFor.sprint?.number === nextFor.sprint?.total ? "Close the final sprint and preserve the completed board as read-only." : t("projects.next_sprint_help")}</p>
-              {nextFor.sprint?.number !== nextFor.sprint?.total && <label className="block text-caption font-semibold text-ink-soft">{t("projects.sprint_goal")}<input className={cls} value={nextGoal} onChange={(e) => setNextGoal(e.target.value)} data-testid="next-sprint-goal" /></label>}
-              <div className="flex gap-2">
-                <button type="button" onClick={() => setNextFor(null)} className="flex-1 py-2 border border-line-strong text-xs font-semibold rounded-tile">{t("projects.cancel")}</button>
-                <button type="button" onClick={startNext} disabled={busy} className="flex-1 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="next-sprint-start">{nextFor.sprint?.number === nextFor.sprint?.total ? "Complete project" : t("projects.start_sprint")}</button>
+          {message && (
+            <p role="status" data-testid="project-msg" className="font-semibold text-teal-800">
+              {message}
+            </p>
+          )}
+          {error && !modal && (
+            <p role="alert" className="text-danger">
+              {error} <button onClick={load}>Retry</button>
+            </p>
+          )}
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            {stats.map(({ name, value, icon: Icon, color }) => (
+              <div key={name} className={panel + " flex items-center gap-3 p-3 sm:p-4"}>
+                <span className={"hidden sm:grid place-items-center rounded-xl size-11 shrink-0 " + color}>
+                  <Icon size={22} />
+                </span>
+                <div>
+                  <p className="text-slate-600 font-medium text-xs sm:text-[13px]">{name}</p>
+                  <strong className="text-2xl">{data ? value : "—"}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+          {!!data?.drafts.length && (
+            <section className={panel + " p-3 space-y-2"}>
+              <h3 className="font-bold">Saved drafts</h3>
+              {data.drafts.map((d) => (
+                <div key={d.id} className="flex flex-wrap items-center gap-2">
+                  <FilePenLine size={16} />
+                  <strong className="mr-auto">{d.plan.project_title}</strong>
+                  <button className={secondary} onClick={() => setModal({ kind: "create", draft: d })}>
+                    Resume draft
+                  </button>
+                  <button
+                    className="p-2 text-danger"
+                    aria-label={"Discard " + d.plan.project_title}
+                    onClick={() => setModal({ kind: "discard", draft: d })}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          <section className={panel + " px-4"}>
+            <div className="flex gap-x-3 flex-wrap items-center justify-between border-b border-line">
+              <div className="grid grid-cols-2 gap-x-3 flex-1 sm:flex sm:gap-x-5">
+                {(Object.keys(tabs) as Filter[]).map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                    className={
+                      "py-2 text-xs sm:text-[13px] sm:py-3.5 border-b-2 font-semibold " +
+                      (filter === key
+                        ? "border-brand text-brand"
+                        : "border-transparent text-slate-600 hover:text-brand")
+                    }
+                  >
+                    {tabs[key]}
+                  </button>
+                ))}
+              </div>
+              <div className="flex rounded-lg p-1 my-2 bg-slate-100">
+                {[LayoutGrid, List].map((Icon, i) => (
+                  <button
+                    key={i}
+                    aria-label={i ? "List view" : "Grid view"}
+                    aria-pressed={list === !!i}
+                    onClick={() => setList(!!i)}
+                    className={
+                      "p-1.5 rounded-md " + (list === !!i ? "bg-white text-brand shadow-sm" : "text-muted")
+                    }
+                  >
+                    <Icon size={17} />
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {del && (
-          <ConfirmDelete itemName={del.project_title} note="Its cards and sprints will be deleted. Projects with completed work, pull requests or stand-ups cannot be deleted."
-            onConfirm={async () => { await fetchApi(`/trainer/projects/${del.id}`, { method: "DELETE" }); setMsg(t("projects.deleted")); await load(); }}
-            onClose={() => setDel(null)} />
-        )}
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 py-3 xl:grid-cols-[1.65fr_1fr_1fr_1fr]">
+              <label className="relative col-span-2 sm:col-span-1">
+                <Search size={16} className="absolute left-3 top-3 text-slate-500" />
+                <input
+                  type="search"
+                  aria-label="Search projects or teams"
+                  className={control + " pl-9"}
+                  placeholder="Search by project or team name"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+              <select
+                className={control + " col-span-2 sm:col-span-1"}
+                aria-label="Filter by learning group"
+                value={group}
+                onChange={(e) => setGroup(e.target.value)}
+              >
+                <option value="">All learning groups</option>
+                {Object.entries(data?.groups || {}).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={control}
+                aria-label="Filter by domain"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+              >
+                <option value="">All domains</option>
+                {domains.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+              <select
+                className={control}
+                aria-label="Filter by status"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as Filter)}
+              >
+                <option value="all">All statuses</option>
+                {Object.entries(statuses).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+          {!data ? (
+            <p role="status">Loading projects…</p>
+          ) : !visible.length ? (
+            <div className={panel + " text-center p-8"}>
+              <p className="font-semibold">
+                {projects.length
+                  ? "No projects match these filters."
+                  : "Create your first project to start planning sprints."}
+              </p>
+              {!!projects.length && (
+                <button className={secondary + " mt-3"} onClick={reset}>
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              data-testid="project-list"
+              className={"grid gap-4 " + (!list && visible.length > 1 ? "lg:grid-cols-2 2xl:grid-cols-3" : "")}
+            >
+              {visible.map((p) => (
+                <ProjectCard key={p.id} p={p} list={list} expanded={visible.length === 1} open={setModal} />
+              ))}
+            </div>
+          )}
+          <PortfolioReviews projects={projects} refresh={load} onOtherReviews={setOtherReviews} />
+          {data && (modal?.kind === "create" || modal?.kind === "edit") && (
+            <Editor
+              data={data}
+              project={modal.kind === "edit" ? modal.project : undefined}
+              draft={modal.kind === "create" ? modal.draft : undefined}
+              close={close}
+              saved={saved}
+            />
+          )}
+          {(modal?.kind === "delete" || modal?.kind === "discard") && (
+            <ConfirmDelete
+              itemName={modal.kind === "delete" ? modal.project.project_title : modal.draft.plan.project_title}
+              note={
+                modal.kind === "delete"
+                  ? "This will delete the project, its sprints and tasks."
+                  : "This will remove the saved plan."
+              }
+              onConfirm={async () => {
+                await fetchApi(
+                  base + "/" + (modal.kind === "delete" ? modal.project.id : "drafts/" + modal.draft.id),
+                  { method: "DELETE" },
+                );
+                saved("Removed successfully.");
+              }}
+              onClose={close}
+            />
+          )}
+          {modal?.kind === "next" && (
+            <Dialog title="Start next sprint" close={close} busy={busy}>
+              <p>
+                Unfinished tasks will move to {upcoming?.name || "the next sprint"}. Completed work stays in its
+                original sprint.
+              </p>
+              <form
+                className="space-y-3"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBusy(true);
+                  try {
+                    await fetchApi(base + "/" + modal.project.id + "/next-sprint", {
+                      method: "POST",
+                      body: JSON.stringify({ goal: new FormData(e.currentTarget).get("goal") }),
+                    });
+                    saved("Next sprint started.");
+                  } catch (e) {
+                    setError(errorText(e));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <label>
+                  Sprint objective
+                  <input className={control} name="goal" defaultValue={upcoming?.goal || ""} maxLength={1000} />
+                </label>
+                {error && (
+                  <p role="alert" className="text-danger">
+                    {error}
+                  </p>
+                )}
+                <button disabled={busy} className={primary}>
+                  Start sprint
+                </button>
+              </form>
+            </Dialog>
+          )}
+        </div>
       </AppShell>
     </RoleGuard>
+  );
+}
+
+function ProjectCard({
+  p,
+  list,
+  expanded,
+  open,
+}: {
+  p: Project;
+  list: boolean;
+  expanded: boolean;
+  open: (m: Modal) => void;
+}) {
+  const path = base + "/" + p.id;
+  const active = p.sprint?.status === "active";
+  const wide = list || expanded;
+  return (
+    <article
+      data-testid="project-card"
+      className={panel + " p-4 sm:p-5 flex flex-col gap-4 min-w-0 [overflow-wrap:anywhere]"}
+    >
+      <div
+        className={"grid gap-4 flex-1 " + (wide ? "xl:grid-cols-[1.25fr_1fr_auto] xl:items-center xl:gap-7" : "")}
+      >
+        <div className="space-y-3">
+          <div className="flex items-start gap-3">
+            <span className="shrink-0 rounded-xl p-2.5 text-brand bg-blue-50">
+              <FolderKanban size={21} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-bold text-base leading-tight">
+                <Link href={path} className="hover:text-brand">
+                  {p.project_title}
+                </Link>
+              </h3>
+              <p className="text-slate-500 mt-1">{p.domain || "Unspecified domain"}</p>
+            </div>
+            <details className="relative shrink-0">
+              <summary
+                className="cursor-pointer list-none rounded-md hover:bg-slate-100 p-1"
+                aria-label="Project actions"
+              >
+                <Ellipsis size={20} />
+              </summary>
+              <div
+                className={panel + " absolute right-0 top-full z-10 w-48 p-1.5 flex flex-col shadow-lg"}
+                onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}
+              >
+                {active && (
+                  <button
+                    className={secondary}
+                    onClick={() => open({ kind: "edit", project: p })}
+                    data-testid="project-edit"
+                  >
+                    <Pencil size={14} />
+                    Edit project
+                  </button>
+                )}
+                {active && p.sprint && p.sprint.number < p.sprint.total && (
+                  <button
+                    className={secondary}
+                    onClick={() => open({ kind: "next", project: p })}
+                    data-testid="project-next-sprint"
+                  >
+                    <SkipForward size={14} />
+                    Next sprint
+                  </button>
+                )}
+                <Link className={secondary} href={path + "?tab=evaluation"}>
+                  <CheckCheck size={15} />
+                  Evaluation
+                </Link>
+                {!p.has_history && (
+                  <button
+                    data-testid="project-delete"
+                    className={secondary + " text-danger"}
+                    onClick={() => open({ kind: "delete", project: p })}
+                  >
+                    <Trash2 size={14} />
+                    Delete project
+                  </button>
+                )}
+              </div>
+            </details>
+          </div>
+          <div className="flex gap-x-4 gap-y-1 flex-wrap text-slate-600">
+            <span className="flex items-center gap-1.5">
+              <Users size={15} />
+              {p.name}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <GraduationCap size={16} />
+              {p.groups.join(", ")}
+            </span>
+          </div>
+          <div className="flex justify-between items-center gap-2">
+            <Avatars project={p} />
+            <Status project={p} />
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div className="flex justify-between gap-2 font-semibold">
+            <span>
+              {p.sprint ? `Sprint ${p.sprint.number} of ${p.sprint.total}` : "No sprint"}{" "}
+              {p.sprint?.name && p.sprint.name !== "Sprint " + p.sprint.number && " · " + p.sprint.name}
+            </span>
+            <span>{p.progress_pct}%</span>
+          </div>
+          <Progress value={p.progress_pct} />
+          <div className="flex gap-3 flex-wrap justify-between text-slate-600 text-xs">
+            <span className="flex items-center gap-1.5">
+              <CheckCheck size={15} />
+              {p.completed}/{p.total_tasks} tasks complete
+            </span>
+            <span className="flex items-center gap-1.5">
+              <CalendarDays size={15} />
+              {p.deadline ? "Due " + date(p.deadline) : "No deadline"}
+            </span>
+          </div>
+        </div>
+        <div className={"flex gap-2 self-end " + (wide ? "xl:flex-col xl:self-center" : "")}>
+          <Link className={primary + " flex-1"} data-testid="project-open-board" href={path + "?tab=board"}>
+            <Kanban size={16} />
+            Open Board
+          </Link>
+          <Link className={secondary + " flex-1"} href={path}>
+            View Details
+            <ArrowRight size={14} />
+          </Link>
+        </div>
+      </div>
+      {expanded && (
+        <div className="grid md:grid-cols-2 gap-5 pt-4 border-t border-line">
+          <div className="space-y-2">
+            <h4 className="font-semibold">Team progress</h4>
+            {p.members.map((m) => (
+              <div key={m.student_id} className="grid grid-cols-[1fr_1fr_auto] gap-3 items-center">
+                <span>{m.name}</span>
+                <Progress value={m.progress} />
+                <span className="tabular-nums text-slate-600">
+                  {m.completed}/{m.assigned} tasks
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-2">
+            <h4 className="font-semibold">Project progress · {p.project_progress}%</h4>
+            <p className="text-slate-600">{p.sprint?.goal || "No sprint objective recorded"}</p>
+            <div className="flex flex-wrap gap-4 font-semibold text-brand">
+              <Link href={path + "?tab=board"}>{p.task_reviews} task reviews</Link>
+              <Link href={path + "?tab=evaluation"}>{p.pending_reviews} student submissions pending</Link>
+            </div>
+          </div>
+        </div>
+      )}
+    </article>
   );
 }

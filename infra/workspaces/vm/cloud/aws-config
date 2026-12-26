@@ -1,0 +1,11 @@
+# The default profile talks to the emulators on this machine. See: irep-cloud
+[default]
+region = ap-south-1
+endpoint_url = http://localhost:5000
+services = local
+output = json
+
+[services local]
+s3 =
+  endpoint_url = http://localhost:8333
+  addressing_style = path

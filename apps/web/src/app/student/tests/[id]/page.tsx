@@ -66,6 +66,7 @@ interface ResultData {
   success: boolean;
   attempt_id: string;
   score: number;
+  marks_per_question?: number;
   total: number;
   accuracy: string;
   time_taken: string;
@@ -369,6 +370,9 @@ export default function PracticeTestPage() {
     const totalQ = testData?.total_questions || 30;
     if (currentQ < totalQ) {
       setCurrentQ(currentQ + 1);
+    } else {
+      setSubmitError(null);
+      setShowSubmitModal(true);
     }
   };
 
@@ -527,7 +531,7 @@ export default function PracticeTestPage() {
               <div className="p-4 bg-surface-2 rounded-card border border-line">
                 <span className="text-xs font-medium text-muted">{t("practice_test.score")}</span>
                 <div className="text-2xl font-semibold text-brand pt-1">
-                  {resultData.score} / {resultData.total}
+                  {resultData.score * (resultData.marks_per_question ?? 1)} / {resultData.total * (resultData.marks_per_question ?? 1)}
                 </div>
               </div>
               <div className="p-4 bg-surface-2 rounded-card border border-line">

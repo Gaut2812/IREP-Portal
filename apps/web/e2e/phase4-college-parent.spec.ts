@@ -63,7 +63,7 @@ test.describe("Thread messages: edit and delete for everyone", () => {
 
 test.describe("Workflow explainers", () => {
   for (const [path, title] of [
-    ["structure", "How branches and batches work"],
+    ["structure", "How branches and learning groups work"],
     ["readiness", "How placement readiness works"],
     ["drives", "How mock drives work"],
   ] as const) {

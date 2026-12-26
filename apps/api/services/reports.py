@@ -21,14 +21,23 @@ def render_pdf(title: str, lines: list) -> bytes:
         y -= 18
         content_lines.append(f"1 0 0 1 50 {y} Tm ({_pdf_escape(line)}) Tj")
     content_lines.append("ET")
+    return single_page_pdf(content_lines)
+
+
+def single_page_pdf(content_lines: list[str], *, link: str | None = None) -> bytes:
+    """Package a page of PDF drawing commands, optionally with a clickable footer."""
     stream = "\n".join(content_lines).encode("latin-1", "replace")
+    annotation = b" /Annots [6 0 R]" if link else b""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>" + annotation + b" >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
+    if link:
+        objects.append((f"<< /Type /Annot /Subtype /Link /Rect [60 63 530 107] /Border [0 0 0] "
+                        f"/A << /S /URI /URI ({_pdf_escape(link)}) >> >>").encode("ascii"))
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for i, obj in enumerate(objects, start=1):

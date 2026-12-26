@@ -20,7 +20,7 @@ interface LiveData {
   week_label: string;
   week_sessions: WeekRow[];
   attendance_summary: {
-    overall_pct: number; sessions_attended: number; sessions_total: number; weekday_pct: number | null; saturday_pct: number | null;
+    overall_pct: number | null; sessions_attended: number; sessions_total: number; weekday_pct: number | null; saturday_pct: number | null;
     recordings_watched_for_missed: number; missed_with_recording: number;
   };
   recording_library: { id: string; title: string; duration: string; recorded_on: string | null; chapters: number; has_transcript: boolean; has_summary: boolean; watched: boolean }[];
@@ -222,7 +222,7 @@ export default function LiveSessionsPage() {
                     <div className="bg-white rounded-card border border-line p-4 shadow-card space-y-3" data-testid="attendance-summary">
                       <div className="flex items-center justify-between border-b border-line pb-2">
                         <h4 className="text-xs font-semibold text-ink">{t("live_sessions.my_attendance")}</h4>
-                        <span className="text-sm font-semibold text-success">{s.overall_pct}%</span>
+                        <span className="text-sm font-semibold text-success">{s.overall_pct == null ? "No marks yet" : s.overall_pct + "%"}</span>
                       </div>
                       <div className="text-xs text-muted font-semibold">{fill(t("live_sessions.sessions_of"), { a: s.sessions_attended, b: s.sessions_total })}</div>
                       <div className="space-y-2 text-xs pt-1">

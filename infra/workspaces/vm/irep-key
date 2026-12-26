@@ -1,0 +1,13 @@
+#!/bin/bash
+# First-boot host keys, and this boot's access key for irep-exec. The public half arrives on the kernel command line.
+set -eu
+ssh-keygen -A
+key=$(grep -o 'irep\.key=[^ ]*' /proc/cmdline | cut -d= -f2-)
+for who in root:/root lab:/home/lab; do
+  user=${who%%:*}; dir=${who#*:}/.ssh; file=$dir/authorized_keys
+  install -d -m 700 -o "$user" -g "$user" "$dir"
+  touch "$file"
+  sed -i '/ irep$/d' "$file"
+  echo "ssh-ed25519 $key irep" >> "$file"
+  chown "$user:$user" "$file"; chmod 600 "$file"
+done

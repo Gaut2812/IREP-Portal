@@ -9,17 +9,21 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.staff_scope import college_staff, student_records
 from core.database import get_db
 from core.security import TokenPayload, require_role
-from core.tenant import get_child_for_parent, get_student_for_user, get_trainer_batch_ids, get_trainer_for_user, get_user_name
-from models.schema import Batch, BatchTrainer, Certificate, ParentStudent, Student, Trainer
+from core.tenant import get_child_for_parent, get_student_for_user, get_trainer_for_user, get_user_name
+from models.schema import AuditLog, Batch, Certificate, ParentStudent, Student
 from services.antivirus import check_upload
 from services.audit import record_audit
 from services.consent import is_granted
+from services import credentials, portfolio
+from services.file_cleanup import delete_file_later
+from services.student_requests import request_link, resolved
+from services.training_scope import active_batch_trainers, trainer_learners, lock_decision
 from services.notifications import notify_user
 from services.storage import get_storage
 
@@ -31,6 +35,7 @@ STATUS_TA = {"earned": "சரிபார்க்கப்பட்டது",
 
 
 class DecisionIn(BaseModel):
+    submission: Optional[str] = None
     decision: str
     note: Optional[str] = Field(default=None, max_length=500)
 
@@ -42,33 +47,58 @@ def _sniff(data: bytes) -> tuple:
     raise HTTPException(status_code=422, detail="Upload a PDF, PNG or JPEG file")
 
 
+def _validate(data: bytes):
+    mime, ext = _sniff(data)
+    valid = {
+        "pdf": data.startswith(b"%PDF-") and b"%%EOF" in data[-1024:] and b"startxref" in data,
+        "png": data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and b"IDAT" in data
+               and data.endswith(b"IEND\xaeB\x60\x82"),
+        "jpg": b"\xff\xda" in data and data.rstrip().endswith(b"\xff\xd9"),
+    }
+    if not valid[ext]:
+        raise HTTPException(422, "Choose a complete PDF, PNG or JPEG file.")
+    return mime, ext
+
+
 def _out(c: Certificate, lang: str = "en", with_proof: bool = True) -> dict:
     return {"id": c.id, "title": c.title, "issuer": c.issuer, "type": c.cert_type, "status": c.status,
             "status_label": STATUS_TA.get(c.status, c.status) if lang == "ta" else c.status.replace("_", " ").capitalize(),
-            "verified": c.status == "earned", "issued_on": c.issued_on.isoformat() if c.issued_on else None,
+            "verification": credentials.verification(c), "expired": credentials.expired(c), "expires_on": c.expires_on,
+            "verified": c.status == "earned" and not credentials.expired(c), "issued_on": c.issued_on.isoformat() if c.issued_on else None,
             "exam_date": c.exam_date.isoformat() if c.exam_date else None, "verify_code": c.verify_code,
-            "credential_id": c.credential_id, "has_proof": bool(c.proof_key) if with_proof else None,
+            "credential_id": credentials.credential_id(c), "has_proof": bool(c.proof_key) if with_proof else None,
             "proof_submitted_at": c.proof_submitted_at.isoformat() if c.proof_submitted_at else None,
             "decision_note": c.decision_note if c.status == "rejected" else None, "voucher": bool(c.voucher_code),
             "can_delete": c.cert_type == "external" and c.status in ("pending_proof", "rejected")}
 
 
-def _batch_trainer_users(db: Session, batch_id: Optional[str]) -> list:
-    return db.execute(select(Trainer.user_id).join(BatchTrainer, BatchTrainer.trainer_id == Trainer.id)
-                      .where(BatchTrainer.batch_id == batch_id)).scalars().all()
+def _batch_trainer_users(db: Session, st: Student) -> set:
+    batch = db.get(Batch, st.batch_id) if st.batch_id else None
+    if not batch or not batch.is_active:
+        return set()
+    return {user.id for trainer, user in db.execute(active_batch_trainers(batch))
+            if user.id != st.user_id and db.scalar(trainer_learners(trainer).with_only_columns(Student.id)
+                                                   .where(Student.id == st.id))}
 
 
 def _store_proof(db: Session, c: Certificate, st: Student, file: UploadFile, data: bytes, user: TokenPayload) -> None:
-    mime, ext = _sniff(data)
+    mime, ext = _validate(data)
+    recipients = _batch_trainer_users(db, st)
+    if not recipients:
+        raise HTTPException(409, "No active trainer is assigned. Contact your training coordinator.")
     key = f"certificates/{st.college_id}/{st.id}/{c.id}-{uuid.uuid4().hex[:8]}.{ext}"
-    get_storage().put(key, data)
+    get_storage().put(key, data, mime)
+    delete_file_later(db, c.proof_key, college_id=c.college_id, entity_type="certificate", entity_id=c.id)
+    events = credentials.history(c)
+    c.decided_at = c.decided_by = None
     c.proof_key, c.proof_filename = key, (file.filename or f"proof.{ext}")[:255]
     c.proof_submitted_at, c.status, c.decision_note = datetime.datetime.utcnow(), "pending_proof", None
-    record_audit(db, user, "certificate_proof.submitted", "certificate", c.id, {"title": c.title, "bytes": len(data), "type": mime})
+    c.review_log = [*events, {"status": "submitted", "at": c.proof_submitted_at.isoformat()}]
+    record_audit(db, user, "certificate_proof.submitted", "certificate", c.id, {"title": c.title, "bytes": len(data), "type": mime, "filename": c.proof_filename, "submission": c.proof_submitted_at.isoformat()})
     name = get_user_name(db, st.user_id, "A student")
-    for uid in _batch_trainer_users(db, st.batch_id):
+    for uid in recipients:
         notify_user(db, uid, f"Certificate proof to check: {name}", c.title, title_ta=f"சரிபார்க்க வேண்டிய சான்றிதழ்: {name}",
-                    kind="approval", link="/trainer/approvals", college_id=st.college_id)
+                    kind="approval", link=request_link(c.id))
 
 
 # ------------------------------------------------------------------ Screen 26 (student)
@@ -78,24 +108,74 @@ def my_certificates(lang: str = "en", current_user: TokenPayload = Depends(STUDE
     st = get_student_for_user(current_user, db)
     certs = db.execute(select(Certificate).where(Certificate.student_id == st.id, Certificate.college_id == st.college_id)
                        .order_by(Certificate.issued_on.desc().nullsfirst(), Certificate.created_at.desc())).scalars().all()
-    rows = [_out(c, lang) for c in certs]
-    return {"certificates": rows, "counts": {k: sum(1 for r in rows if r["status"] == k) for k in ("earned", "scheduled", "pending_proof", "rejected")}}
+    today = datetime.date.today()
+    rows = [{**_out(c, lang), "voucher_code": c.voucher_code,
+             "image_proof": bool(c.proof_key and c.proof_key.endswith((".jpg", ".png"))),
+             "past_exam": bool(c.exam_date and c.exam_date < today)} for c in certs]
+    counts = {k: sum(c.status == k for c in certs) for k in ("earned", "scheduled", "pending_proof", "rejected")}
+    counts["external"] = sum(c.cert_type == "external" for c in certs)
+    counts["upcoming"] = sum(1 for c in certs if c.cert_type == "exam" and c.status == "scheduled"
+                             and c.exam_date and c.exam_date >= today)
+    sharing = portfolio.sharing(db, st)
+    return {"certificates": rows, "counts": counts, "sharing": {"allowed": sharing["allowed"], "token": sharing["token"]}}
+
+
+def _owned(db, st, cert_id):
+    c = db.scalar(select(Certificate).filter_by(id=cert_id, student_id=st.id, college_id=st.college_id))
+    if not c:
+        raise HTTPException(404, "Certificate not found")
+    return c
+
+
+@router.get("/student/certificates/{cert_id}/verify")
+def verify_certificate(cert_id: str, current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
+    st = get_student_for_user(current_user, db)
+    c = _owned(db, st, cert_id)
+    return {**_out(c), "history": [{k: v for k, v in e.items() if k != "trainer"} for e in credentials.history(c)]}
+
+
+def _lock_student(db: Session, st: Student) -> None:
+    # Serialize proof writes even on SQLite, where FOR UPDATE is ignored.
+    db.execute(update(Student).where(Student.id == st.id).values(id=Student.id, updated_at=Student.updated_at))
+
+
+def _check_credential(db: Session, st: Student, issuer: str, credential: Optional[str], exclude=None):
+    if not credential:
+        return
+    existing = select(Certificate.id).where(
+        Certificate.student_id == st.id, Certificate.college_id == st.college_id,
+        func.lower(func.trim(Certificate.issuer)) == issuer.strip().lower(),
+        Certificate.credential_id == credential, Certificate.id != exclude,
+    )
+    if db.scalar(existing):
+        raise HTTPException(status_code=409, detail="This credential is already listed. Open the existing certificate.")
+
+
+def _validate_dates(issued_on, expires_on):
+    if expires_on and (not issued_on or expires_on < issued_on):
+        raise HTTPException(422, "Provide an issue date on or before expiry.")
+    if issued_on and issued_on > datetime.date.today():
+        raise HTTPException(422, "The issue date cannot be in the future")
 
 
 @router.post("/student/certificates", status_code=status.HTTP_201_CREATED)
 async def add_external(title: str = Form(..., min_length=3, max_length=255), issuer: str = Form(..., min_length=2, max_length=128),
                        issued_on: datetime.date = Form(...), credential_id: Optional[str] = Form(None, max_length=128),
+                       expires_on: Optional[datetime.date] = Form(None),
                        file: UploadFile = File(...), current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     """An external certificate with its proof; pending until the trainer approves it (L10)."""
-    if issued_on > datetime.date.today():
-        raise HTTPException(status_code=422, detail="The issue date cannot be in the future")
+    if len(title.strip()) < 3 or len(issuer.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Enter a title and issuer.")
+    _validate_dates(issued_on, expires_on)
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="The file is larger than 5 MB")
     st = get_student_for_user(current_user, db)
     check_upload(current_user, data, file.filename, college_id=st.college_id, purpose="certificate_proof")
+    _lock_student(db, st)
+    _check_credential(db, st, issuer, (credential_id or "").strip())
     c = Certificate(id=f"cert_{uuid.uuid4().hex[:14]}", college_id=st.college_id, student_id=st.id, title=title.strip(),
-                    issuer=issuer.strip(), cert_type="external", issued_on=issued_on, credential_id=(credential_id or "").strip() or None)
+                    issuer=issuer.strip(), cert_type="external", issued_on=issued_on, expires_on=expires_on, credential_id=(credential_id or "").strip() or None)
     db.add(c)
     _store_proof(db, c, st, file, data, current_user)
     db.commit()
@@ -104,22 +184,24 @@ async def add_external(title: str = Form(..., min_length=3, max_length=255), iss
 
 @router.post("/student/certificates/{cert_id}/proof")
 async def add_proof(cert_id: str, file: UploadFile = File(...), credential_id: Optional[str] = Form(None, max_length=128),
+                    issued_on: Optional[datetime.date] = Form(None), expires_on: Optional[datetime.date] = Form(None),
                     current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     """Proof for a scheduled exam, or a new proof after a rejection."""
     st = get_student_for_user(current_user, db)
-    c = db.execute(select(Certificate).where(Certificate.id == cert_id, Certificate.student_id == st.id)).scalar_one_or_none()
-    if c is None:
-        raise HTTPException(status_code=404, detail="Certificate not found")
-    if c.status not in ("scheduled", "rejected"):
+    _lock_student(db, st)
+    c = _owned(db, st, cert_id)
+    if c.cert_type not in ("exam", "external") or c.status not in ("scheduled", "rejected"):
         raise HTTPException(status_code=409, detail="This certificate does not need a proof now")
     data = await file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="The file is larger than 5 MB")
     check_upload(current_user, data, file.filename, college_id=st.college_id, purpose="certificate_proof")
-    if credential_id:
-        c.credential_id = credential_id.strip()
-    if c.status == "scheduled":
-        c.issued_on = datetime.date.today()
+    credential = (credential_id or "").strip() or c.credential_id
+    _check_credential(db, st, c.issuer, credential, c.id)
+    if c.cert_type == "exam" and (issued_on or expires_on):
+        _validate_dates(issued_on or c.issued_on, expires_on or c.expires_on)
+        c.issued_on, c.expires_on = issued_on or c.issued_on, expires_on or c.expires_on
+    c.credential_id = credential
     _store_proof(db, c, st, file, data, current_user)
     db.commit()
     return _out(c)
@@ -128,29 +210,19 @@ async def add_proof(cert_id: str, file: UploadFile = File(...), credential_id: O
 def _certificate_pdf(db: Session, c: Certificate, st: Student) -> Response:
     """The earned certificate as a one-page PDF: whose it is, what, from whom, when, and the code that verifies it."""
     from models.schema import College
-    from services.reports import render_pdf
     name = get_user_name(db, st.user_id, "Student")
     college = db.get(College, c.college_id)
-    lines = ["", "This certifies that", f"    {name}", f"    Register no. {st.register_no or '-'} · {college.name if college else ''}",
-             "", "has earned", f"    {c.title}", f"    issued by {c.issuer}", "",
-             f"Issued on: {c.issued_on.strftime('%d %B %Y') if c.issued_on else '-'}"]
-    if c.verify_code:
-        lines.append(f"Verification code: {c.verify_code}")
-    if c.credential_id:
-        lines.append(f"Issuer credential: {c.credential_id}")
-    lines += ["", "Issued through the IREP Training Portal."]
-    filename = "".join(ch if ch.isalnum() else "-" for ch in c.title).strip("-")[:60] or "certificate"
-    return Response(content=render_pdf("Certificate", lines), media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{filename}.pdf"'})
+    pdf = credentials.certificate_pdf(c, name, st.register_no, college.name if college else "")
+    filename = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in c.title).strip("-")[:60] or "certificate"
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Cache-Control": "private, no-store", "Content-Disposition": f'attachment; filename="{filename}.pdf"'})
 
 
 @router.get("/student/certificates/{cert_id}/download")
 def download_my_certificate(cert_id: str, current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     """Download an earned certificate as a PDF (pending, scheduled and rejected ones have nothing to download yet)."""
     st = get_student_for_user(current_user, db)
-    c = db.execute(select(Certificate).where(Certificate.id == cert_id, Certificate.student_id == st.id)).scalar_one_or_none()
-    if c is None:
-        raise HTTPException(status_code=404, detail="Certificate not found")
+    c = _owned(db, st, cert_id)
     if c.status != "earned":
         raise HTTPException(status_code=409, detail="Only an earned certificate can be downloaded")
     return _certificate_pdf(db, c, st)
@@ -173,14 +245,14 @@ def download_child_certificate(cert_id: str, child_id: Optional[str] = None, cur
 def delete_external(cert_id: str, current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     """A student removes an external certificate they added, while it waits for the trainer or after a rejection.
     Earned, scheduled and IREP-issued certificates stay (they are records, not the student's own upload)."""
-    from services.file_cleanup import delete_file_later
     st = get_student_for_user(current_user, db)
-    c = db.execute(select(Certificate).where(Certificate.id == cert_id, Certificate.student_id == st.id)).scalar_one_or_none()
-    if c is None:
-        raise HTTPException(status_code=404, detail="Certificate not found")
+    _lock_student(db, st)
+    c = _owned(db, st, cert_id)
+    lock_decision(db, c)
     if c.cert_type != "external" or c.status not in ("pending_proof", "rejected"):
         raise HTTPException(status_code=409, detail="Only an external certificate that is pending or rejected can be deleted")
     delete_file_later(db, c.proof_key, college_id=c.college_id, entity_type="certificate", entity_id=c.id)
+    resolved(db, c.id)
     record_audit(db, current_user, "certificate.deleted", "certificate", c.id, {"title": c.title, "status": c.status})
     db.delete(c)
     db.commit()
@@ -190,26 +262,29 @@ def delete_external(cert_id: str, current_user: TokenPayload = Depends(STUDENT),
 @router.get("/student/certificates/{cert_id}/proof")
 def my_proof(cert_id: str, current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     st = get_student_for_user(current_user, db)
-    c = db.execute(select(Certificate).where(Certificate.id == cert_id, Certificate.student_id == st.id)).scalar_one_or_none()
-    if c is None or not c.proof_key:
+    c = _owned(db, st, cert_id)
+    if not c.proof_key:
         raise HTTPException(status_code=404, detail="Proof not found")
     return _file(c)
 
 
 def _file(c: Certificate) -> Response:
+    if not get_storage().exists(c.proof_key):
+        raise HTTPException(404, "Proof file unavailable")
     data = get_storage().get(c.proof_key)
     mime = _sniff(data)[0]
     return Response(content=data, media_type=mime, headers={"Content-Disposition": f'inline; filename="{c.id}.{_sniff(data)[1]}"',
-                                                            "X-Content-Type-Options": "nosniff"})
+                                                            "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 # ------------------------------------------------------------------ Screen 43 (trainer decides, L10)
 
 def _trainer_cert(db: Session, cert_id: str, user: TokenPayload) -> tuple:
-    batch_ids = set(get_trainer_batch_ids(get_trainer_for_user(user, db), db))
-    c = db.execute(select(Certificate).where(Certificate.id == cert_id, Certificate.college_id == user.college_id)).scalar_one_or_none()
-    st = db.get(Student, c.student_id) if c else None
-    if c is None or st is None or st.batch_id not in batch_ids:
+    trainer = get_trainer_for_user(user, db)
+    c = db.get(Certificate, cert_id)
+    st = db.scalar(trainer_learners(trainer).where(Student.id == c.student_id,
+                                                  Student.college_id == c.college_id)) if c else None
+    if not st or st.user_id == user.sub or c.cert_type not in ("exam", "external"):
         raise HTTPException(status_code=404, detail="Certificate not found in your batches")
     return c, st
 
@@ -219,32 +294,54 @@ def trainer_proof(cert_id: str, current_user: TokenPayload = Depends(TRAINER), d
     c, st = _trainer_cert(db, cert_id, current_user)
     if not c.proof_key:
         raise HTTPException(status_code=404, detail="No proof uploaded")
-    record_audit(db, current_user, "certificate_proof.viewed", "certificate", c.id, {"student_id": st.id})     # sensitive read
+    response = _file(c)
+    record_audit(db, current_user, "certificate_proof.viewed", "certificate", c.id,
+                 {"student_id": st.id, "submission": c.proof_submitted_at.isoformat() if c.proof_submitted_at else None})
     db.commit()
-    return _file(c)
+    return response
 
 
 @router.post("/trainer/approvals/certificates/{cert_id}")
 def decide(cert_id: str, req: DecisionIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     c, st = _trainer_cert(db, cert_id, current_user)
+    lock_decision(db, c)
+    if req.submission and req.submission != (c.proof_submitted_at or c.created_at).isoformat():
+        raise HTTPException(409, "This proof has changed. Review the latest evidence.")
     if c.status != "pending_proof":
         raise HTTPException(status_code=409, detail=f"This certificate is {c.status}, not waiting for a decision")
+    if not c.proof_key or not get_storage().exists(c.proof_key):
+        raise HTTPException(409, "Evidence is unavailable. A proof file is required.")
     if req.decision not in ("approve", "deny"):
         raise HTTPException(status_code=422, detail="decision must be approve or deny")
+    if req.decision == "approve":
+        # A review of an earlier file must not authorize approval of its replacement.
+        latest = db.scalar(select(AuditLog).filter_by(action="certificate_proof.viewed", actor_user_id=current_user.sub,
+                                                       entity_type="certificate", entity_id=c.id)
+                           .order_by(AuditLog.created_at.desc()).limit(1))
+        submission = c.proof_submitted_at.isoformat() if c.proof_submitted_at else None
+        if not latest or (latest.detail or {}).get("submission") != submission:
+            raise HTTPException(409, "Open and review the current proof before approving.")
     note = (req.note or "").strip() or None
     if req.decision == "deny" and not note:
         raise HTTPException(status_code=422, detail="Tell the student what to fix when you reject a proof")
     trainer = get_trainer_for_user(current_user, db)
+    events = credentials.history(c)
+    resolved(db, c.id)
     c.status = "earned" if req.decision == "approve" else "rejected"
     c.decided_by, c.decided_at, c.decision_note = trainer.id, datetime.datetime.utcnow(), note
+    c.review_log = [*events,
+                    {"status": c.status, "at": c.decided_at.isoformat(), "trainer": trainer.id, "note": note}]
     if c.status == "earned" and not c.verify_code:
         c.verify_code = f"IREP-X-{c.id[-10:].upper()}"
     record_audit(db, current_user, "certificate_proof.decided", "certificate", c.id, {"student_id": st.id, "decision": c.status})
     if c.status == "earned":
-        notify_user(db, st.user_id, f"Certificate verified: {c.title}", "It now shows as verified on your profile.",
+        notify_user(db, st.user_id, f"Certificate approved: {c.title}", "Your trainer reviewed the evidence. Your certificate is in Portfolio.",
                     title_ta=f"சான்றிதழ் சரிபார்க்கப்பட்டது: {c.title}", kind="approval", link="/student/certificates", college_id=c.college_id)
         name = get_user_name(db, st.user_id, "your child")
-        for pid in db.execute(select(ParentStudent.parent_user_id).where(ParentStudent.student_id == st.id)).scalars():   # L32
+        parents = db.scalars(select(ParentStudent.parent_user_id).where(
+            ParentStudent.student_id == st.id, ParentStudent.college_id == st.college_id
+        )) if is_granted(db, st.id, "parent_data_processing") else []
+        for pid in set(parents):   # L32
             notify_user(db, pid, f"{name} earned a certificate: {c.title}", c.issuer, title_ta=f"{name} சான்றிதழ் பெற்றார்: {c.title}",
                         kind="info", link="/parent/certificates", college_id=c.college_id)
     else:

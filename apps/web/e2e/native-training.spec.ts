@@ -22,7 +22,7 @@ test("a cross-college learner can see the program, published course and group me
     await loginAs(trainer, "trainer");
     await loginAs(student, "student", { identifier: "learner.harbour@demo.invalid" });
     await student.goto("/student");
-    await expect(student.getByText(/Fictional Cross-College Cohort.*Arun Kumar/)).toBeVisible();
+    await expect(student.getByText(/IREP Learning Group 06.*Arun Kumar/)).toBeVisible();
     await student.goto("/student/courses");
     await expect(student.getByText("Engineering problem solving", { exact: true }).first()).toBeVisible();
     await expect(student.getByText("Planning a prototype", { exact: true })).toHaveCount(0);
@@ -64,14 +64,14 @@ test("IREP staff creates a program and assigns a trainer in the native workspace
   await page.getByLabel("Training track").fill("Software Engineering");
   await page.getByRole("button", { name: "Create program" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Program created." })).toBeVisible();
-  await expect(page.getByLabel("Cohort name", { exact: true })).toHaveValue("IREP Cohort");
-  await expect(page.getByLabel("Short name")).toHaveValue("IREP Cohort");
+  await expect(page.getByLabel(/^Learning group name/)).toHaveValue("IREP Learning Group");
+  await expect(page.getByLabel("Short name")).toHaveValue("IREP Learning Group");
   await page.getByLabel("Semester").fill("5");
   await page.getByLabel("Academic year").fill("2026-27");
-  await page.getByLabel("Capacity").fill("3");
-  await page.getByRole("button", { name: "Create cohort" }).click();
+  await page.getByLabel("Capacity", { exact: true }).fill("3");
+  await page.getByRole("button", { name: "Create learning group" }).click();
   await expect(page.getByText("0 of 3 seats allocated", { exact: false })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^IREP Cohort \d+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^IREP Learning Group \d+$/ })).toBeVisible();
   await page.getByRole("combobox", { name: "Trainer", exact: true }).selectOption({ label: "Arun Kumar" });
   await page.getByRole("button", { name: "Assign trainer" }).click();
   await expect(page.getByText("Assigned trainers: Arun Kumar")).toBeVisible();

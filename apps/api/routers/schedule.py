@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, distinct, select, update
 from sqlalchemy.orm import Session
 
+from core.config import settings
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_trainer_for_user
@@ -19,6 +20,8 @@ from services.notifications import notify_users, notify_user
 from services.outbox import emit
 from services.scheduling import CANCELLED, find_clashes
 from services.training_scope import active_batch_trainers, assigned_batches, batch_students, trainer_session_scope
+from services.cohort_naming import group_label
+from services.syllabus import topic_for_batch
 
 router = APIRouter(tags=["Screens 05/06 · Schedule and timetable"])
 TRAINER = require_role(["trainer"])
@@ -29,6 +32,7 @@ MIN_MINUTES, MAX_MINUTES = 15, 240
 class ProposalIn(BaseModel):
     kind: str = Field(pattern="^(new|reschedule|cancel|substitute)$")
     batch_id: Optional[str] = None                    # for kind=new
+    syllabus_topic_id: Optional[str] = None
     session_id: Optional[str] = None                  # for the other kinds
     title: Optional[str] = Field(default=None, max_length=255)
     start: Optional[datetime.datetime] = None
@@ -51,6 +55,7 @@ def _week(week: Optional[datetime.date]):
 
 def _session_out(s: SessionItem, batches: dict, names: dict) -> dict:
     return {"id": s.id, "title": s.title, "batch_id": s.batch_id, "batch": batches.get(s.batch_id), "start": s.scheduled_start.isoformat(),
+            "syllabus_topic_id": s.syllabus_topic_id,
             "end": s.scheduled_end.isoformat(), "room": s.room, "status": s.status, "session_type": s.session_type,
             "substitute": names.get(s.substitute_trainer_id) if s.substitute_trainer_id else None}
 
@@ -93,7 +98,8 @@ def _clashes_for(db: Session, r: ScheduleChangeRequest) -> list:
 @router.get("/trainer/schedule")
 def trainer_week(week: Optional[datetime.date] = None, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer = get_trainer_for_user(current_user, db)
-    batches = {batch.id: batch.short_name for batch in db.scalars(assigned_batches(trainer))}
+    assigned = list(db.scalars(assigned_batches(trainer)))
+    batches = {batch.id: group_label(batch) for batch in assigned}
     monday, start, end = _week(week)
     rows = db.execute(select(SessionItem).where(
         trainer_session_scope(trainer), SessionItem.scheduled_start >= start, SessionItem.scheduled_start < end)
@@ -104,7 +110,8 @@ def trainer_week(week: Optional[datetime.date] = None, current_user: TokenPayloa
     sessions = {s.id: s for s in db.execute(select(SessionItem).where(SessionItem.id.in_({r.session_id for r in reqs if r.session_id} or {"_"}))).scalars()}
     substitutes = db.execute(select(Trainer.id, User.name).join(User, User.id == Trainer.user_id)
                              .where(Trainer.college_id == current_user.college_id, Trainer.id != trainer.id).order_by(User.name)).all()
-    return {"week": monday.isoformat(), "my_batches": [{"id": bid, "short_name": name} for bid, name in batches.items()],
+    return {"week": monday.isoformat(), "my_batches": [
+        {"id": b.id, "short_name": b.short_name, "name": batches[b.id]} for b in assigned],
             "sessions": [_session_out(s, batches, names) for s in rows],
             "requests": [_request_out(r, batches, names, sessions) for r in reqs],
             "substitutes": [{"id": i, "name": n} for i, n in substitutes]}
@@ -127,6 +134,8 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
     batch = db.scalar(assigned_batches(trainer).where(Batch.id == batch_id))
     if batch is None:
         raise HTTPException(404, "Batch not found in your batches")
+    if req.syllabus_topic_id and (req.kind != "new" or not topic_for_batch(db, batch.id, req.syllabus_topic_id)):
+        raise HTTPException(422, "Choose a syllabus topic from this learning group's training program")
     trainer_ids = select(BatchTrainer.trainer_id).where(BatchTrainer.batch_id == batch_id).order_by(BatchTrainer.trainer_id)
     for trainer_id in db.scalars(trainer_ids):
         db.execute(update(Trainer).where(Trainer.id == trainer_id).values(id=Trainer.id))
@@ -159,6 +168,7 @@ def propose(req: ProposalIn, current_user: TokenPayload = Depends(TRAINER), db: 
         raise HTTPException(status_code=409, detail="This session already has a pending change")
     r = ScheduleChangeRequest(id=f"scr_{uuid.uuid4().hex[:16]}", college_id=batch.college_id, kind=req.kind, batch_id=batch_id,
                               session_id=session.id if session else None, proposed_title=(req.title or "").strip() or None,
+                              syllabus_topic_id=req.syllabus_topic_id,
                               proposed_start=req.start, proposed_end=req.end, proposed_room=(req.room or "").strip() or None,
                               substitute_trainer_id=req.substitute_trainer_id if req.kind == "substitute" else None,
                               reason=req.reason.strip(), requested_by_trainer_id=trainer.id)
@@ -229,7 +239,9 @@ def _apply_schedule_change(r, current_user, db, clashes, override=False):
         s = SessionItem(id=f"sess_{uuid.uuid4().hex[:16]}", college_id=r.college_id, title=r.proposed_title, track=batch.track,
                         trainer_name=trainer_user.name if trainer_user else "", scheduled_start=r.proposed_start, scheduled_end=r.proposed_end,
                         duration_min=int((r.proposed_end - r.proposed_start).total_seconds() // 60), session_type="Live", status="Scheduled",
-                        batch_id=r.batch_id, room=r.proposed_room)
+                        batch_id=r.batch_id, room=r.proposed_room, syllabus_topic_id=r.syllabus_topic_id,
+                        record_class=bool(r.syllabus_topic_id and settings.OPENVIDU_CLASS_RECORDING
+                                          and settings.LIVE_CLASS_ADAPTER == "openvidu"))
         db.add(s)
         db.flush()
         r.session_id, when = s.id, s.scheduled_start

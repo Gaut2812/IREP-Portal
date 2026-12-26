@@ -14,13 +14,14 @@ from core.staff_scope import student_records
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_trainer_for_user
-from models.schema import (AtRiskFlag, Batch, BatchTrainer, ParentStudent, RosterChangeRequest, Student, Trainer, TrainerNote,
-                           User)
+from models.schema import (AtRiskFlag, Batch, BatchTrainer, ParentStudent, ProgramBatch, RosterChangeRequest, Student,
+                           Trainer, TrainerNote, TrainingProgram, User)
 from services.discussion_access import add_allocated_student
 from services.audit import record_audit
 from services.notifications import notify_user
 from services.training_scope import assigned_batches, batch_students
-from services.cohort_naming import cohort_reference
+from services.cohort_naming import group_label, group_reference
+from services.readiness import group_metrics, roster_metrics
 from core.security import PLATFORM_TENANT
 
 router = APIRouter(tags=["Screen 04 · Trainer batches"])
@@ -68,10 +69,12 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
         return {"batches": []}
     batch_ids = [batch.id for batch in batches]
     roles = dict(db.execute(select(BatchTrainer.batch_id, BatchTrainer.role).where(BatchTrainer.trainer_id == trainer.id)).all())
-    roster = batch_students().where(Student.batch_id.in_(batch_ids)).subquery()
-    stats = {r[0]: r[1:] for r in db.execute(
-        select(roster.c.batch_id, func.count(roster.c.id), func.avg(roster.c.readiness_score),
-               func.avg(roster.c.attendance_pct)).group_by(roster.c.batch_id)).all()}
+    students = db.scalars(batch_students().where(Student.batch_id.in_(batch_ids))).unique().all()
+    stats = group_metrics(db, students)
+    programs = {batch_id: (program_id, name) for batch_id, program_id, name in db.execute(
+                               select(ProgramBatch.batch_id, TrainingProgram.id, TrainingProgram.name)
+                               .join(TrainingProgram, TrainingProgram.id == ProgramBatch.program_id)
+                               .where(ProgramBatch.batch_id.in_(batch_ids)))}
     from models.schema import Branch, College
     college = db.get(College, current_user.college_id)
     branches = {br.id: br for br in db.execute(select(Branch).where(Branch.id.in_([b.branch_id for b in batches] or ["_"]))).scalars()}
@@ -79,8 +82,9 @@ def my_batches(current_user: TokenPayload = Depends(TRAINER), db: Session = Depe
         "branch": branches[b.branch_id].name if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
         "branch_code": branches[b.branch_id].code if b.college_id != PLATFORM_TENANT and b.branch_id in branches else None,
         "college": college.name if college and b.college_id == college.id else None,
-        "id": b.id, "short_name": b.short_name, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
-        "cohort_reference": cohort_reference(b.short_name, b.academic_year),
+        "id": b.id, "short_name": b.short_name, "name": group_label(b), "semester": b.semester, "academic_year": b.academic_year,
+        "cohort_reference": group_reference(b), "program": programs.get(b.id, (None, None))[1],
+        "program_id": programs[b.id][0] if b.id in programs else None,
         "track": b.track, "role": roles.get(b.id, "primary"), "students": stats.get(b.id, (0, None, None))[0],
         "avg_readiness": round(stats[b.id][1]) if b.id in stats and stats[b.id][1] is not None else None,
         "avg_attendance": round(stats[b.id][2]) if b.id in stats and stats[b.id][2] is not None else None,
@@ -92,20 +96,22 @@ def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Ses
     trainer = get_trainer_for_user(current_user, db)
     b = db.scalar(assigned_batches(trainer).where(Batch.id == batch_id))
     if b is None:
-        raise HTTPException(status_code=404, detail="Batch not found in your batches")
+        raise HTTPException(status_code=404, detail="Learning group not found in your assignments")
     rows = db.execute(batch_students().add_columns(User.name).where(Student.batch_id == batch_id)
                       .order_by(User.name, Student.id)).all()
+    scores, attendance = roster_metrics(db, [s for s, _ in rows])
     open_flags = dict(db.execute(select(AtRiskFlag.student_id, func.count(AtRiskFlag.id))
-                                 .where(AtRiskFlag.student_id.in_([s.id for s, _ in rows] or ["_"]), AtRiskFlag.status != "resolved")
+                                 .where(AtRiskFlag.batch_id == batch_id, AtRiskFlag.student_id.in_([s.id for s, _ in rows] or ["_"]), AtRiskFlag.status != "resolved")
                                  .group_by(AtRiskFlag.student_id)).all())
     pending = set(db.execute(select(RosterChangeRequest.student_id).where(RosterChangeRequest.from_batch_id == batch_id,
                                                                           RosterChangeRequest.status == "open")).scalars())
     from models.schema import Branch, College
     br, college = db.get(Branch, b.branch_id), db.get(College, b.college_id)
-    return {"batch": {"id": b.id, "short_name": b.short_name, "name": b.name, "semester": b.semester, "academic_year": b.academic_year,
+    return {"batch": {"id": b.id, "short_name": b.short_name, "name": group_label(b), "semester": b.semester, "academic_year": b.academic_year,
                       "branch": br.name if br else None, "college": college.name if college else None},
-            "students": [{"id": s.id, "name": name, "register_no": s.register_no, "readiness_score": s.readiness_score,
-                          "readiness_band": s.readiness_band, "attendance_pct": s.attendance_pct, "open_flags": open_flags.get(s.id, 0),
+            "students": [{"id": s.id, "name": name, "register_no": s.register_no,
+                          "readiness_score": scores[s.id][0],
+                          "readiness_band": scores[s.id][1], "attendance_pct": attendance[s.id], "open_flags": open_flags.get(s.id, 0),
                           "pending_roster_request": s.id in pending,
                           "can_open_profile": b.college_id == current_user.college_id} for s, name in rows]}
 
@@ -113,6 +119,8 @@ def roster(batch_id: str, current_user: TokenPayload = Depends(TRAINER), db: Ses
 @router.get("/trainer/students/{student_id}")
 def student_profile(student_id: str, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer, s = _my_student(db, current_user, student_id)
+    from services.dashboard_details import solved_count
+    scores, attendance = roster_metrics(db, [s])
     u = db.get(User, s.user_id)
     parents = db.execute(select(User.name, ParentStudent.relationship).join(ParentStudent, ParentStudent.parent_user_id == User.id)
                          .where(ParentStudent.student_id == s.id)).all()
@@ -124,8 +132,8 @@ def student_profile(student_id: str, current_user: TokenPayload = Depends(TRAINE
                                                    Batch.id != s.batch_id, Batch.is_active.is_(True), Batch.branch_id == s.branch_id).order_by(Batch.short_name)).scalars().all()
     return {
         "student": {"id": s.id, "name": u.name if u else "", "register_no": s.register_no, "branch": s.branch, "semester": s.semester,
-                    "batch": s.batch_name, "batch_id": s.batch_id, "track": s.track, "readiness_score": s.readiness_score,
-                    "readiness_band": s.readiness_band, "attendance_pct": s.attendance_pct, "problems_solved": s.problems_solved,
+                    "batch": s.batch_name, "batch_id": s.batch_id, "track": s.track, "readiness_score": scores[s.id][0],
+                    "readiness_band": scores[s.id][1], "attendance_pct": attendance[s.id], "problems_solved": solved_count(db, s),
                     "email": u.email if u else None},
         "parents": [{"name": n, "relationship": r} for n, r in parents],               # names only (§5.4)
         "notes": [{"id": n.id, "text": n.text, "author": authors.get(n.author_trainer_id, ""), "mine": n.author_trainer_id == trainer.id,

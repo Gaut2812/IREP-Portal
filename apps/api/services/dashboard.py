@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 from core.security import TokenPayload
 from models.schema import (
     Student, SkillScore, ReadinessSnapshot, SessionItem, SprintTask, StudentProject,
-    Event, Badge, StudentBadge, Certificate, SessionAttendance, PullRequest, Team, TeamMember, Batch, ProgramBatch,
+    Event, Badge, StudentBadge, Certificate, SessionAttendance, PullRequest, Team, TeamMember, Batch, ProgramBatch, TrainingProgram,
 )
-from services.readiness import latest_snapshot, get_config, COMPONENT_LABELS
-from services.dashboard_details import best_streak, solved_recently
+from services.readiness import ATTENDANCE_TARGET, attendance_counts, latest_snapshot, get_config, COMPONENT_LABELS
+from services.dashboard_details import practice_streaks, solved_count, solved_recently
+from services.interviews import next_interview
+from services.cohort_naming import group_label
 from services.training_scope import active_batch_trainers, student_batch_content
 from core.security import PLATFORM_TENANT
 
@@ -118,12 +120,10 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
         .order_by(StudentBadge.earned_on.desc())
     ).all()
 
-    attended = db.execute(
-        select(func.count(SessionAttendance.id)).where(SessionAttendance.student_id == student.id, SessionAttendance.status == "Present")
-    ).scalar_one()
-    total_sessions = db.execute(
-        select(func.count(SessionAttendance.id)).where(SessionAttendance.student_id == student.id)
-    ).scalar_one()
+    from core.tenant import get_user_name
+    display_name = get_user_name(db, student.user_id, "Student")
+    attended, total_sessions = attendance_counts(db, student)
+    current, best = practice_streaks(db, student)
 
     def ev_date(e: Event) -> str:
         d = e.starts_at
@@ -134,6 +134,8 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
         return d.strftime("%b %d")
 
     batch = db.get(Batch, student.batch_id) if student.batch_id else None
+    program = db.scalar(select(TrainingProgram.name).join(ProgramBatch)
+                        .where(ProgramBatch.batch_id == student.batch_id)) if batch else None
     trainers = []
     if batch and batch.is_active and (
         batch.college_id == student.college_id or
@@ -143,27 +145,27 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
     return {
         "student": {
             "id": student.id,
-            "name": current_user.name or "",
-            "greeting": _greeting(current_user.name or "", lang),
+            "name": display_name,
+            "greeting": _greeting(display_name, lang),
             "semester": student.semester,
             "branch": student.branch,
-            "batch": student.batch_name,
+            "batch": group_label(batch) if batch else None, "program": program,
             "trainers": trainers,
             "track": student.track,
-            "week_label": f"Week {week_no} of 12" if week_no else "",
-            "readiness_score": snap.score if snap else student.readiness_score,
-            "readiness_band": snap.band if snap else student.readiness_band,
-            "readiness_delta": snap.delta if snap else student.readiness_delta,
+            "week_label": f"Week {week_no}" if week_no else "",
+            "readiness_score": snap.score if snap else None,
+            "readiness_band": snap.band if snap else None,
+            "readiness_delta": snap.delta if snap else None,
             "has_snapshot": snap is not None,
             "snapshot_date": snap.snapshot_date.isoformat() if snap else None,
-            "problems_solved": student.problems_solved,
+            "problems_solved": solved_count(db, student),
             "problems_delta": solved_recently(db, student),          # distinct problems accepted in the last 30 days
-            "attendance_pct": student.attendance_pct,
-            "attendance_target": 85,
+            "attendance_pct": round(100 * attended / total_sessions, 2) if total_sessions else None,
+            "attendance_target": ATTENDANCE_TARGET,
             "sessions_attended": attended,
             "sessions_total": total_sessions,
-            "streak_days": student.streak_days,
-            "streak_best": best_streak(db, student),
+            "streak_days": current,
+            "streak_best": best,
         },
         "skill_progress": [
             {"key": s.skill_key, "skill": (s.label_ta if lang == "ta" and s.label_ta else s.label_en), "percentage": s.percentage, "color": s.color}
@@ -192,6 +194,7 @@ def build_student_dashboard(db: Session, student: Student, current_user: TokenPa
             "open_tasks": open_mine,
             "pending_prs": pending_prs,
         } if team else None,
+        "next_interview": next_interview(db, student, datetime.datetime.now()),
         "upcoming_events": [
             {"id": e.id, "title": (e.title_ta if lang == "ta" and e.title_ta else e.title_en), "kind": e.kind, "date": ev_date(e), "starts_at": e.starts_at.isoformat()}
             for e in events
@@ -211,8 +214,8 @@ def build_why_score(db: Session, student: Student, lang: str = "en") -> dict:
     cfg = get_config(db, student.college_id)
     rows = (snap.breakdown if snap and snap.breakdown else [])
     return {
-        "score": snap.score if snap else student.readiness_score,
-        "band": snap.band if snap else student.readiness_band,
+        "score": snap.score if snap else None,
+        "band": snap.band if snap else None,
         "snapshot_date": snap.snapshot_date.isoformat() if snap else None,
         "thresholds": {"ready_min": cfg.band_ready_min, "nearly_min": cfg.band_nearly_min},
         "components": [
@@ -227,9 +230,9 @@ def build_why_score(db: Session, student: Student, lang: str = "en") -> dict:
         ],
         "history": [
             {"date": h.snapshot_date.isoformat(), "score": h.score}
-            for h in db.execute(
+            for h in reversed(db.execute(
                 select(ReadinessSnapshot).filter_by(student_id=student.id, college_id=student.college_id)
-                .order_by(ReadinessSnapshot.snapshot_date.asc()).limit(12)
-            ).scalars().all()
+                .order_by(ReadinessSnapshot.snapshot_date.desc(), ReadinessSnapshot.created_at.desc()).limit(12)
+            ).scalars().all())
         ],
     }

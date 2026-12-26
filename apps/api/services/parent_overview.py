@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from core.security import TokenPayload
 from models.schema import (
-    Student, Certificate, MonthlyCard, Event, Rsvp, StudentProject, SessionAttendance, SessionItem, Trainer, User, BatchTrainer,
+    Student, Certificate, MonthlyCard, Event, Rsvp, StudentProject, College, SessionItem, Trainer, User, BatchTrainer,
 )
 
 BAND_TA = {"Placement Ready": "வேலைவாய்ப்புக்கு தயார்", "Nearly Ready": "கிட்டத்தட்ட தயார்", "Needs Support": "ஆதரவு தேவை"}
@@ -89,9 +89,14 @@ def build_parent_overview(db: Session, student: Student, child_name: str, curren
         select(Rsvp).where(Rsvp.parent_user_id == current_user.sub, Rsvp.college_id == college_id)
     ).scalars().all()}
 
-    attended = db.execute(select(func.count(SessionAttendance.id)).where(SessionAttendance.student_id == student.id, SessionAttendance.status == "Present")).scalar_one()
-    total = db.execute(select(func.count(SessionAttendance.id)).where(SessionAttendance.student_id == student.id)).scalar_one()
-    good = student.attendance_pct >= 85
+    from services.readiness import ATTENDANCE_TARGET, attendance_counts, latest_snapshot
+    from services.dashboard_details import solved_count
+    attended, total = attendance_counts(db, student)
+    attendance = round(100 * attended / total, 2) if total else None
+    good = attendance is not None and attendance >= ATTENDANCE_TARGET
+    college = db.get(College, student.college_id)
+    snapshot = latest_snapshot(db, student)
+    band = snapshot.band if snapshot else "Not evaluated"
 
     def ev(e: Event):
         r = rsvps.get(e.id)
@@ -105,13 +110,15 @@ def build_parent_overview(db: Session, student: Student, child_name: str, curren
 
     # L31: open flags the trainer has raised with the parent show as support alerts
     from models.schema import AtRiskFlag
-    from services.at_risk import ACTION_LABEL, reason_text
+    from services.at_risk import ACTION_LABEL, reason_text, delivered_parents
     lg = "ta" if lang == "ta" else "en"
+    flags = list(db.scalars(select(AtRiskFlag).where(
+        AtRiskFlag.student_id == student.id, AtRiskFlag.college_id == college_id,
+        AtRiskFlag.status != "resolved").order_by(AtRiskFlag.parent_notified_at.desc())))
+    recipients = delivered_parents(db, flags)
     alerts = [{"id": f.id, "issue": reason_text(f.reason_key, f.reason_text, lg), "next_step": ACTION_LABEL[f.suggested_action][lg],
                "since": (f.parent_notified_at or datetime.datetime.combine(f.flagged_on, datetime.time.min)).date().isoformat()}
-              for f in db.execute(select(AtRiskFlag).where(
-                  AtRiskFlag.student_id == student.id, AtRiskFlag.college_id == college_id, AtRiskFlag.status != "resolved",
-                  AtRiskFlag.parent_notified.is_(True)).order_by(AtRiskFlag.parent_notified_at.desc())).scalars()]
+              for f in flags if current_user.sub in recipients.get(f.id, ())]
 
     from services.broadcasts import for_parent      # L30: announcements from the college and trainers
     announcements = [{"id": b.id, "title": b.title_ta if lang == "ta" and b.title_ta else b.title,
@@ -125,18 +132,18 @@ def build_parent_overview(db: Session, student: Student, child_name: str, curren
         "announcements": announcements,
         "ward": {
             "id": student.id, "name": child_name, "semester": student.semester, "branch": student.branch, "track": student.track,
-            "details": f"Sem {student.semester} · {student.branch}", "batch": student.batch_name, "college": "Demo Engineering College",
+            "details": f"Sem {student.semester} · {student.branch}", "batch": student.batch_name, "college": college.name if college else None,
         },
         "kpis": {
-            "readiness_score": student.readiness_score if student.readiness_band != "Not evaluated" else None,
-            "readiness_delta": student.readiness_delta,
-            "readiness_band": student.readiness_band,
-            "readiness_band_label": BAND_TA.get(student.readiness_band, student.readiness_band) if lang == "ta" else student.readiness_band,
-            "attendance_pct": student.attendance_pct,
-            "attendance_note": ("சிறப்பானது" if good else "கவனம் தேவை") if lang == "ta" else ("Excellent" if good else "Needs attention"),
+            "readiness_score": snapshot.score if snapshot else None,
+            "readiness_delta": snapshot.delta if snapshot else None,
+            "readiness_band": band,
+            "readiness_band_label": BAND_TA.get(band, band) if lang == "ta" else band,
+            "attendance_pct": attendance,
+            "attendance_note": None if attendance is None else ("சிறப்பானது" if good else "கவனம் தேவை") if lang == "ta" else ("Excellent" if good else "Needs attention"),
             "attendance_good": good,
             "sessions_attended": attended, "sessions_total": total,
-            "problems_solved": student.problems_solved,
+            "problems_solved": solved_count(db, student),
             "certifications": len(earned), "cert_note": cert_note,
         },
         "monthly_card": {

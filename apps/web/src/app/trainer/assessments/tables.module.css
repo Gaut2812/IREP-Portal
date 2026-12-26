@@ -1,0 +1,38 @@
+.workspace { container-type: inline-size; font-size: 13px; color: var(--color-ink-soft); }
+.filters { display: flex; gap: 10px; padding: 18px 20px; }
+.filters select { width: 15%; min-width: 122px; }
+.filters select[aria-label="Learning group"] { width: 19%; }
+.table { width: 100%; text-align: left; border-collapse: collapse; }
+.table th, .table td { padding: 14px 12px; overflow-wrap: anywhere; border-top: 1px solid var(--color-line-soft); }
+.table th { color: #53647c; background: #f6f9fd; font-weight: 600; font-size: 12px; padding-block: 12px; overflow-wrap: normal; }
+.table tr:hover { background: #f8fbff; }
+.table :is(th,td):first-child { padding-left: 20px; width: 24%; }
+.table :is(th,td):last-child { padding-right: 20px; text-align: center; }
+.table :is(th,td):nth-last-child(4) { max-width: 220px; }
+.table :is(th,td):nth-last-child(3) { min-width: 92px; }
+.table :is(th,td):only-child { width: auto; }
+.arrow { border: 1px solid var(--color-line); border-radius: 7px; padding: 6px; }
+.arrow:enabled:hover { background: var(--color-brand-soft); color: var(--color-side); }
+.arrow:disabled { opacity: .4; }
+@container (max-width: 1080px) {
+  .table th, .table td { padding-inline: 7px; }
+  .table :is(th,td):first-child { width: 19%; }
+  .filters { flex-wrap: wrap; }
+  .filters select { flex: 1; }
+  .filters label { flex: 2; min-width: 185px; }
+}
+@container (max-width: 840px) {
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tr { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; padding: 18px; border-top: 1px solid var(--color-line); }
+  .table tr td { border: none; padding: 0; }
+  .table tr td:first-child { width: auto; padding: 0; grid-column: 1 / -1; font-size: 15px; }
+  .table tr td:last-child { text-align: right; padding: 0; grid-column-end: -1; align-self: end; }
+  .table td:not(:first-child,:last-child)::before { content: attr(data-label); font-size: 12px; color: var(--color-muted); display: block; margin-bottom: 3px; }
+}
+@container (max-width: 580px) {
+  .filters { padding: 14px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .filters label { grid-column: 1 / -1; }
+  .filters select, .filters select[aria-label="Learning group"] { width: 100%; min-width: 0; }
+  .table tr { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

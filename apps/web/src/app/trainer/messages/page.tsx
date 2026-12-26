@@ -9,21 +9,22 @@ import { useAuth } from "@/lib/AuthContext";
 import { ApiError, fetchApi } from "@/lib/api";
 import { watchMessages } from "@/lib/messageSocket";
 import { Button, Field, Input, Select } from "@/components/ui";
+import { MessageExtras, type Extras } from "@/components/messages/MessageExtras";
 import { ThreadMessageBody, type ThreadMsg } from "@/components/messages/ThreadMessageBody";
 import { Search, Send, Radio, AlertCircle, RefreshCw, CheckCircle2, X, Users } from "lucide-react";
 
-interface ThreadRow { id: string; kind: "thread" | "group"; name: string; category: string; role_chip: string; avatar: string; unread: number; last_message: string; time: string }
+interface ThreadRow { start_with?: string; id: string; kind: "thread" | "group"; name: string; category: string; role_chip: string; avatar: string; unread: number; last_message: string; time: string }
 interface Child { id: string; name: string; batch: string; readiness: number | null; band: string | null }
 interface ThreadDetail {
   thread: { id: string; category: string; contact_name: string; contact_role: string; prefers_tamil: boolean; trainer_name: string; child: Child | null };
-  messages: (ThreadMsg & { sender_name: string; original_text: string; translated: boolean; time: string })[];
+  messages: (ThreadMsg & Extras & { sender_name: string; original_text: string; translated: boolean; time: string })[];
 }
-interface GroupMsg { id: string; sender_name: string; sender_role: string; message_text: string; is_removed: boolean; time: string }
+interface GroupMsg extends Extras { id: string; sender_name: string; sender_role: string; message_text: string; is_removed: boolean; time: string }
 interface ModItem { id: string; group: string; reason: string; author: string; snippet: string; time: string }
 interface Delivery { students: number; parents: number; parents_sms: number; total_recipients: number }
 interface BroadcastRow { id: string; title: string; audience: string; delivery: Delivery; time: string }
 
-const CATS = ["All", "Parents", "Groups"] as const;
+const CATS = ["All", "Parents", "Students", "Groups"] as const;
 
 function fill(template: string, vars: Record<string, string | number>) {
   return Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(String(v)), template);
@@ -55,16 +56,25 @@ export default function TrainerMessageHubPage() {
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
+  const listVersion = useRef(0);
+  const messageVersion = useRef(0);
+  const activeId = useRef<string | undefined>(undefined);
+  const submission = useRef<{ text: string; id: string } | null>(null);
+
   const loadThreads = useCallback(async () => {
+    const request = ++listVersion.current;
     try {
       const res = await fetchApi<{ threads: ThreadRow[] }>(`/trainer/threads?category=${category}`);
+      if (request !== listVersion.current) return;
       setThreads(res.threads);
-      setSelected((cur) => (cur && res.threads.find((x) => x.id === cur.id)) || res.threads[0] || null);
+      setSelected(cur => cur && res.threads.some(row => row.id === cur.id && !row.start_with)
+        ? cur : category === "Students" ? null : res.threads.find(row => !row.start_with) ?? null);
       setError(null);
     } catch (err: any) {
+      if (request !== listVersion.current) return;
       setError(err?.detail || err?.message || "error");
     } finally {
-      setLoading(false);
+      if (request === listVersion.current) setLoading(false);
     }
   }, [category]);
 
@@ -78,41 +88,86 @@ export default function TrainerMessageHubPage() {
     } catch { /* optional panel */ }
   }, []);
 
+  async function openThread(row: ThreadRow) {
+    if (!row.start_with) return setSelected(row);
+    try {
+      const result = await fetchApi<{ thread_id: string }>("/threads", {
+        method: "POST", body: JSON.stringify({ to_user_id: row.start_with }),
+      });
+      setSelected({ ...row, id: result.thread_id, start_with: undefined });
+      await loadThreads();
+    } catch (error) {
+      setToast({ text: error instanceof ApiError ? error.detail : "Could not open conversation.", ok: false });
+    }
+  }
+
   const loadSelected = useCallback(async (row: ThreadRow) => {
+    if (document.hidden || row.id !== activeId.current) return;
+    const request = ++messageVersion.current;
     try {
       if (row.kind === "group") {
         const res = await fetchApi<{ messages: GroupMsg[] }>(`/groups/${row.id}/messages`);
-        setGroupMsgs(res.messages.slice(-30)); setDetail(null);
+        if (request !== messageVersion.current) return;
+        setGroupMsgs(res.messages); setDetail(null);
         setThreads((prev) => prev.map((x) => x.id === row.id ? { ...x, unread: 0 } : x));
       } else {
         const res = await fetchApi<ThreadDetail>(`/threads/${row.id}/messages?lang=en`);
+        if (request !== messageVersion.current) return;
         setDetail(res); setGroupMsgs(null);
         setThreads((prev) => prev.map((x) => (x.id === row.id ? { ...x, unread: 0 } : x)));
       }
     } catch (err: any) {
+      if (request !== messageVersion.current) return;
+      if ([403, 404].includes(err?.status)) setSelected(null);
       setToast({ text: err?.detail || t("hub.error_title"), ok: false });
     }
   }, [t]);
 
-  useEffect(() => { loadThreads(); }, [loadThreads]);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) void loadThreads(); };
+    refresh();
+    const stop = watchMessages("/ws/inbox", token, refresh);
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      listVersion.current++;
+      stop();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [loadThreads, token]);
   useEffect(() => { loadQueue(); loadBroadcasts(); }, [loadQueue, loadBroadcasts]);
   useEffect(() => {
     let current = true;
     fetchApi<{ batches: { id: string; name: string }[] }>("/trainer/batches")
       .then((data) => { if (current) setGroupBatches(data.batches); })
-      .catch(() => { if (current) setToast({ text: "Unable to load batches for group creation.", ok: false }); });
+      .catch(() => { if (current) setToast({ text: "Unable to load learning groups.", ok: false }); });
     return () => { current = false; };
   }, []);
-  useEffect(() => { if (selected) loadSelected(selected); }, [selected?.id, loadSelected]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [detail?.messages.length, groupMsgs?.length]);
-  useEffect(() => { setShowCard(false); }, [selected?.id]);
-
   useEffect(() => {
+    const pane = endRef.current?.parentElement;
+    if (pane) pane.scrollTop = pane.scrollHeight;
+  }, [detail?.messages.length, groupMsgs?.length]);
+  useEffect(() => {
+    activeId.current = selected?.id;
+    setShowCard(false);
+    setReply("");
+    setDetail(null);
+    setGroupMsgs(null);
+    submission.current = null;
     if (!selected) return;
-    const id = setInterval(() => loadSelected(selected), 10000);
+    const refresh = () => void loadSelected(selected);
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    const id = setInterval(refresh, 10000);
     const kind = selected.kind === "group" ? "groups" : "threads";
-    const stop = watchMessages(`/ws/${kind}/${selected.id}`, token, () => void loadSelected(selected));
-    return () => { clearInterval(id); stop(); };
+    const stop = watchMessages(`/ws/${kind}/${selected.id}`, token, refresh);
+    return () => {
+      messageVersion.current++;
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", refresh);
+      stop();
+    };
   }, [selected, token, loadSelected]);
 
   useEffect(() => {
@@ -123,16 +178,20 @@ export default function TrainerMessageHubPage() {
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selected || !reply.trim()) return;
+    if (sending || !selected || !reply.trim()) return;
+    if (submission.current?.text !== reply) submission.current = { text: reply, id: crypto.randomUUID() };
+    const client_message_id = submission.current.id;
     setSending(true);
     try {
       if (selected.kind === "group") {
         await fetchApi(`/groups/${selected.id}/messages`, { method: "POST", body: JSON.stringify({
-          message_text: reply.trim(), client_message_id: globalThis.crypto?.randomUUID?.(),
+          message_text: reply.trim(), client_message_id,
         }) });
       } else {
-        await fetchApi(`/threads/${selected.id}/messages`, { method: "POST", body: JSON.stringify({ text: reply.trim(), auto_translate: autoTranslate }) });
+        await fetchApi(`/threads/${selected.id}/messages`, { method: "POST", body: JSON.stringify({ text: reply.trim(), auto_translate: autoTranslate, client_message_id }) });
       }
+      if (activeId.current !== selected.id) return;
+      submission.current = null;
       setReply("");
       await loadSelected(selected);
       loadThreads();
@@ -172,7 +231,7 @@ export default function TrainerMessageHubPage() {
 
   const visible = threads.filter((x) => !query || x.name.toLowerCase().includes(query.toLowerCase()) || x.last_message.toLowerCase().includes(query.toLowerCase()));
   const th = detail?.thread;
-  const catLabel: Record<string, string> = { All: t("hub.all"), Parents: t("hub.parents"), Groups: t("hub.groups") };
+  const catLabel: Record<string, string> = { All: t("hub.all"), Parents: t("hub.parents"), Students: "Students", Groups: t("hub.groups") };
 
   return (
     <RoleGuard allowedRoles={["trainer"]}>
@@ -189,7 +248,7 @@ export default function TrainerMessageHubPage() {
             const result = await fetchApi<{ threads: ThreadRow[] }>("/trainer/threads?category=Groups");
             setThreads(result.threads);
             setSelected(result.threads.find((row) => row.id === created.id) || result.threads[0] || null);
-            setToast({ text: "Group created for the assigned batch.", ok: true });
+            setToast({ text: "Discussion created for the assigned learning group.", ok: true });
           } catch (error) {
             setToast({ text: error instanceof ApiError ? error.detail : "Unable to create the group.", ok: false });
           } finally {
@@ -198,10 +257,11 @@ export default function TrainerMessageHubPage() {
         }}>
           <fieldset disabled={creatingGroup} className="flex flex-wrap items-end gap-3">
             <Field label="Group name"><Input name="name" required maxLength={128} /></Field>
-            <Field label="Assigned batch"><Select name="batch_id" required defaultValue="">
-              <option value="">Select a batch</option>
+            <Field label="Assigned learning group"><Select name="batch_id" required defaultValue="">
+              <option value="">Select a learning group</option>
               {groupBatches.map((batch) => <option value={batch.id} key={batch.id}>{batch.name}</option>)}
             </Select></Field>
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" name="announcements" value="true" />Announcements only</label>
             <Button type="submit">Create group</Button>
           </fieldset>
         </form>}
@@ -224,7 +284,7 @@ export default function TrainerMessageHubPage() {
                 <Search className="w-3.5 h-3.5 text-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("hub.search")} aria-label={t("hub.search")} className="w-full pl-8 pr-2 py-1.5 bg-surface-2 border border-line rounded-tile text-xs focus:outline-none focus:border-brand" />
               </div>
-              <div className="flex gap-1.5 pb-3 border-b border-line overflow-x-auto flex-shrink-0" role="tablist">
+              <div className="flex flex-wrap gap-1.5 pb-3 border-b border-line flex-shrink-0" role="tablist">
                 {CATS.map((c) => (
                   <button key={c} role="tab" aria-selected={category === c} onClick={() => setCategory(c)} data-testid={`cat-${c}`}
                     className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${category === c ? "bg-brand text-white" : "bg-line-soft text-muted hover:bg-line"}`}>{catLabel[c]}</button>
@@ -235,13 +295,13 @@ export default function TrainerMessageHubPage() {
                 {visible.map((row) => {
                   const active = selected?.id === row.id;
                   return (
-                    <button key={row.id} onClick={() => setSelected(row)} data-testid={`thread-${row.id}`} aria-current={active}
+                    <button key={row.id} onClick={() => openThread(row)} data-testid={`thread-${row.id}`} aria-current={active}
                       className={`w-full p-2.5 rounded-card text-left flex items-start gap-2.5 ${active ? "bg-brand-soft border border-brand-line" : "hover:bg-surface-2 border border-transparent"}`}>
                       <div className={`w-8 h-8 rounded-full ${row.kind === "group" ? "bg-teal" : "bg-navy"} text-white font-semibold text-xs flex items-center justify-center flex-shrink-0`}>{row.kind === "group" ? <Users className="w-4 h-4" /> : row.avatar}</div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1"><span className="font-semibold text-xs text-ink truncate">{row.name}</span><span className="text-caption text-subtle flex-shrink-0">{row.time}</span></div>
                         <div className="text-caption font-semibold text-brand">{row.role_chip}</div>
-                        <p className="text-caption text-muted truncate mt-0.5">{row.last_message}</p>
+                        <p className="text-caption text-muted truncate mt-0.5">{row.last_message && "Latest · "}{row.last_message || "Start a conversation"}</p>
                       </div>
                       {row.unread > 0 && <span className="min-w-[16px] h-4 px-1 rounded-full bg-danger text-white text-caption font-semibold flex items-center justify-center flex-shrink-0 mt-1" data-testid={`unread-${row.id}`}>{row.unread}</span>}
                     </button>
@@ -252,6 +312,7 @@ export default function TrainerMessageHubPage() {
 
             {/* Conversation */}
             <div className="lg:col-span-6 bg-white rounded-card border border-line shadow-card flex flex-col overflow-hidden min-h-[480px]" data-testid="conversation">
+              {!selected && <p className="m-auto p-5 text-sm text-muted">Select a conversation to start messaging.</p>}
               {selected && (
                 <>
                   <div className="p-3.5 border-b border-line flex items-center justify-between gap-2 flex-shrink-0 relative">
@@ -277,7 +338,7 @@ export default function TrainerMessageHubPage() {
                       <div key={m.id} className={`flex flex-col ${m.is_mine ? "items-end" : "items-start"}`}>
                         <div className={`max-w-[80%] p-3.5 rounded-card text-xs space-y-1 ${m.is_mine ? "bg-brand text-white" : "bg-line-soft text-ink"}`}>
                           {m.translated && !m.deleted && <p className={`text-caption italic ${m.is_mine ? "text-white/70" : "text-muted"}`} title={m.original_text}>{t("hub.translated")} · {t("hub.original")}: {m.original_text}</p>}
-                          <ThreadMessageBody m={m} meta={m.time} onChanged={() => selected ? loadSelected(selected) : undefined} />
+                          <MessageExtras message={m} direct><ThreadMessageBody m={m} meta={m.time} onChanged={() => selected ? loadSelected(selected) : undefined} /></MessageExtras>
                         </div>
                       </div>
                     ))}
@@ -285,7 +346,7 @@ export default function TrainerMessageHubPage() {
                       <div key={m.id} className="text-xs">
                         <span className="font-semibold text-ink">{m.sender_name}</span>{m.sender_role === "Trainer" && <span className="ml-1 px-1 rounded bg-success-soft text-success text-caption font-semibold">Trainer</span>}
                         <span className="text-caption text-subtle ml-1.5">{m.time}</span>
-                        <p className={m.is_removed ? "italic text-subtle" : "text-ink-soft"}>{m.message_text}</p>
+                        <MessageExtras message={m} direct={false}><p className={m.is_removed ? "italic text-subtle" : "text-ink-soft"}>{m.message_text}</p></MessageExtras>
                       </div>
                     ))}
                     <div ref={endRef} />
@@ -295,7 +356,7 @@ export default function TrainerMessageHubPage() {
                       <label className="flex items-center gap-1.5 text-caption text-muted"><input type="checkbox" checked={autoTranslate} onChange={(e) => setAutoTranslate(e.target.checked)} data-testid="auto-translate" /> {t("hub.auto_translate")}</label>
                     )}
                     <div className="flex items-center gap-2">
-                      <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={t("hub.type")} aria-label={t("hub.type")} data-testid="reply-input"
+                      <input disabled={sending} maxLength={4000} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={t("hub.type")} aria-label={t("hub.type")} data-testid="reply-input"
                         className="flex-1 px-3.5 py-2 bg-surface-2 border border-line rounded-card text-xs text-ink focus:outline-none focus:border-brand focus:bg-white" />
                       <button type="submit" disabled={sending} className="px-4 py-2 bg-brand hover:bg-brand-hover text-white font-semibold text-xs rounded-card flex items-center gap-1.5 disabled:opacity-50" data-testid="send"><span>{t("hub.send")}</span><Send className="w-3.5 h-3.5" /></button>
                     </div>

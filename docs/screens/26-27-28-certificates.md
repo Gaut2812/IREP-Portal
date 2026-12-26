@@ -1,6 +1,6 @@
 # Screens 26 · Certificates (student), 27 · Certificates (parent), 28 · Certifications (college), and the 43 proof decision
 
-**Sprint:** S11. **Status:** all feature-only.
+**Sprint** S11. The student center uses the original portal routes, Trainer Approvals and Portfolio.
 **Routes:** `/student/certificates` (26), `/parent/certificates` (27), `/college/certifications` (28), certificate items on `/trainer/approvals` (43).
 
 ## Links
@@ -13,14 +13,26 @@
 
 **Release rule 5.1.4:** an external certificate shows as verified only after the trainer approves the proof.
 
+## Student credential center
+
+The overview counts earned records, proofs awaiting review, upcoming scheduled exams dated today or later, and external uploads. A credential can count in more than one category. Past exams stay scheduled with an unconfirmed result until the student submits evidence. The exam filter retains submissions and approved results. The all view shows an approved exam once as an earned credential.
+
+The Add Certificate dialog collects a name, issuer, issue date, optional expiry, optional credential ID or verification URL and a private file. Students can attach award dates to exam evidence when available. Neither the scheduled date nor the upload time establishes an issue date.
+
+The download endpoint renders an existing earned record. Course PDFs include the credential ID and a student-authenticated verification link. No course completion threshold is inferred. A trainer's approval confirms the evidence review. A student-supplied verification URL does not establish independent issuer verification.
+
+Portfolio displays earned credentials automatically. Its public link follows the current public portfolio grant. Student recruitment preferences have a separate certificate opt-in, off by default even for existing profiles. Only eligible, actively shared profiles are visible to verified employers. Shared metadata includes title, issuer, dates, expiry and review status. Proof files, voucher codes, credential IDs and review notes stay private.
+
+Migration `0056_credentials` adds nullable expiry and review history to certificates and a default-off sharing flag to recruitment profiles. Existing decisions are included when reading legacy records and saved with the next submission.
+
 ## Flow
 
-1. The student adds an external certificate (name, issuer, date, optional credential id) with its proof, or uploads the result for a scheduled exam (an exam can carry an IREP-funded voucher).
-   - Files must be a real PDF, PNG or JPEG (checked by their first bytes, not the name or type the browser sends) and at most 5 MB.
+1. The student adds an external certificate (name, issuer, date, optional credential ID or URL and expiry) with its proof, or uploads the result for a scheduled exam (an exam can carry an IREP-funded voucher).
+   - Files must be a real PDF, PNG or JPEG (checked by signature and structural markers, then subject to the portal's upload controls) and at most 5 MB.
    - Files are stored through `services/storage.py` under the student's college and are never public.
    - Audited as `certificate_proof.submitted`; the student's batch trainers are notified.
 2. The certificate is `pending_proof` and appears on 43 for the student's batch trainers (another batch's trainer gets 404). Opening the proof is a sensitive read and is audited (`certificate_proof.viewed`).
-3. The trainer approves or rejects; a rejection needs a note.
+3. Approval requires an audited read of the current file by the deciding trainer. Rejection requires a note. The student can read the review history after resubmission.
    - Audited as `certificate_proof.decided`.
    - On approval the certificate becomes `earned` with a verify code. The student and the linked parents are notified (L32).
    - On rejection the student sees the note and can upload a new proof.
@@ -32,6 +44,8 @@
 | Method | Path | Role |
 | --- | --- | --- |
 | GET, POST | `/student/certificates` (POST is multipart: title, issuer, issued_on, credential_id, file) | student |
+| GET | `/student/certificates/{id}/verify` | student, own status and review history |
+| GET | `/student/certificates/{id}/download` | student, own earned PDF |
 | POST | `/student/certificates/{id}/proof`; GET the same path (own file) | student |
 | GET | `/trainer/certificates/{id}/proof` | trainer, own batches (audited) |
 | POST | `/trainer/approvals/certificates/{id}` `{decision, note}` | trainer, own batches |

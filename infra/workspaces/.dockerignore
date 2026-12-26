@@ -1,0 +1,12 @@
+*
+!manager.py
+!catalogue.py
+!gateway.mjs
+!egress.mjs
+!store.py
+!practice.py
+!runtime
+!extension
+!vm
+!bridge/**
+**/__pycache__

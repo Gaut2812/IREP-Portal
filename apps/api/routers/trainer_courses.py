@@ -7,8 +7,9 @@ from sqlalchemy import select,func,update
 from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import require_role,oauth2_scheme
-from models.schema import Batch, Trainer, User, Course, Lesson, LessonProgress, Student
+from models.schema import Batch, Trainer, User, Course, CourseTopic, Lesson, LessonProgress, Student
 from services.audit import record_audit
+from services.cohort_naming import group_label
 from services.notifications import notify_user
 from services.readiness import SKILL_LABELS
 from services.training_scope import assigned_batches, batch_students
@@ -21,6 +22,7 @@ def actor(user=Depends(TRAINER),token=Depends(oauth2_scheme)):
 
 class Input(BaseModel):model_config=ConfigDict(extra="forbid")
 class CourseIn(Input):
+    topic_id: str | None = Field(default=None, max_length=64)
     batch_id:str=Field(min_length=1,max_length=64)
     title:str=Field(min_length=2,max_length=255)
     description:str=Field(min_length=1,max_length=5000)
@@ -56,8 +58,10 @@ def owned(db,user,cid,write=False):
     return c
 
 def out(db,c):
+    link = db.get(CourseTopic, c.id)
     count=db.scalar(select(func.count()).select_from(Lesson).where(Lesson.course_id==c.id))
     return {"id":c.id,"title":c.title_en,"description":c.description_en,"batch_id":c.batch_id,
+        "created_at":c.created_at, "topic_id":link.topic_id if link else None,
         "skill_key":c.skill_key,"status":c.status,"lessons":count}
 
 @router.get("")
@@ -67,7 +71,7 @@ def listing(user=Depends(actor),db:Session=Depends(get_db)):
     rows=db.scalars(select(Course).join(Batch, Batch.id == Course.batch_id).where(
         Course.college_id == Batch.college_id,Course.author_trainer_id==t.id,
         Course.batch_id.in_(ids)).order_by(Course.created_at.desc())).all()
-    return {"batches":[{"id":b.id,"name":b.name,"track":b.track} for b in batches],
+    return {"batches":[{"id":b.id,"name":group_label(b),"track":b.track} for b in batches],
         "courses":[out(db,c) for c in rows],"skills":[{"key":k,"label":v["en"]} for k,v in SKILL_LABELS.items()]}
 
 @router.post("",status_code=201)
@@ -79,6 +83,7 @@ def create(req:CourseIn,user=Depends(actor),db:Session=Depends(get_db)):
         title_en=text(req.title),description_en=text(req.description),track=b.track,semester=b.semester,
         skill_key=req.skill_key,status="draft")
     db.add(c);db.flush()
+    link_topic(db, c, req.topic_id)
     record_audit(db,user,"trainer.course_created","course",c.id,{"batch_id":b.id})
     db.commit();return out(db,c)
 
@@ -123,3 +128,75 @@ def publish(cid:str,user=Depends(actor),db:Session=Depends(get_db)):
         notify_user(db, student.user_id, "Course published", c.title_en, kind="learning",
                     link=f"/student/courses/{c.id}")
     db.commit();return out(db,c)
+
+
+def link_topic(db, course, topic_id):
+    from services.syllabus import topic_for_batch
+    current = db.get(CourseTopic, course.id)
+    if topic_id:
+        if not topic_for_batch(db, course.batch_id, topic_id):
+            fail("Select a topic from this group's program", 422)
+        if current:
+            current.topic_id = topic_id
+        else:
+            db.add(CourseTopic(course_id=course.id, topic_id=topic_id))
+    elif current:
+        db.delete(current)
+    db.flush()
+
+
+@router.patch("/{cid}")
+def edit_course(cid: str, req: CourseIn, user=Depends(actor), db: Session = Depends(get_db)):
+    course = owned(db, user, cid, True)
+    if req.batch_id != course.batch_id or req.skill_key not in SKILL_LABELS:
+        fail("Keep this resource in the assigned group and select a valid skill", 422)
+    course.title_en, course.description_en = text(req.title), text(req.description)
+    course.skill_key = req.skill_key
+    link_topic(db, course, req.topic_id)
+    record_audit(db, user, "trainer.course_edited", "course", cid)
+    db.commit()
+    return out(db, course)
+
+
+@router.delete("/{cid}")
+def delete_course(cid: str, user=Depends(actor), db: Session = Depends(get_db)):
+    course = owned(db, user, cid, True)
+    lessons = list(db.scalars(select(Lesson).where(Lesson.course_id == cid)))
+    if db.scalar(select(LessonProgress.id).where(LessonProgress.lesson_id.in_([l.id for l in lessons]))):
+        fail("This course has student progress and cannot be deleted")
+    for lesson in lessons:
+        db.delete(lesson)
+    db.flush()
+    record_audit(db, user, "trainer.course_deleted", "course", cid)
+    db.delete(course)
+    db.commit()
+    return {"deleted": True}
+
+
+@router.patch("/{cid}/lessons/{lesson_id}")
+def edit_lesson(cid: str, lesson_id: str, req: LessonIn, user=Depends(actor), db: Session = Depends(get_db)):
+    course = owned(db, user, cid, True)
+    lesson = db.scalar(select(Lesson).filter_by(id=lesson_id, course_id=cid, college_id=course.college_id))
+    if not lesson:
+        fail("Lesson unavailable", 404)
+    lesson.title_en, lesson.body_en, lesson.duration_min = text(req.title), text(req.body), req.duration_min
+    record_audit(db, user, "trainer.lesson_edited", "course", cid, {"lesson_id": lesson_id})
+    db.commit()
+    return {"id": lesson.id}
+
+
+@router.delete("/{cid}/lessons/{lesson_id}")
+def delete_lesson(cid: str, lesson_id: str, user=Depends(actor), db: Session = Depends(get_db)):
+    course = owned(db, user, cid, True)
+    lesson = db.scalar(select(Lesson).filter_by(id=lesson_id, course_id=cid, college_id=course.college_id))
+    if not lesson:
+        fail("Lesson unavailable", 404)
+    if db.scalar(select(LessonProgress.id).filter_by(lesson_id=lesson_id)):
+        fail("This lesson has student progress and cannot be deleted")
+    db.delete(lesson)
+    db.flush()
+    db.execute(update(Lesson).where(Lesson.course_id == cid, Lesson.position > lesson.position)
+               .values(position=Lesson.position - 1))
+    record_audit(db, user, "trainer.lesson_deleted", "course", cid, {"lesson_id": lesson_id})
+    db.commit()
+    return {"deleted": True}

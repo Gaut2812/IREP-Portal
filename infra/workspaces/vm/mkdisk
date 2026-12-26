@@ -1,0 +1,18 @@
+#!/bin/bash
+# /rootfs -> /vm: kernel and a compressed disk image. mke2fs fills the image itself, so no loop device or root mount.
+set -eu
+# /rootfs is a writable view of the image stage. Nothing written there is kept, so no layer is copied.
+cp -a /tools/. /rootfs/
+cp "$(ls /rootfs/boot/vmlinuz-* | tail -1)" /vm/vmlinuz && chmod 644 /vm/vmlinuz
+rm -rf /rootfs/boot/* /rootfs/.dockerenv
+# Docker owns these names while a layer is built, so they are written here.
+echo irep-lab > /rootfs/etc/hostname
+printf '127.0.0.1 localhost irep-lab\n::1 localhost ip6-localhost\n' > /rootfs/etc/hosts
+# Only now, because the image layers above were still built with a direct connection.
+echo 'Acquire::http::Proxy "http://irep-lab-egress:3128"; Acquire::https::Proxy "http://irep-lab-egress:3128";' > /rootfs/etc/apt/apt.conf.d/90irep
+ln -sf ../run/systemd/resolve/stub-resolv.conf /rootfs/etc/resolv.conf
+mke2fs -q -t ext4 -m 1 -L irep -d /rootfs /tmp/disk.raw 12G
+qemu-img convert -c -O qcow2 -o compression_type=zstd /tmp/disk.raw /vm/base.qcow2
+rm /tmp/disk.raw
+sha256sum /vm/base.qcow2 | cut -c1-32 > /vm/id
+ls -lh /vm

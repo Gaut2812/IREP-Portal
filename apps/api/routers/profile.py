@@ -96,10 +96,12 @@ def my_profile(current_user: TokenPayload = Depends(STUDENT), db: Session = Depe
 
 
 @router.get("/student/profile/photo")
-def my_photo(current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
+def my_photo(current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db), optional: bool = False):
     st = get_student_for_user(current_user, db)
     user = db.execute(select(User).where(User.id == st.user_id, User.college_id == st.college_id)).scalar_one()
     storage = get_storage()
+    if optional and not user.avatar_key:
+        return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
     if not user.avatar_key or not storage.exists(user.avatar_key):
         raise HTTPException(status_code=404, detail="No profile photo")
     return Response(content=storage.get(user.avatar_key), media_type=storage.content_type(user.avatar_key),

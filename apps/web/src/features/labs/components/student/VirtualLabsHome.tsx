@@ -5,6 +5,7 @@
  * assessments, then practice labs. Decision 1: the header shows this month's total and this week's limit;
  * only the week has a limit.
  */
+import ProjectHome from "@/features/labs/projects/ProjectHome";
 import { AppShell } from "@/components/AppShell";
 import { fill, labsCopy } from "@/components/labs/copy";
 import { useLanguage } from "@/lib/LanguageContext";
@@ -43,6 +44,7 @@ export default function VirtualLabsHome() {
   const { t } = useLanguage();
   return (
     <AppShell pageTitle={t("labs.title")} titleInTopBar={false} pageActions={<UsageLine />}>
+      <ProjectHome />
       <VirtualLabsBody />
     </AppShell>
   );

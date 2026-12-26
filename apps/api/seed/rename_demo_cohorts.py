@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from core.database import SessionLocal
 from models.schema import Batch, College, Student
 from seed.repair_demo_profiles import local_demo_database
-from services.cohort_naming import DEMO_NAMES, YEAR, cohort_name, cohort_reference
+from services.cohort_naming import DEMO_NAMES, YEAR, cohort_name, cohort_number, cohort_reference
 
 
 def rename_demo_cohorts(db: Session, *, apply: bool = False) -> list[dict]:
@@ -25,7 +25,7 @@ def rename_demo_cohorts(db: Session, *, apply: bool = False) -> list[dict]:
             continue
         new = cohort_name(number)
         if (batch.college_id != owner or batch.academic_year != YEAR
-                or batch.short_name not in (old, new)):
+                or (batch.short_name != old and cohort_number(batch.short_name) != number)):
             raise RuntimeError(f"Unexpected cohort identity for {batch_id}; no changes made")
         conflict = db.scalar(select(Batch.id).where(
             Batch.id != batch_id, Batch.academic_year == YEAR,

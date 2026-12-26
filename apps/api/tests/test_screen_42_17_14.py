@@ -261,8 +261,19 @@ def test_nightly_flags_notify_the_batch_trainer():
         st = db.execute(select(Student).where(Student.college_id == "col_demo_001", Student.batch_id == "bat_cse_s5_cseb")).scalars().first()
         db.execute(delete(FlagAction).where(FlagAction.flag_id.in_(select(AtRiskFlag.id).where(AtRiskFlag.student_id == st.id))))
         db.execute(delete(AtRiskFlag).where(AtRiskFlag.student_id == st.id))
+        from models.schema import SessionItem
         db.execute(delete(SessionAttendance).where(SessionAttendance.student_id == st.id))
-        st.attendance_pct = 40                                                   # no register rows: the stored value stays
+        for i in range(5):
+            start = datetime.datetime.utcnow() - datetime.timedelta(days=45 + i)
+            session = SessionItem(id=f"nightly_fixture_{i}", college_id=st.college_id, batch_id=st.batch_id,
+                                  scheduled_start=start, scheduled_end=start + datetime.timedelta(hours=1),
+                                  title="Attendance evidence", status="Completed")
+            db.add(session)
+            db.flush()
+            db.add(SessionAttendance(id=f"nightly_mark_{i}", session_id=session.id,
+                                     student_id=st.id, college_id=st.college_id,
+                                     status="Present" if i < 2 else "Absent", minutes_present=60 if i < 2 else 0))
+        db.flush()
         out = run_nightly(db, "col_demo_001")
         db.flush()
         flag = db.execute(select(AtRiskFlag).where(AtRiskFlag.student_id == st.id, AtRiskFlag.reason_key == "low_attendance")).scalar_one()

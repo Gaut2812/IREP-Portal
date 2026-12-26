@@ -8,8 +8,9 @@ import { useLanguage } from "@/lib/LanguageContext";
 import { NotificationBell } from "@/components/NotificationBell";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
+import { fetchApi } from "@/lib/api";
 import { useProfilePhoto } from "@/lib/useProfilePhoto";
-import { KeyRound,
+import { KeyRound, Settings,
   LifeBuoy,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
   KanbanSquare, Video, Bot, Award, Briefcase, Radio,
@@ -65,6 +66,31 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
   const role: Role = user?.role || "student";
 
+  const [pending, setPending] = useState<number>();
+  useEffect(() => {
+    setPending(undefined);
+    if (role !== "trainer") return;
+    let live = true, serial = 0;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const ticket = ++serial;
+      try {
+        const result = await fetchApi<{pending:number}>("/trainer/approvals/count");
+        if (live && ticket === serial) setPending(result.pending);
+      } catch { /* Keep the last count during brief network interruptions. */ }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("approvals-changed", refresh);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("approvals-changed", refresh);
+    };
+  }, [role, user?.id, pathname]);
+
   // close menus on navigation and on outside click / Escape
   useEffect(() => { setNavOpen(false); setProfileOpen(false); }, [pathname]);
   useEffect(() => {
@@ -95,7 +121,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
     { label: t("nav.sprint_board"), href: "/student/projects/board", icon: KanbanSquare },
     { label: t("nav.mock_interviews"), href: "/student/interviews", icon: Video },
     { label: t("nav.ai_study_buddy"), href: "/student/buddy", icon: Bot },
-    { label: t("nav.my_privacy"), href: "/student/privacy", icon: KeyRound },
+    { label: "My Requests", href: "/student/requests", icon: ClipboardCheck },
     { label: t("nav.certificates"), href: "/student/certificates", icon: Award },
     { label: t("nav.portfolio"), href: "/student/portfolio", icon: Briefcase },
     { label: t("nav.live_sessions"), href: "/student/live", icon: Radio },
@@ -105,7 +131,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
 
   const trainerNav = [
     { label: t("nav.dashboard"), href: "/trainer", icon: LayoutDashboard },
-    { label: "My Cohorts", href: "/trainer/batches", icon: Users },
+    { label: "My Learning Groups", href: "/trainer/batches", icon: Users },
     { label: "Courses", href: "/trainer/courses", icon: BookOpen },
     { label: t("nav.schedule"), href: "/trainer/schedule", icon: Calendar },
     { label: t("nav.attendance"), href: "/trainer/attendance", icon: ClipboardCheck },
@@ -144,6 +170,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
   const adminNav = [
     { label: t("nav.dashboard"), href: "/admin", icon: LayoutDashboard },
     { label: t("nav.colleges"), href: "/admin/colleges", icon: Building2 },
+    { label: "Virtual Lab Management", href: "/admin/labs", icon: Cpu },
     { label: "Programs and batches", href: "/admin/training", icon: Users },
     { label: "Student applications", href: "/admin/student-applications", icon: UserCog },
     { label: "Employer verification", href: "/admin/employers", icon: ShieldCheck },
@@ -206,6 +233,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
                 isActive ? "bg-black/20 text-white shadow-card ring-1 ring-white/25" : "text-white hover:bg-black/10 hover:text-white")}>
               <Icon className={cn("w-4 h-4 flex-shrink-0", "text-white")} />
               {!compact && <span className="min-w-0 break-words">{item.label}</span>}
+              {item.href === "/trainer/approvals" && pending !== undefined && (
+                <span data-testid="pending-badge" aria-label={pending + " pending requests"}
+                  className={cn("rounded-full text-[11px] font-bold leading-5 tabular-nums text-center",
+                    compact ? "absolute translate-x-2 -translate-y-2 px-1" : "ml-auto min-w-5 px-1.5",
+                    pending ? "bg-amber-200 text-amber-950" : "bg-white/15 text-white")}>{pending}</span>
+              )}
             </Link>
           );
         })}
@@ -249,7 +282,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       )}
 
       {/* the whole right side scrolls, so the page passes under the frosted top bar */}
-      <div className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain" data-testid="app-scroll">
+      <div className={cn("flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain",
+        pathname === "/student/discussions" && "flex flex-col overflow-hidden")} data-testid="app-scroll">
         {/* a lab workspace has its own header card on wide screens (UI reference p4); phones keep the bar for the menu */}
         <header className={cn("sticky top-0 z-30 px-3 pt-2 sm:px-4 lg:px-6", workspace && "lg:hidden")}>
         <div className="glass-bar h-14 rounded-card px-3 sm:px-4 flex items-center justify-between gap-3" data-testid="top-bar">
@@ -292,10 +326,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
                   </div>
                   <div className="border-t border-line p-1.5">
                     {role === "student" && (
-                      <Link role="menuitem" href="/student/profile" data-testid="profile-settings"
+                      <><Link role="menuitem" href="/student/profile" data-testid="profile-settings"
                         className="w-full text-left px-3 h-9 text-label text-ink-soft hover:bg-line-soft rounded-tile flex items-center gap-2.5 font-medium">
-                        <UserCog className="w-4 h-4" /><span>{t("shell.profile_settings")}</span>
+                        <UserCog className="w-4 h-4" /><span>My Profile</span>
                       </Link>
+                      <Link role="menuitem" href="/student/settings" data-testid="student-settings"
+                        className="w-full text-left px-3 h-9 text-label text-ink-soft hover:bg-line-soft rounded-tile flex items-center gap-2.5 font-medium">
+                        <Settings className="w-4 h-4" /><span>Settings</span>
+                      </Link></>
                     )}
                     {/* L39: report a problem from any screen (screen 49) */}
                     <Link role="menuitem" href={`/support?from=${encodeURIComponent(pathname || "/")}`} data-testid="report-problem"
@@ -314,7 +352,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
         </div>
         </header>
 
-        <main className={cn(workspace ? "px-3 pb-3 pt-3 sm:px-4 lg:px-6 lg:pt-2" : "px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", !workspace && (header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6"))}>
+        <main className={cn(workspace ? "px-3 pb-3 pt-3 sm:px-4 lg:px-6 lg:pt-2" : "px-4 pb-6 sm:px-6 lg:px-8 lg:pb-8", !workspace && (header && titleInTopBar ? "pt-3" : "pt-5 lg:pt-6"),
+          pathname === "/student/discussions" && "min-h-0 flex-1 pb-3 lg:pb-5")}>
           {header && !titleInTopBar && <PageHeader title={pageTitle} subtitle={pageSubtitle} actions={pageActions} />}
           {header && titleInTopBar && (pageSubtitle || pageActions) && (
             <div className="flex flex-wrap items-center justify-between gap-3 mb-3" data-testid="top-bar-page-details">

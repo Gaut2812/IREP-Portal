@@ -37,6 +37,7 @@ class ShareIn(Input):
     skills:str=Field(min_length=1,max_length=1000)
     consent:bool=Field(strict=True)
     share_readiness:bool=Field(strict=True)
+    share_certificates:bool=Field(default=False,strict=True)
 class RequestIn(Input):
     candidate_id:str=Field(min_length=1,max_length=64)
     job_title:str=Field(min_length=1,max_length=160)
@@ -136,9 +137,9 @@ def candidates(user=Depends(EMPLOYER),db:Session=Depends(get_db),offset:int=Quer
     if q.strip():
         term=q.strip().lower()
         query=query.where(or_(func.lower(RecruitmentProfile.skills).contains(term,autoescape=True),
-            func.lower(College.name).contains(term,autoescape=True),func.lower(Student.track).contains(term,autoescape=True)))
+            func.lower(College.name).contains(term,autoescape=True),func.lower(func.coalesce(r.program_name(Student.batch_id), Student.track)).contains(term,autoescape=True)))
     if college.strip():query=query.where(func.lower(College.name).contains(college.strip().lower(),autoescape=True))
-    if program.strip():query=query.where(func.lower(Student.track).contains(program.strip().lower(),autoescape=True))
+    if program.strip():query=query.where(func.lower(func.coalesce(r.program_name(Student.batch_id), Student.track)).contains(program.strip().lower(),autoescape=True))
     ids=db.scalars(query.order_by(RecruitmentProfile.candidate_id).offset(offset).limit(51)).all()
     items=[]
     for cid in ids[:50]:
@@ -176,12 +177,13 @@ def withdraw(rid:str,user=Depends(EMPLOYER),db:Session=Depends(get_db)):
 @router.get("/recruitment/student/profile")
 def profile(user=Depends(STUDENT),db:Session=Depends(get_db)):
     st=r.student_identity(db,user);p=r.current_profile(db,st)
-    return {"shared":bool(p and not p.revoked_at and p.college_id==st.college_id),
-        "skills":p.skills if p else "","share_readiness":bool(p and p.share_readiness)}
+    return {"summary":r.student_summary(db,st),"shared":bool(p and not p.revoked_at and p.college_id==st.college_id),
+        "skills":p.skills if p else "","share_readiness":bool(p and p.share_readiness),
+        "share_certificates":bool(p and not p.revoked_at and p.college_id==st.college_id and p.share_certificates)}
 @router.post("/recruitment/student/share")
 def share(req:ShareIn,user=Depends(STUDENT),db:Session=Depends(get_db)):
     if not req.consent:r.fail("Explicit consent required",422)
-    r.share(db,user,req.skills,req.share_readiness);return {"status":"shared"}
+    r.share(db,user,req.skills,req.share_readiness,req.share_certificates);return {"status":"shared"}
 @router.post("/recruitment/student/revoke")
 def revoke(user=Depends(STUDENT),db:Session=Depends(get_db)):
     r.revoke(db,user);return {"status":"revoked"}

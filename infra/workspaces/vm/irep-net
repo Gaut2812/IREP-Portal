@@ -1,0 +1,54 @@
+#!/bin/bash
+# A small real network inside the student's machine, made of Linux network namespaces:
+#
+#   client 10.10.1.10 --- router 10.10.1.1 | 10.10.2.1 --- web1 10.10.2.11, web2 10.10.2.12, lb 10.10.2.20
+#
+# The router forwards packets and answers DNS for *.lab. Nothing here can reach other students or the campus network.
+set -euo pipefail
+usage="irep-net up | down | status | run HOST COMMAND...   (hosts: client router web1 web2 lb)"
+hosts=(client router web1 web2 lb)
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+
+host() { # name, switch, address, gateway
+  ip netns add "$1"
+  ip -n "$1" link set lo up
+  port "$1" eth0 "$2" "$3"
+  [ -z "${4:-}" ] || ip -n "$1" route add default via "$4"
+  mkdir -p "/etc/netns/$1"; echo "nameserver 10.10.2.1" > "/etc/netns/$1/resolv.conf"
+}
+port() { # name, interface, switch, address
+  ip -n switch link add "$1-$2" type veth peer name "$2" netns "$1"
+  ip -n switch link set "$1-$2" master "$3" up
+  ip -n "$1" addr add "$4/24" dev "$2"
+  ip -n "$1" link set "$2" up
+}
+down() {
+  for h in "${hosts[@]}" switch; do
+    if ip netns pids "$h" >/dev/null 2>&1; then ip netns pids "$h" | xargs -r kill 2>/dev/null || true; ip netns del "$h"; fi
+    rm -rf "/etc/netns/$h"
+  done
+}
+case "${1:-}" in
+  up)
+    down
+    ip netns add switch
+    for s in lan dmz; do ip -n switch link add $s type bridge; ip -n switch link set $s up; done
+    host router lan 10.10.1.1
+    port router eth1 dmz 10.10.2.1
+    ip netns exec router sysctl -qw net.ipv4.ip_forward=1
+    host client lan 10.10.1.10 10.10.1.1
+    host web1 dmz 10.10.2.11 10.10.2.1
+    host web2 dmz 10.10.2.12 10.10.2.1
+    host lb dmz 10.10.2.20 10.10.2.1
+    ip netns exec router dnsmasq --conf-file=/dev/null --pid-file= --no-hosts --no-resolv --local=/lab/ --bind-interfaces \
+      --host-record=client.lab,10.10.1.10 --host-record=router.lab,10.10.2.1 --host-record=web1.lab,10.10.2.11 \
+      --host-record=web2.lab,10.10.2.12 --host-record=lb.lab,10.10.2.20
+    echo "Network is up. Try: irep-net run client ping -c 2 web1.lab" ;;
+  down) down; echo "Network removed." ;;
+  status) for h in "${hosts[@]}"; do ip netns exec "$h" ip -br addr 2>/dev/null | sed "s/^/$h  /"; done ;;
+  run)
+    [ $# -ge 3 ] || { echo "$usage"; exit 2; }
+    name=$2; shift 2
+    exec ip netns exec "$name" env -u HTTP_PROXY -u http_proxy -u HTTPS_PROXY -u https_proxy "$@" ;;
+  *) echo "$usage"; exit 2 ;;
+esac

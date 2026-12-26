@@ -32,7 +32,7 @@ test.describe("Screen 37: trainer mock interviews (/trainer/interviews)", () => 
     await expect(page.getByTestId("submitted").getByTestId("iv-iv_drive_service_4").getByTestId("iv-overall")).toHaveText("4.0");
 
     // a new slot appears on Priya's 36 and her booking comes back to 37 (L16)
-    await page.getByTestId("slot-start").fill(inDays(6, 15));
+    await page.getByTestId("slot-start").fill(inDays(6, 11));
     await page.getByTestId("slot-type").selectOption("hr");
     await page.getByTestId("slot-batch").selectOption("bat_aids_s5_aids");
     await page.getByTestId("slot-add").click();

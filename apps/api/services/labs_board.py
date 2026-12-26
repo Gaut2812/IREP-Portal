@@ -26,6 +26,7 @@ from models.schema import (
     VirtualLabItem,
 )
 from services import labs_portal as lp
+from services.cohort_naming import group_label
 from services.labs_portal import LIVE_STATUSES, LabsError, iso, now
 
 
@@ -61,7 +62,7 @@ def trainer_name(db: Session, trainer: Trainer) -> str:
 def trainer_batches(db: Session, trainer: Trainer) -> List[dict]:
     rows = db.execute(select(Batch).where(Batch.id.in_(_batches(db, trainer) or ["_"]), Batch.college_id == trainer.college_id)
                       .order_by(Batch.name)).scalars().all()
-    return [{"batchId": b.id, "name": b.name} for b in rows]
+    return [{"batchId": b.id, "name": group_label(b)} for b in rows]
 
 
 def _lab_ids(db: Session, college_id: str) -> Dict[str, str]:
@@ -829,15 +830,23 @@ def create_request(db: Session, student: Student, user, kind: str, reason: str, 
     reason = reason.strip()
     name = lp._student_name(db, student)
     if kind == "cyber_range":
+        from services.training_scope import lock_decision
+        from services.lab_orchestrator import access_block, approval_for, approval_expired
+        lock_decision(db, student)
         lab = db.execute(select(VirtualLabItem).where(VirtualLabItem.college_id == student.college_id,
                                                       VirtualLabItem.requires_approval.is_(True))).scalars().first()
         if lab is None:
             raise LabsError(409, "CONFLICT", "Cyber Range is not open for your college.")
+        if block := access_block(db, student, lab):
+            raise LabsError(409, "CONFLICT", block)
+        previous = approval_for(db, student, lab)
+        if previous and previous.status == "approved" and not approval_expired(previous):
+            raise LabsError(409, "CONFLICT", "You already have access to this lab.")
         if db.execute(select(LabApproval.id).where(LabApproval.student_id == student.id, LabApproval.lab_id == lab.id,
                                                    LabApproval.status == "pending")).first():
             raise LabsError(409, "CONFLICT", "You already have a request waiting for your trainer.")
         ap = LabApproval(id=f"lap_{uuid.uuid4().hex[:16]}", college_id=student.college_id, lab_id=lab.id,
-                         student_id=student.id, status="pending", reason=reason)
+                         student_id=student.id, status="pending", reason=reason, student_reason=reason)
         db.add(ap)
         db.flush()
         view, what = _approval_view(ap, student, name, lab.name), f"access to {lab.name}"
@@ -856,9 +865,15 @@ def create_request(db: Session, student: Student, user, kind: str, reason: str, 
         view = _request_view(db, r, student, name)
         what = f"{r.extra_min} more practice minutes" if kind == "extra_time" else "a multi-node cluster"
         entity, entity_id = "lab_request", r.id
-    for uid in _batch_trainer_users(db, student):
-        _notify(db, uid, f"Lab request from {name}", f"{name} asks for {what}.", "/trainer/labs?tab=requests",
-                student.college_id, title_ta=f"லேப் கோரிக்கை: {name}")
+    from models.schema import User
+    from services.student_requests import request_link, reviewers
+    recipients = [account.id for _, account in reviewers(db, student)] if kind == "cyber_range" else _batch_trainer_users(db, student)
+    if kind == "cyber_range" and not recipients:
+        raise LabsError(409, "CONFLICT", "No active trainer assigned.")
+    for uid in recipients:
+        link = request_link(entity_id) if kind == "cyber_range" else "/trainer/labs?tab=requests"
+        _notify(db, uid, f"Lab request from {name}", f"{name} asks for {what}.", link,
+                db.get(User, uid).college_id, title_ta=f"லேப் கோரிக்கை: {name}")
     _audit(db, user, "lab.request", entity, entity_id, type=kind)
     return view
 
@@ -881,7 +896,11 @@ def decide_request(db: Session, trainer: Trainer, user, request_id: str, decisio
     st = db.get(Student, (r or ap).student_id) if (r or ap) else None
     if st is None or st.batch_id not in batches:
         raise LabsError(404, "NOT_FOUND", "This request was not found.")
+    from services.training_scope import lock_decision, trainer_learners
     row = r or ap
+    if ap and not db.scalar(trainer_learners(trainer).where(Student.id == st.id, Student.college_id == ap.college_id)):
+        raise LabsError(404, "NOT_FOUND", "This request was not found.")
+    lock_decision(db, row)
     if row.status != "pending":
         raise LabsError(409, "CONFLICT", "This request was already decided.")
     name = lp._student_name(db, st)
@@ -889,12 +908,20 @@ def decide_request(db: Session, trainer: Trainer, user, request_id: str, decisio
         if not approve and not note:
             raise LabsError(409, "CONFLICT", "Give a reason to deny access.")
         lab = db.get(VirtualLabItem, ap.lab_id)
+        from services.lab_orchestrator import access_block
+        from services.student_requests import resolved
+        if not lab or lab.college_id != st.college_id:
+            raise LabsError(404, "NOT_FOUND", "Lab unavailable.")
+        if approve and (block := access_block(db, st, lab)):
+            raise LabsError(409, "CONFLICT", block)
+        resolved(db, ap.id)
+        ap.student_reason = ap.student_reason or ap.reason
         ap.status = "approved" if approve else "denied"
-        ap.reason = note or ap.reason
+        ap.reason = note
         ap.decided_by, ap.decided_at = user.sub, datetime.datetime.utcnow()
         _audit(db, user, f"lab.access_{ap.status}", "lab_approval", ap.id, lab_id=ap.lab_id, student_id=st.id)
         title = f"Access {'approved' if approve else 'declined'}: {lab.name}"
-        _notify(db, st.user_id, title, "You can launch the lab now." if approve else (ap.reason or ""), "/student/labs",
+        _notify(db, st.user_id, title, "Availability and quota are checked on launch." if approve else (ap.reason or ""), "/student/labs",
                 st.college_id)
         return _approval_view(ap, st, name, lab.name)
     t = now()

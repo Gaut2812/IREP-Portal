@@ -74,6 +74,8 @@ export async function loginAs(
 
   await page.addInitScript(
     ({ token, user, lang }) => {
+      // Playwright also installs init scripts in child frames. Keep portal credentials out of previews.
+      if (window !== window.top) return;
       localStorage.setItem("irep_user", JSON.stringify(user));
       localStorage.setItem("irep_token", token);
       localStorage.setItem("irep_lang", lang);

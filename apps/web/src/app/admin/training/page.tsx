@@ -7,15 +7,33 @@ import { RoleGuard } from "@/components/RoleGuard";
 import { Button, Card, Field, Input, Select } from "@/components/ui";
 import { ApiError, fetchApi } from "@/lib/api";
 
-type Program = { id: string; name: string; track: string };
+type Dates = { start_date: string | null; end_date: string | null };
+type Program = Dates & { id: string; name: string; track: string; description: string | null };
 type Trainer = { id: string; name: string };
-type Batch = { id: string; name: string; semester: number; academic_year: string;
-  capacity: number; enrolled: number; active: boolean; trainers: Trainer[]; cohort_reference?: string | null };
+type Batch = Dates & { id: string; name: string; semester: number; academic_year: string;
+  capacity: number; enrolled: number; active: boolean; trainers: Trainer[]; cohort_reference?: string | null; platform_group: boolean };
+type ExistingGroup = { id: string; name: string; college: string };
 type Student = { id: string; name: string; college: string; register_no: string;
   semester: number; batch_id: string | null; batch: string };
 
 const base = "/admin/training";
-const errorMessage = (error: unknown) => error instanceof ApiError ? error.detail : "Unable to complete the request.";
+const errorMessage = (error: unknown) => {
+  if (!(error instanceof ApiError)) return "Unable to complete the request.";
+  if (error.detail.includes("End date must be on or after start date")) return "End date must be on or after start date.";
+  return error.detail;
+};
+
+function PlanningFields({ value, batch = false }: { value?: Dates & { description?: string | null }; batch?: boolean }) {
+  return <>
+    {!batch && <Field label="Description"><Input name="description" maxLength={4000} defaultValue={value?.description ?? ""} /></Field>}
+    <Field label={batch ? "Batch start date" : "Program start date"}><Input name="start_date" type="date" defaultValue={value?.start_date ?? ""} /></Field>
+    <Field label={batch ? "Expected completion date" : "Program end date"}><Input name="end_date" type="date" defaultValue={value?.end_date ?? ""} /></Field>
+  </>;
+}
+
+function formValues(form: HTMLFormElement) {
+  return Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, value || null]));
+}
 
 function Training() {
   const [programs, setPrograms] = useState<Program[]>([]);
@@ -24,20 +42,29 @@ function Training() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [batchId, setBatchId] = useState("");
   const [students, setStudents] = useState<Student[]>();
+  const [existing, setExisting] = useState<ExistingGroup[]>();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const selectedBatch = batches.find((batch) => batch.id === batchId);
+  const selectedProgram = programs.find((program) => program.id === programId);
 
   useEffect(() => {
     let current = true;
     Promise.all([fetchApi<{ programs: Program[] }>(`${base}/programs`),
       fetchApi<{ trainers: Trainer[] }>(`${base}/trainers`)])
-      .then(([programData, trainerData]) => {
+      .then(async ([programData, trainerData]) => {
         if (!current) return;
         setPrograms(programData.programs);
         setTrainers(trainerData.trainers);
+        const params = new URLSearchParams(window.location.search);
+        const program = programData.programs.find((p) => p.id === params.get("program"));
+        if (program) {
+          setProgramId(program.id);
+          await refreshBatches(program.id);
+          if (current) setBatchId(params.get("batch") ?? "");
+        }
       })
       .catch((reason) => { if (current) setError(errorMessage(reason)); })
       .finally(() => { if (current) setLoading(false); });
@@ -65,7 +92,7 @@ function Training() {
   function createProgram(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const body = Object.fromEntries(new FormData(form));
+    const body = formValues(form);
     void run(async () => {
       const { id } = await fetchApi<{ id: string }>(`${base}/programs`, { method: "POST", body: JSON.stringify(body) });
       setPrograms((await fetchApi<{ programs: Program[] }>(`${base}/programs`)).programs);
@@ -81,7 +108,7 @@ function Training() {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const body = { ...Object.fromEntries(fields), semester: Number(fields.get("semester")),
+    const body = { ...formValues(form), semester: Number(fields.get("semester")),
       capacity: Number(fields.get("capacity")) };
     void run(async () => {
       const { id } = await fetchApi<{ id: string }>(`${base}/programs/${programId}/batches`,
@@ -89,19 +116,25 @@ function Training() {
       await refreshBatches(programId);
       setBatchId(id);
       form.reset();
-      setNotice("Cohort created.");
+      setNotice("Learning group created.");
     });
   }
 
   return <div className="max-w-6xl space-y-4">
+    <nav aria-label="Training navigation" className="flex flex-wrap gap-4 text-body font-medium text-brand">
+      <Link href="/admin">Administration</Link>
+      <Link href="/admin/training/programs">Program directory</Link>
+      <Link href="/admin/training/batches">Batch directory</Link>
+    </nav>
     {error && <p role="alert" className="text-body text-danger">{error}</p>}
     {notice && <p role="status" className="text-body text-success">{notice}</p>}
     <Card>
       <h2 className="mb-3 font-semibold">Training programs</h2>
       <form onSubmit={createProgram}>
-        <fieldset disabled={busy || loading} className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <fieldset disabled={busy || loading} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Program name"><Input name="name" required minLength={2} maxLength={128} /></Field>
           <Field label="Training track"><Input name="track" required minLength={2} maxLength={64} /></Field>
+          <PlanningFields />
           <Button type="submit">Create program</Button>
         </fieldset>
       </form>
@@ -121,27 +154,77 @@ function Training() {
         </Field>
       </div>
     </Card>
+    {selectedProgram && <Card key={programId}>
+      <details>
+        <summary className="cursor-pointer font-semibold">Edit {selectedProgram.name}</summary>
+        <form className="mt-3" onSubmit={(event) => {
+          event.preventDefault();
+          const body = formValues(event.currentTarget);
+          void run(async () => {
+            await fetchApi(`${base}/programs/${programId}/details`, { method: "PUT", body: JSON.stringify(body) });
+            setPrograms((await fetchApi<{ programs: Program[] }>(`${base}/programs`)).programs);
+            setNotice("Program details saved.");
+          });
+        }}>
+          <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <PlanningFields value={selectedProgram} />
+            <Button type="submit">Save program details</Button>
+          </fieldset>
+        </form>
+      </details>
+    </Card>}
     {programId && <Card>
-      <h2 className="mb-3 font-semibold">Program cohorts</h2>
+      <h2 className="mb-3 font-semibold">Program learning groups</h2>
       <form onSubmit={createBatch}>
         <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Cohort name" hint="Leave as IREP Cohort to generate the next number automatically."><Input name="name" defaultValue="IREP Cohort" required minLength={2} maxLength={128} /></Field>
-          <Field label="Short name" hint="Keep IREP Cohort for automatic naming."><Input name="short_name" defaultValue="IREP Cohort" required minLength={2} maxLength={32} /></Field>
+          <Field label="Learning group name" hint="Leave as IREP Learning Group to generate the next number automatically."><Input name="name" defaultValue="IREP Learning Group" required minLength={2} maxLength={128} /></Field>
+          <Field label="Short name" hint="Keep IREP Learning Group for automatic naming."><Input name="short_name" defaultValue="IREP Learning Group" required minLength={2} maxLength={32} /></Field>
           <Field label="Semester"><Input name="semester" type="number" min={2} max={7} required /></Field>
           <Field label="Academic year" hint="Use the format 2026-27"><Input name="academic_year" required pattern="[0-9]{4}-[0-9]{2}" /></Field>
           <Field label="Capacity"><Input name="capacity" type="number" min={1} max={1000} required /></Field>
-          <Button type="submit">Create cohort</Button>
+          <PlanningFields batch />
+          <Button type="submit">Create learning group</Button>
         </fieldset>
       </form>
       <div className="mt-4">
-        <Field label="Manage cohort"><Select value={batchId} disabled={busy} onChange={(event) => {
+        <Field label="Manage learning group"><Select value={batchId} disabled={busy} onChange={(event) => {
           setBatchId(event.target.value);
           setStudents(undefined);
         }}>
-          <option value="">Select a cohort</option>
+          <option value="">Select a learning group</option>
           {batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}{batch.cohort_reference ? ` · ${batch.cohort_reference}` : ""} · {batch.enrolled}/{batch.capacity} seats</option>)}
         </Select></Field>
       </div>
+      <details className="mt-4" onToggle={(event) => {
+        if (event.currentTarget.open && !existing) void run(async () => {
+          const result = await fetchApi<{ groups: ExistingGroup[] }>(`${base}/unlinked-learning-groups`);
+          setExisting(result.groups);
+        });
+      }}>
+        <summary className="cursor-pointer text-xs font-semibold text-brand">Link an existing learning group</summary>
+        <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={(event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const values = new FormData(form);
+          const id = String(values.get("group"));
+          const capacity = Number(values.get("capacity"));
+          void run(async () => {
+            await fetchApi(`${base}/programs/${programId}/existing-groups/${id}`, { method: "PUT", body: JSON.stringify({ capacity }) });
+            setExisting((previous) => previous?.filter((group) => group.id !== id));
+            await refreshBatches(programId);
+            setBatchId(id);
+            form.reset();
+            setNotice("Learning group linked to the program.");
+          });
+        }}>
+          <Field label="Existing learning group"><Select required name="group">
+            <option value="">Select an existing learning group</option>
+            {existing?.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.college}</option>)}
+          </Select></Field>
+          <Field label="Existing group capacity"><Input name="capacity" type="number" min={1} max={1000} required /></Field>
+          <Button type="submit" disabled={busy || !existing?.length}>Link group</Button>
+        </form>
+      </details>
     </Card>}
     {selectedBatch && <Card className="space-y-4">
       <div>
@@ -152,6 +235,24 @@ function Training() {
           ? `Assigned trainers: ${selectedBatch.trainers.map((trainer) => trainer.name).join(", ")}`
           : "No active trainers assigned."}</p>
       </div>
+      <details key={batchId}>
+        <summary className="cursor-pointer font-medium">Edit batch dates</summary>
+        <form className="mt-3" onSubmit={(event) => {
+          event.preventDefault();
+          const body = formValues(event.currentTarget);
+          void run(async () => {
+            await fetchApi(`${base}/batches/${batchId}/dates`, { method: "PUT", body: JSON.stringify(body) });
+            await refreshBatches(programId);
+            setNotice("Batch dates saved.");
+          });
+        }}>
+          <fieldset disabled={busy} className="grid items-end gap-3 sm:grid-cols-3">
+            <PlanningFields batch value={selectedBatch} />
+            <Button type="submit">Save batch dates</Button>
+          </fieldset>
+        </form>
+      </details>
+      {selectedBatch.platform_group ? <>
       <form onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -206,12 +307,13 @@ function Training() {
             });
           }}>Allocate</Button>}
       </div>)}
+      </> : <p className="text-body text-muted">Manage the trainers and enrollment for this group in its college structure.</p>}
     </Card>}
   </div>;
 }
 
 export default function TrainingAdministration() {
   return <RoleGuard allowedRoles={["admin"]}>
-    <AppShell pageTitle="Programs and cohorts"><Training /></AppShell>
+    <AppShell pageTitle="Programs and learning groups"><Training /></AppShell>
   </RoleGuard>;
 }

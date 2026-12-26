@@ -112,7 +112,7 @@ def test_submit_code_persistence_and_scoring(db, student_user, stub_judge0_resul
     assert result["tests_total"] == 18
     # Allowlist model: only sample cases appear in result["cases"] (Condition 4 & 5)
     assert len(result["cases"]) == 2
-    assert "18 / 18 hidden tests passed" in result["message"]
+    assert "18 / 18 tests passed" in result["message"]
 
     # Verify submission was saved in database (keyed by students.id, not users.id)
     sub = db.query(CodingSubmission).filter_by(

@@ -1,0 +1,12 @@
+#!/bin/bash
+# What is emulated on this machine, and what would be a real cloud.
+state() { systemctl is-active "$1" 2>/dev/null; }
+printf '%-34s %-10s %s\n' "SERVICE" "STATE" "WHAT IT IS"
+printf '%-34s %-10s %s\n' "AWS APIs        localhost:5000" "$(state irep-moto)" "EMULATED by Moto. EC2, VPC, IAM, RDS and load balancers keep state but start no computers."
+printf '%-34s %-10s %s\n' "Object storage  localhost:8333" "$(state irep-s3)" "REAL S3 server (SeaweedFS) on this machine. Not Amazon S3."
+printf '%-34s %-10s %s\n' "Azure Storage   localhost:10000-2" "$(state irep-azurite)" "EMULATED by Azurite, from Microsoft. Blob, queue and table only."
+printf '%-34s %-10s %s\n' "Google Storage  localhost:4443" "$(state irep-gcs)" "EMULATED by fake-gcs-server. Cloud Storage only."
+echo
+if aws configure list-profiles 2>/dev/null | grep -qx company; then echo "Real AWS: profile \"company\" is configured. Commands with --profile company reach the real cloud."
+else echo "Real cloud accounts: none on this machine. Ask for access in the portal."; fi
+echo "Oracle Cloud has no emulator: the oci command works, but needs a real account."

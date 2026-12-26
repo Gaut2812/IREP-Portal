@@ -4,19 +4,22 @@
  *  recording. Scores, feedback, notes and the recording reach the student's 36 (L16); slots made by a
  *  mock drive (38) carry the drive's name (L17). Spec: docs/screens/37-38-39-interviews-drives-readiness.md */
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { HowItWorks } from "@/components/ui/HowItWorks";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { ApiError, fetchApi } from "@/lib/api";
 import { ConfirmDelete, DeleteButton } from "@/components/ui";
+import { recordingStatus } from "@/lib/syllabus";
 
 interface Slot { id: string; starts_at: string; duration_min: number; round_type: string; round_label: string; batch_id: string | null;
   booked_by: string | null; drive: string | null; can_cancel: boolean }
 interface Iv { id: string; student: string; round_number: number; round_type: string; round_label: string; scheduled_at: string;
-  duration_min: number; overall: number | null; has_recording: boolean; drive: string | null }
+  duration_min: number; overall: number | null; has_recording: boolean; drive: string | null;
+  status: string; can_start: boolean; can_evaluate: boolean; has_private_room?: boolean; recording_status?: string | null }
 interface View { rubric: { max: number; scale?: string; service_ready_min?: number; product_ready_min?: number; criteria: { key: string; label: string; help?: string }[] }; batches: { id: string; name: string }[];
-  slots: Slot[]; to_score: Iv[]; upcoming: Iv[]; submitted: Iv[] }
+  slots: Slot[]; to_score: Iv[]; upcoming: Iv[]; submitted: Iv[]; recording_enabled: boolean }
 interface Note { at: string; text: string }
 
 const when = (iso: string, lang: string) =>
@@ -29,22 +32,38 @@ function toSeconds(mmss: string): number | null {
 
 export default function TrainerInterviewsPage() {
   const { t, language } = useLanguage();
+  const router = useRouter();
   const [v, setV] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [delRec, setDelRec] = useState<Iv | null>(null);
-  const [slot, setSlot] = useState({ starts_at: "", round_type: "technical", duration_min: "40", batch_id: "" });
+  const [slot, setSlot] = useState({ starts_at: "", round_type: "technical", duration_min: "40", batch_id: "", student_id: "", allow_recording: false });
+  const [students, setStudents] = useState<{ id: string; name: string }[]>([]);
+  const [reschedule, setReschedule] = useState<{ id: string; starts_at: string } | null>(null);
   const [scoring, setScoring] = useState<Iv | null>(null);
   const [scores, setScores] = useState<Record<string, number>>({});
-  const [fb, setFb] = useState({ en: "", ta: "" });
+  const [feedback, setFeedback] = useState("");
   const [notes, setNotes] = useState<Note[]>([]);
 
   const load = useCallback(async () => {
     try { setV(await fetchApi<View>(`/trainer/interviews?lang=${language}`)); }
     catch (e) { setError(e instanceof ApiError ? String(e.detail) : t("trainer_interviews.load_failed")); }
   }, [language, t]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const refresh = setInterval(load, 10000);
+    return () => clearInterval(refresh);
+  }, [load]);
+
+  useEffect(() => {
+    if (!slot.batch_id) return;
+    let active = true;
+    fetchApi<{ students: typeof students }>(`/trainer/batches/${encodeURIComponent(slot.batch_id)}/roster`).then((result) => {
+      if (active) setStudents(result.students);
+    }).catch(() => { if (active) setError("Could not load eligible students."); });
+    return () => { active = false; };
+  }, [slot.batch_id]);
 
   const run = async (fn: () => Promise<void>, done?: string) => {
     setBusy(true); setError(""); setMsg("");
@@ -57,17 +76,18 @@ export default function TrainerInterviewsPage() {
     e.preventDefault();
     if (!slot.starts_at) { setError(t("trainer_interviews.err_start")); return; }
     run(() => fetchApi("/trainer/interview-slots", { method: "POST", body: JSON.stringify({
-      starts_at: slot.starts_at, round_type: slot.round_type, duration_min: Number(slot.duration_min), batch_id: slot.batch_id || null }) })
+      starts_at: slot.starts_at, round_type: slot.round_type, duration_min: Number(slot.duration_min),
+      batch_id: slot.batch_id || null, student_id: slot.student_id || null, allow_recording: slot.allow_recording }) })
       .then(() => setSlot({ ...slot, starts_at: "" })), t("trainer_interviews.slot_added"));
   };
 
-  const openScoring = (iv: Iv) => { setScoring(iv); setScores({}); setFb({ en: "", ta: "" }); setNotes([]); setError(""); };
+  const openScoring = (iv: Iv) => { setScoring(iv); setScores({}); setFeedback(""); setNotes([]); setError(""); };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!scoring || !v) return;
     if (v.rubric.criteria.some((c) => !scores[c.key])) { setError(t("trainer_interviews.err_scores")); return; }
-    if (fb.en.trim().length < 5) { setError(t("trainer_interviews.err_feedback")); return; }
+    if (feedback.trim().length < 5) { setError(t("trainer_interviews.err_feedback")); return; }
     const comments: { at_seconds: number; text: string }[] = [];
     for (const n of notes.filter((n) => n.text.trim())) {
       const s = toSeconds(n.at);
@@ -75,7 +95,7 @@ export default function TrainerInterviewsPage() {
       comments.push({ at_seconds: s, text: n.text.trim() });
     }
     run(() => fetchApi(`/trainer/interviews/${scoring.id}/submit`, { method: "POST", body: JSON.stringify({
-      scores, feedback_en: fb.en.trim(), feedback_ta: fb.ta.trim() || null, comments }) }).then(() => setScoring(null)),
+      scores, feedback_en: feedback.trim(), comments }) }).then(() => setScoring(null)),
       t("trainer_interviews.submitted"));
   };
 
@@ -95,14 +115,21 @@ export default function TrainerInterviewsPage() {
       <div className="space-y-0.5">
         <div className="font-semibold text-ink">{iv.student} · #{iv.round_number} {iv.round_label} {iv.drive && badge(iv.drive)}</div>
         <div className="text-muted">{when(iv.scheduled_at, language)} · {iv.duration_min} {t("trainer_interviews.min")}
-          {iv.overall !== null && <> · {t("trainer_interviews.overall")} <b data-testid="iv-overall">{iv.overall.toFixed(1)}</b> / {v?.rubric.max}</>}</div>
+          {iv.status && ` · ${iv.status}`}{iv.overall !== null && <> · {t("trainer_interviews.overall")} <b data-testid="iv-overall">{iv.overall.toFixed(1)}</b> / {v?.rubric.max}</>}</div>
       </div>
       <div className="flex items-center gap-2">
-        <label className="px-2.5 py-1 border border-line-strong rounded-tile font-semibold cursor-pointer">
+        {iv.can_start && <button type="button" disabled={busy} className="px-2.5 py-1 bg-brand text-white rounded-tile font-semibold"
+          onClick={() => void run(async () => {
+            const { session_id } = await fetchApi<{ session_id: string }>(`/interviews/${iv.id}/room`, { method: "POST" });
+            router.push(`/live/${session_id}`);
+          })}>{iv.status === "In Progress" ? "Rejoin Interview" : "Start Interview"}</button>}
+        {iv.has_private_room ? <span className="text-muted">
+          {iv.recording_status ? recordingStatus[iv.recording_status] : "Not recorded"}
+        </span> : <label className="px-2.5 py-1 border border-line-strong rounded-tile font-semibold cursor-pointer">
           {iv.has_recording ? t("trainer_interviews.replace_recording") : t("trainer_interviews.add_recording")}
           <input type="file" accept="video/mp4,video/webm,audio/mpeg,audio/mp4" className="hidden" data-testid="iv-recording"
             onChange={(e) => upload(iv, e.target.files?.[0])} />
-        </label>
+        </label>}
         {iv.has_recording && <DeleteButton onClick={() => setDelRec(iv)} label={t("trainer_interviews.delete_recording")} testId={`iv-recording-delete-${iv.id}`} />}
         {action}
       </div>
@@ -138,10 +165,8 @@ export default function TrainerInterviewsPage() {
                   </label>
                 ))}
               </div>
-              <textarea value={fb.en} onChange={(e) => setFb({ ...fb, en: e.target.value })} rows={3} placeholder={t("trainer_interviews.feedback_en")}
+              <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={3} placeholder={t("trainer_interviews.feedback_en")}
                 aria-label={t("trainer_interviews.feedback_en")} data-testid="feedback-en" className={`${field} w-full`} />
-              <textarea value={fb.ta} onChange={(e) => setFb({ ...fb, ta: e.target.value })} rows={2} placeholder={t("trainer_interviews.feedback_ta")}
-                aria-label={t("trainer_interviews.feedback_ta")} data-testid="feedback-ta" className={`${field} w-full`} />
               <div className="space-y-1.5">
                 <div className="text-xs font-semibold text-ink">{t("trainer_interviews.notes")}</div>
                 {notes.map((n, i) => (
@@ -167,7 +192,7 @@ export default function TrainerInterviewsPage() {
           <section className={card} data-testid="to-score">
             <h2 className="text-sm font-semibold text-ink">{t("trainer_interviews.to_score")}</h2>
             {v && v.to_score.length === 0 && <p className="text-xs text-muted">{t("trainer_interviews.none_to_score")}</p>}
-            <ul className="space-y-2">{v?.to_score.map((iv) => ivRow(iv,
+            <ul className="space-y-2">{v?.to_score.map((iv) => ivRow(iv, iv.can_evaluate &&
               <button type="button" onClick={() => openScoring(iv)} data-testid="iv-score" className="px-2.5 py-1 bg-brand text-white rounded-tile font-semibold">{t("trainer_interviews.score")}</button>))}</ul>
           </section>
 
@@ -182,10 +207,19 @@ export default function TrainerInterviewsPage() {
               <select value={slot.duration_min} onChange={(e) => setSlot({ ...slot, duration_min: e.target.value })} aria-label={t("trainer_interviews.length")} data-testid="slot-length" className={field}>
                 {["20", "30", "40", "60"].map((m) => <option key={m} value={m}>{m} {t("trainer_interviews.min")}</option>)}
               </select>
-              <select value={slot.batch_id} onChange={(e) => setSlot({ ...slot, batch_id: e.target.value })} aria-label={t("trainer_interviews.batch")} data-testid="slot-batch" className={field}>
+              <select value={slot.batch_id} onChange={(e) => { setStudents([]); setSlot({ ...slot, batch_id: e.target.value, student_id: "" }); }} aria-label={t("trainer_interviews.batch")} data-testid="slot-batch" className={field}>
                 <option value="">{t("trainer_interviews.all_batches")}</option>
                 {v?.batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
+              {slot.batch_id && <select value={slot.student_id} onChange={(event) => setSlot({ ...slot, student_id: event.target.value })}
+                aria-label="Eligible student" className={field}>
+                <option value="">Any student in this learning group</option>
+                {students.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}
+              </select>}
+              {v?.recording_enabled && <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={slot.allow_recording} onChange={(event) => setSlot({ ...slot, allow_recording: event.target.checked })} />
+                Record with participant consent
+              </label>}
               <button type="submit" disabled={busy} data-testid="slot-add" className="px-3.5 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50">{t("trainer_interviews.add_slot")}</button>
             </form>
             <ul className="space-y-2">
@@ -195,9 +229,22 @@ export default function TrainerInterviewsPage() {
                     <div className="font-semibold text-ink">{when(s.starts_at, language)} · {s.round_label} · {s.duration_min} {t("trainer_interviews.min")} {s.drive && badge(s.drive)}</div>
                     <div className="text-muted" data-testid="slot-booked">{s.booked_by ? `${t("trainer_interviews.booked_by")} ${s.booked_by}` : t("trainer_interviews.open")}</div>
                   </div>
-                  {s.can_cancel && <button type="button" disabled={busy} data-testid="slot-cancel" className="px-2.5 py-1 border border-line-strong rounded-tile font-semibold"
+                  {s.can_cancel && <div className="flex flex-wrap gap-2">
+                    {reschedule?.id === s.id ? <form className="flex gap-2" onSubmit={(event) => {
+                      event.preventDefault();
+                      void run(async () => {
+                        await fetchApi(`/trainer/interview-slots/${s.id}`, { method: "PATCH", body: JSON.stringify({ starts_at: reschedule.starts_at }) });
+                        setReschedule(null);
+                      }, "Interview rescheduled.");
+                    }}>
+                      <input aria-label="New interview time" required type="datetime-local" className={field} value={reschedule.starts_at}
+                        onChange={(event) => setReschedule({ id: s.id, starts_at: event.target.value })} />
+                      <button type="submit" disabled={busy} className={field}>Save time</button>
+                    </form> : <button type="button" disabled={busy} className={field}
+                      onClick={() => setReschedule({ id: s.id, starts_at: s.starts_at.slice(0, 16) })}>Reschedule</button>}
+                    <button type="button" disabled={busy} data-testid="slot-cancel" className="px-2.5 py-1 border border-line-strong rounded-tile font-semibold"
                     onClick={() => { if (window.confirm(s.booked_by ? t("trainer_interviews.confirm_cancel_booked") : t("trainer_interviews.confirm_cancel"))) run(() => fetchApi(`/trainer/interview-slots/${s.id}`, { method: "DELETE" }), t("trainer_interviews.slot_cancelled")); }}>
-                    {t("trainer_interviews.cancel_slot")}</button>}
+                    {t("trainer_interviews.cancel_slot")}</button></div>}
                 </li>
               ))}
             </ul>

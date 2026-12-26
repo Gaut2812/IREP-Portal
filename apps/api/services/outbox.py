@@ -91,6 +91,8 @@ def _load_handlers() -> None:
     import services.file_cleanup  # noqa: F401  (storage.delete)
     import services.invitations  # noqa: F401  (invite.send)
     import services.openvidu  # noqa: F401  (openvidu.end_meeting)
+    import services.interview_rooms  # noqa: F401
+    import services.provider_recordings  # noqa: F401
     import routers.profile  # noqa: F401  (identity.change_email)
 
 

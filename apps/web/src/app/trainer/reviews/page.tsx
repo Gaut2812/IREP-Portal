@@ -1,770 +1,344 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  CircleHelp,
+  Clock3,
+  GitPullRequest,
+  MessageSquareDiff,
+  Search,
+  SlidersHorizontal,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { HowItWorks } from "@/components/ui/HowItWorks";
 import { RoleGuard } from "@/components/RoleGuard";
-import { useLanguage } from "@/lib/LanguageContext";
+import { Dialog } from "@/components/portfolio/Showcase";
 import { fetchApi } from "@/lib/api";
 import {
-  GitPullRequest, CheckCircle2, XCircle, AlertCircle,
-  Clock, Search, FileCode, Check, RefreshCw, MessageSquare,
-  ChevronRight, Sparkles, ShieldCheck, GitBranch, ArrowRight,
-  Sliders, User, Users, FolderGit2
-} from "lucide-react";
+  Badge,
+  base,
+  CheckStatus,
+  errorText,
+  field,
+  labels,
+  origins,
+  panel,
+  primary,
+  secondary,
+  tabStyle,
+  time,
+  workspace,
+  type Queue,
+} from "./model";
 
-interface PullRequestSummary {
-  id: string;
-  pr_number: string;
-  title: string;
-  project_id: string;
-  project_name: string;
-  team_name: string;
-  task_id?: string;
-  author_id: string;
-  author_name: string;
-  author_initials: string;
-  source_branch: string;
-  target_branch: string;
-  status: "pending" | "approved" | "changes_requested";
-  story_points: number;
-  automated_checks_passed: boolean;
-  automated_checks_summary: string;
-  diff_summary: string;
-  review_feedback?: string;
-  code_quality_score?: number;
-  test_coverage_score?: number;
-  modularity_score?: number;
-  reviewed_by?: string;
-  reviewed_at?: string;
-  created_at: string;
-}
-
-interface PRFile {
-  id: string;
-  filename: string;
-  change_type: string;
-  additions: number;
-  deletions: number;
-  diff_content: string;
-}
-
-interface PRComment {
-  id: string;
-  file_id?: string;
-  line_number?: number;
-  author_name: string;
-  author_role: string;
-  comment_text: string;
-  created_at: string;
-}
-
-interface PRDetailResponse {
-  pr: PullRequestSummary;
-  task?: {
-    id: string;
-    title: string;
-    column_name: string;
-    story_points: number;
-    assignee_name: string;
-  };
-  files: PRFile[];
-  comments: PRComment[];
-  automated_checks: {
-    all_passed: boolean;
-    tests_run: number;
-    tests_passed: number;
-    tests_failed: number;
-    cyclomatic_complexity: string;
-    lint_errors: number;
-    security_alerts: number;
-    maintainability_rating: string;
-  };
-}
-
-export default function TrainerCodeReviewsPage() {
-  const { t, language } = useLanguage();
-  const [prs, setPrs] = useState<PullRequestSummary[]>([]);
-  const [counts, setCounts] = useState({ total: 0, pending: 0, approved: 0, changes_requested: 0 });
-  const [loadingList, setLoadingList] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-
-  const [selectedPrId, setSelectedPrId] = useState<string | null>(null);
-  const [prDetail, setPrDetail] = useState<PRDetailResponse | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [selectedFileIdx, setSelectedFileIdx] = useState(0);
-
-  // Review action form state
-  const [feedbackText, setFeedbackText] = useState("");
-  const [qualityScore, setQualityScore] = useState(5);
-  const [testScore, setTestScore] = useState(5);
-  const [modularityScore, setModularityScore] = useState(4);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [actionMessage, setActionMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  // Inline comment form state
-  const [activeCommentLine, setActiveCommentLine] = useState<number | null>(null);
-  const [newCommentText, setNewCommentText] = useState("");
-  const [commentLoading, setCommentLoading] = useState(false);
-
-  // Load PR Queue
-  const loadPrs = async () => {
-    setLoadingList(true);
-    try {
-      const res = await fetchApi<{ prs: PullRequestSummary[]; counts: any }>("/trainer/reviews");
-      setPrs(res.prs);
-      setCounts(res.counts);
-      if (!res.prs.some(pr => pr.id === selectedPrId)) {
-        setSelectedPrId(res.prs[0]?.id ?? null);
-        setPrDetail(null);
-      }
-    } catch (err: any) {
-      setPrs([]);
-      setCounts({ total: 0, pending: 0, approved: 0, changes_requested: 0 });
-      setSelectedPrId(null);
-      setPrDetail(null);
-      setActionMessage({ type: "error", text: err?.detail || "Could not load code reviews" });
-    } finally {
-      setLoadingList(false);
-    }
-  };
-
-  // Load detailed diff for selected PR
-  const loadPrDetail = async (id: string) => {
-    setLoadingDetail(true);
-    setActionMessage(null);
-    try {
-      const res = await fetchApi<PRDetailResponse>(`/trainer/reviews/${id}`);
-      setPrDetail(res);
-      setSelectedFileIdx(0);
-      setFeedbackText(res.pr.review_feedback || "");
-      setQualityScore(res.pr.code_quality_score || 5);
-      setTestScore(res.pr.test_coverage_score || 5);
-      setModularityScore(res.pr.modularity_score || 4);
-    } catch (err: any) {
-      setPrDetail(null);
-      setActionMessage({ type: "error", text: err?.detail || "Could not load this review" });
-    } finally {
-      setLoadingDetail(false);
-    }
-  };
-
-  useEffect(() => {
-    loadPrs();
-  }, []);
-
-  useEffect(() => {
-    if (selectedPrId) {
-      loadPrDetail(selectedPrId);
-    }
-  }, [selectedPrId]);
-
-  const filteredPrs = useMemo(() => {
-    return prs.filter((pr) => {
-      if (activeFilter !== "all" && pr.status !== activeFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          pr.title.toLowerCase().includes(q) ||
-          pr.author_name.toLowerCase().includes(q) ||
-          pr.pr_number.toLowerCase().includes(q) ||
-          pr.team_name.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [prs, activeFilter, searchQuery]);
-
-  // Submit Review Action (Approve / Request Changes)
-  const handleReviewAction = async (action: "approve" | "request_changes") => {
-    if (!selectedPrId) return;
-    setActionLoading(true);
-    setActionMessage(null);
-
-    try {
-      const res = await fetchApi<{ success: boolean; message: string; status: string }>(
-        `/trainer/reviews/${selectedPrId}/action`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            action,
-            review_feedback: feedbackText.trim() || (action === "approve" ? "Approved with flying colors." : "Revisions needed."),
-            code_quality_score: qualityScore,
-            test_coverage_score: testScore,
-            modularity_score: modularityScore,
-            score_percent: action === "approve" ? 94 : 75
-          })
-        }
-      );
-
-      setActionMessage({
-        type: "success",
-        text: res.message
-      });
-
-      // Update PR state locally
-      setPrDetail((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          pr: {
-            ...prev.pr,
-            status: action === "approve" ? "approved" : "changes_requested",
-            review_feedback: feedbackText
-          }
-        };
-      });
-
-      // Reload PR list in background to sync counts
-      loadPrs();
-    } catch (err: any) {
-      setActionMessage({ type: "error", text: err?.detail || "Review not saved. Please retry." });
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Add Inline Comment
-  const handleAddInlineComment = async (fileId: string, lineNumber: number) => {
-    if (!selectedPrId || !newCommentText.trim()) return;
-    setCommentLoading(true);
-
-    try {
-      const res = await fetchApi<{ success: boolean; comment: PRComment }>(
-        `/trainer/reviews/${selectedPrId}/comments`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            file_id: fileId,
-            line_number: lineNumber,
-            comment_text: newCommentText.trim()
-          })
-        }
-      );
-
-      setPrDetail((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          comments: [...prev.comments, res.comment]
-        };
-      });
-
-      setNewCommentText("");
-      setActiveCommentLine(null);
-    } catch (err: any) {
-      setActionMessage({ type: "error", text: err?.detail || "Comment not saved. Please retry." });
-    } finally {
-      setCommentLoading(false);
-    }
-  };
-
+export default function ReviewsPage() {
   return (
     <RoleGuard allowedRoles={["trainer"]}>
-      <AppShell pageTitle={t("trainer_reviews.title")} pageSubtitle={t("trainer_reviews.subtitle")}>
-        <HowItWorks topic="code_review" steps={4} className="mb-4 max-w-6xl" />
-        <div className="max-w-[1600px] space-y-6 pb-12">
-          {!prDetail && actionMessage?.type === "error" && <p role="alert" className="text-body text-danger">{actionMessage.text}</p>}
-
-          {/* Main Two-Panel Workspace */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* LEFT PANEL: PR Queue (4 cols) */}
-            <div className="lg:col-span-4 bg-white rounded-card border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
-              {/* Queue Header & Search */}
-              <div className="p-4 border-b border-line space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                    <GitPullRequest className="w-4 h-4 text-brand" />
-                    <span>{t("trainer_reviews.pr_queue")}</span>
-                  </h2>
-                  <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-brand-soft text-brand">
-                    {counts.pending} {language === "ta" ? "நிலுவையில்" : "Pending"}
-                  </span>
-                </div>
-
-                {/* Search */}
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t("trainer_reviews.search_placeholder")}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-card border border-line-strong text-xs focus:outline-none focus:border-brand"
-                  />
-                </div>
-
-                {/* Status Filter Tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-1">
-                  {[
-                    { id: "all", label: t("trainer_reviews.filter_all"), count: counts.total },
-                    { id: "pending", label: t("trainer_reviews.filter_pending"), count: counts.pending },
-                    { id: "approved", label: t("trainer_reviews.filter_approved"), count: counts.approved },
-                    { id: "changes_requested", label: t("trainer_reviews.filter_changes_requested"), count: counts.changes_requested }
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      onClick={() => setActiveFilter(tab.id)}
-                      className={`px-2.5 py-1 rounded-tile text-caption font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
-                        activeFilter === tab.id
-                          ? "bg-brand text-white shadow-card"
-                          : "bg-line-soft text-muted hover:text-ink"
-                      }`}
-                    >
-                      <span>{tab.label}</span>
-                      <span className={`text-caption px-1.5 py-0.2 rounded-full ${
-                        activeFilter === tab.id ? "bg-white/20 text-white" : "bg-white text-ink-soft"
-                      }`}>
-                        {tab.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* PR Cards List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-line-soft p-2 space-y-1">
-                {loadingList ? (
-                  <div className="p-4 space-y-3">
-                    {[1, 2, 3].map((i) => (
-                      <div key={i} className="h-24 bg-surface-2 rounded-card animate-pulse" />
-                    ))}
-                  </div>
-                ) : filteredPrs.length === 0 ? (
-                  <div className="p-8 text-center space-y-2">
-                    <GitPullRequest className="w-8 h-8 text-subtle mx-auto" />
-                    <p className="text-xs font-semibold text-ink">{t("trainer_reviews.no_prs")}</p>
-                    <p className="text-caption text-muted">{t("trainer_reviews.no_prs_desc")}</p>
-                  </div>
-                ) : (
-                  filteredPrs.map((item) => {
-                    const isSelected = item.id === selectedPrId;
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => setSelectedPrId(item.id)}
-                        className={`p-3.5 rounded-card cursor-pointer transition-all border ${
-                          isSelected
-                            ? "bg-brand-soft border-brand shadow-card"
-                            : "bg-white hover:bg-surface-2 border-transparent"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-brand">
-                            {item.pr_number}
-                          </span>
-                          <span
-                            className={`text-caption font-semibold px-2 py-0.5 rounded-full ${
-                              item.status === "approved"
-                                ? "bg-success-soft text-success"
-                                : item.status === "changes_requested"
-                                ? "bg-danger-soft text-danger"
-                                : "bg-warning-soft text-warning"
-                            }`}
-                          >
-                            {item.status === "approved"
-                              ? t("trainer_reviews.status_approved")
-                              : item.status === "changes_requested"
-                              ? t("trainer_reviews.status_changes_requested")
-                              : t("trainer_reviews.status_pending")}
-                          </span>
-                        </div>
-
-                        <h4 className="text-xs font-semibold text-ink mt-1 line-clamp-2">
-                          {item.title}
-                        </h4>
-
-                        <div className="flex items-center gap-2 mt-2 text-caption text-muted">
-                          <div className="w-5 h-5 rounded-full bg-brand text-white flex items-center justify-center font-semibold text-caption">
-                            {item.author_initials}
-                          </div>
-                          <span className="font-semibold text-ink truncate">{item.author_name}</span>
-                          <span>·</span>
-                          <span className="truncate">{item.team_name}</span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-line/60 text-caption text-subtle">
-                          <span className="font-semibold text-success">
-                            {item.automated_checks_passed ? "✓ Checks Passed" : "⚠ Checks Warning"}
-                          </span>
-                          <span>{item.story_points} pts</span>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* RIGHT PANEL: Code Diff & Review Evaluation Console (8 cols) */}
-            <div className="lg:col-span-8 bg-white rounded-card border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
-              {loadingDetail || !prDetail ? (
-                <div className="p-8 space-y-6 animate-pulse">
-                  <div className="h-20 bg-line-soft rounded-card" />
-                  <div className="h-32 bg-line-soft rounded-card" />
-                  <div className="h-64 bg-line-soft rounded-card" />
-                </div>
-              ) : (
-                <div className="flex-1 overflow-y-auto divide-y divide-line">
-                  {/* PR Header Bar */}
-                  <div className="p-6 space-y-4 bg-white">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-brand bg-brand-soft px-2 py-0.5 rounded-tile">
-                            {prDetail.pr.pr_number}
-                          </span>
-                          <span className="text-xs font-semibold text-muted">
-                            {prDetail.pr.project_name} · {prDetail.pr.team_name}
-                          </span>
-                          <span
-                            className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                              prDetail.pr.status === "approved"
-                                ? "bg-success-soft text-success"
-                                : prDetail.pr.status === "changes_requested"
-                                ? "bg-danger-soft text-danger"
-                                : "bg-warning-soft text-warning"
-                            }`}
-                          >
-                            {prDetail.pr.status === "approved"
-                              ? t("trainer_reviews.status_approved")
-                              : prDetail.pr.status === "changes_requested"
-                              ? t("trainer_reviews.status_changes_requested")
-                              : t("trainer_reviews.status_pending")}
-                          </span>
-                        </div>
-
-                        <h2 className="text-lg font-semibold text-ink mt-1.5">
-                          {prDetail.pr.title}
-                        </h2>
-                      </div>
-
-                      <div className="text-right flex-shrink-0">
-                        <div className="text-caption text-muted font-medium">
-                          {prDetail.pr.created_at}
-                        </div>
-                        <div className="text-xs font-semibold text-ink mt-0.5">
-                          {prDetail.pr.story_points} {t("trainer_reviews.story_points")}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Branch Merge Target Indicator */}
-                    <div className="flex items-center gap-2 text-xs bg-surface-2 border border-line px-3.5 py-2 rounded-card text-ink-soft">
-                      <GitBranch className="w-4 h-4 text-brand" />
-                      <span className="font-semibold text-ink">{prDetail.pr.author_name}</span>
-                      <span>{t("trainer_reviews.branch_merge_target")}</span>
-                      <code className="px-2 py-0.5 rounded bg-line font-mono text-caption text-ink font-semibold">
-                        {prDetail.pr.target_branch}
-                      </code>
-                      <span>{t("trainer_reviews.from_branch")}</span>
-                      <code className="px-2 py-0.5 rounded bg-line font-mono text-caption text-ink font-semibold">
-                        {prDetail.pr.source_branch}
-                      </code>
-                    </div>
-
-                    {/* Automated Checks Summary Card */}
-                    <div className="bg-success-faint border border-success-line rounded-card p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="flex items-center gap-2 text-xs font-semibold text-success">
-                          <ShieldCheck className="w-4 h-4 text-success" />
-                          <span>{t("trainer_reviews.automated_checks_passed")}</span>
-                        </span>
-                        <span className="text-caption font-semibold text-success">
-                          Maintainability: {prDetail.automated_checks.maintainability_rating}
-                        </span>
-                      </div>
-
-                      <p className="text-caption text-success">
-                        {t("trainer_reviews.automated_checks_desc")}
-                      </p>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-success-soft text-caption">
-                        <div>
-                          <span className="text-success font-semibold">Automated Tests: </span>
-                          <span className="font-semibold text-success">
-                            {prDetail.automated_checks.tests_passed}/{prDetail.automated_checks.tests_run} Passed
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-success font-semibold">AST Complexity: </span>
-                          <span className="font-semibold text-success">
-                            {prDetail.automated_checks.cyclomatic_complexity}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-success font-semibold">Lint Violations: </span>
-                          <span className="font-semibold text-success">
-                            {prDetail.automated_checks.lint_errors}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-success font-semibold">Security Alerts: </span>
-                          <span className="font-semibold text-success">
-                            {prDetail.automated_checks.security_alerts} Clean
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* File Selector Tabs */}
-                  <div className="px-6 py-2.5 bg-surface-2 border-b border-line flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none py-1">
-                      {prDetail.files.map((file, idx) => (
-                        <button
-                          key={file.id}
-                          onClick={() => {
-                            setSelectedFileIdx(idx);
-                            setActiveCommentLine(null);
-                          }}
-                          className={`flex items-center gap-2 px-3 py-1.5 rounded-tile text-xs font-semibold transition cursor-pointer ${
-                            selectedFileIdx === idx
-                              ? "bg-white text-brand shadow-card border border-line-strong"
-                              : "text-muted hover:text-ink"
-                          }`}
-                        >
-                          <FileCode className="w-3.5 h-3.5" />
-                          <span>{file.filename}</span>
-                          <span className="text-caption text-success">+{file.additions}</span>
-                          <span className="text-caption text-danger">-{file.deletions}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    <span className="text-xs text-subtle font-semibold flex-shrink-0">
-                      {prDetail.files.length} {t("trainer_reviews.files_changed")}
-                    </span>
-                  </div>
-
-                  {/* Code Diff Viewer */}
-                  <div className="p-6 bg-white font-mono text-xs">
-                    {prDetail.files[selectedFileIdx] && (
-                      <div className="border border-line rounded-card overflow-hidden shadow-card">
-                        <div className="bg-line-soft px-4 py-2 border-b border-line flex items-center justify-between font-sans text-xs">
-                          <span className="font-semibold text-ink">
-                            {prDetail.files[selectedFileIdx].filename}
-                          </span>
-                          <span className="text-caption text-muted">
-                            Unified Diff View
-                          </span>
-                        </div>
-
-                        <div className="divide-y divide-line-soft overflow-x-auto">
-                          {prDetail.files[selectedFileIdx].diff_content.split("\n").map((line, lineIdx) => {
-                            const isAdded = line.startsWith("+");
-                            const isDeleted = line.startsWith("-");
-                            const isHunk = line.startsWith("@@");
-                            const lineNumber = lineIdx + 1;
-
-                            // Comments on this line
-                            const lineComments = prDetail.comments.filter(
-                              (c) => c.line_number === lineNumber || (lineIdx === 4 && c.line_number === 38)
-                            );
-
-                            return (
-                              <React.Fragment key={lineIdx}>
-                                <div
-                                  className={`group flex items-start text-xs font-mono transition-colors ${
-                                    isAdded
-                                      ? "bg-success-faint text-success"
-                                      : isDeleted
-                                      ? "bg-danger-faint text-danger"
-                                      : isHunk
-                                      ? "bg-brand-soft text-brand font-semibold"
-                                      : "bg-white text-ink-soft hover:bg-surface-2"
-                                  }`}
-                                >
-                                  {/* Line Number / Comment trigger */}
-                                  <div
-                                    onClick={() => setActiveCommentLine(activeCommentLine === lineNumber ? null : lineNumber)}
-                                    title="Click to comment on this line"
-                                    className="w-12 py-1 px-2 text-right select-none text-caption text-subtle group-hover:text-brand cursor-pointer border-r border-line flex-shrink-0"
-                                  >
-                                    {lineNumber}
-                                  </div>
-
-                                  {/* Line prefix */}
-                                  <div className="w-5 py-1 text-center select-none font-semibold text-caption flex-shrink-0">
-                                    {isAdded ? "+" : isDeleted ? "-" : " "}
-                                  </div>
-
-                                  {/* Line text */}
-                                  <div className="py-1 pr-4 whitespace-pre flex-1 overflow-x-auto">
-                                    {line.replace(/^[+-]/, "")}
-                                  </div>
-                                </div>
-
-                                {/* Render existing line comments */}
-                                {lineComments.map((comment) => (
-                                  <div
-                                    key={comment.id}
-                                    className="bg-brand-soft border-l-4 border-brand p-3 text-xs font-sans space-y-1 mx-4 my-1 rounded-r-lg"
-                                  >
-                                    <div className="flex items-center justify-between text-caption">
-                                      <span className="font-semibold text-ink">
-                                        {comment.author_name} ({comment.author_role})
-                                      </span>
-                                      <span className="text-subtle">{comment.created_at}</span>
-                                    </div>
-                                    <p className="text-ink-soft text-xs">{comment.comment_text}</p>
-                                  </div>
-                                ))}
-
-                                {/* Inline comment composer when line clicked */}
-                                {activeCommentLine === lineNumber && (
-                                  <div className="p-3 bg-surface-2 border-y border-line-strong font-sans text-xs space-y-2">
-                                    <div className="font-semibold text-ink">
-                                      {t("trainer_reviews.add_inline_comment")} {lineNumber}
-                                    </div>
-                                    <textarea
-                                      rows={2}
-                                      value={newCommentText}
-                                      onChange={(e) => setNewCommentText(e.target.value)}
-                                      placeholder="Provide technical guidance on this line..."
-                                      className="w-full p-2 border border-line-strong rounded-tile text-xs focus:outline-none focus:border-brand bg-white"
-                                    />
-                                    <div className="flex items-center justify-end gap-2">
-                                      <button
-                                        onClick={() => setActiveCommentLine(null)}
-                                        className="px-3 py-1 rounded-tile border border-line-strong text-muted hover:bg-white text-xs font-semibold cursor-pointer"
-                                      >
-                                        Cancel
-                                      </button>
-                                      <button
-                                        onClick={() => handleAddInlineComment(prDetail.files[selectedFileIdx].id, lineNumber)}
-                                        disabled={commentLoading || !newCommentText.trim()}
-                                        className="px-3 py-1 rounded-tile bg-brand hover:bg-brand-hover text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                                      >
-                                        {commentLoading ? "Posting..." : t("trainer_reviews.submit_comment")}
-                                      </button>
-                                    </div>
-                                  </div>
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Review Evaluation & Action Console */}
-                  <div className="p-6 bg-surface-2 border-t border-line space-y-5">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                        <Sliders className="w-4 h-4 text-brand" />
-                        <span>{t("trainer_reviews.rubrics_heading")}</span>
-                      </h3>
-                      <span className="text-caption text-muted">
-                        Ratings reflect on student portfolio and verified credentials
-                      </span>
-                    </div>
-
-                    {/* Rubric Sliders */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
-                        <div className="flex justify-between text-xs font-semibold text-ink">
-                          <span>{t("trainer_reviews.rubric_code_quality")}</span>
-                          <span className="text-brand">{qualityScore} / 5</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="1"
-                          max="5"
-                          value={qualityScore}
-                          onChange={(e) => setQualityScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
-                        />
-                      </div>
-
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
-                        <div className="flex justify-between text-xs font-semibold text-ink">
-                          <span>{t("trainer_reviews.rubric_test_coverage")}</span>
-                          <span className="text-brand">{testScore} / 5</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="1"
-                          max="5"
-                          value={testScore}
-                          onChange={(e) => setTestScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
-                        />
-                      </div>
-
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
-                        <div className="flex justify-between text-xs font-semibold text-ink">
-                          <span>{t("trainer_reviews.rubric_modularity")}</span>
-                          <span className="text-brand">{modularityScore} / 5</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="1"
-                          max="5"
-                          value={modularityScore}
-                          onChange={(e) => setModularityScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Review Feedback Textarea */}
-                    <div>
-                      <label className="block text-xs font-semibold text-ink mb-1.5">
-                        {t("trainer_reviews.review_feedback_label")}
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={feedbackText}
-                        onChange={(e) => setFeedbackText(e.target.value)}
-                        placeholder={t("trainer_reviews.review_feedback_placeholder")}
-                        className="w-full p-3 rounded-card border border-line-strong text-xs focus:outline-none focus:border-brand bg-white"
-                      />
-                    </div>
-
-                    {/* Feedback Toast */}
-                    {actionMessage && (
-                      <div
-                        className={`p-3 rounded-card text-xs font-semibold flex items-center gap-2 ${
-                          actionMessage.type === "success"
-                            ? "bg-success-soft text-success border border-success-line"
-                            : "bg-danger-soft text-danger border border-danger-line"
-                        }`}
-                      >
-                        <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                        <span>{actionMessage.text}</span>
-                      </div>
-                    )}
-
-                    {/* Action Buttons */}
-                    <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-2">
-                      <button
-                        onClick={() => handleReviewAction("request_changes")}
-                        disabled={actionLoading}
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-card border border-warning-fill text-warning hover:bg-warning-soft text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-                      >
-                        <AlertCircle className="w-4 h-4" />
-                        <span>{t("trainer_reviews.action_request_changes")}</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleReviewAction("approve")}
-                        disabled={actionLoading}
-                        className="w-full sm:w-auto px-6 py-2.5 rounded-card bg-teal hover:bg-teal-hover text-white text-xs font-semibold shadow-pop transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>Approve review</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+      <AppShell pageTitle="Trainer Code Reviews">
+        <Suspense fallback={<p>Loading reviews…</p>}>
+          <Dashboard />
+        </Suspense>
       </AppShell>
     </RoleGuard>
+  );
+}
+
+const metrics = [
+  ["total", "Total Submissions", GitPullRequest, "bg-blue-50 text-brand"],
+  ["pending", "Pending Reviews", Clock3, "bg-amber-50 text-amber-700"],
+  ["approved", "Approved Reviews", CircleCheck, "bg-teal-50 text-teal-700"],
+  ["changes_requested", "Changes Requested", MessageSquareDiff, "bg-orange-50 text-orange-700"],
+] as const;
+
+function Dashboard() {
+  const params = useSearchParams();
+  const query = params.toString();
+  const [data, setData] = useState<Queue>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [help, setHelp] = useState(false);
+  const [filters, setFilters] = useState(
+    () => !!(params.get("batch_id") || params.get("team") || params.get("project") || params.get("submitted")),
+  );
+  const get = (key: string) => params.get(key) || "";
+  const status = get("status") || "all";
+  function set(key: string, value: string) {
+    const updated = new URLSearchParams(query);
+    if (key !== "page") updated.delete("page");
+    if (value && value !== "all") updated.set(key, value);
+    else updated.delete(key);
+    window.history.replaceState(null, "", base + "?" + updated.toString());
+  }
+  useEffect(() => {
+    let live = true;
+    async function load() {
+      try {
+        const result = await fetchApi<Queue>(base + "?" + query);
+        if (live) {
+          setData(result);
+          setError("");
+        }
+      } catch (e) {
+        if (live) setError(errorText(e));
+      } finally {
+        if (live) setLoading(false);
+      }
+    }
+    setLoading(true);
+    const timer = setTimeout(load, 180);
+    const refresh = setInterval(load, 20000);
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      clearInterval(refresh);
+      window.removeEventListener("focus", load);
+    };
+  }, [query, reload]);
+  const opt = data?.options;
+  const pages = data ? Math.max(1, Math.ceil(data.matched / data.page_size)) : 1;
+  const page = data?.page || 1;
+  const clear = () => window.history.replaceState(null, "", base);
+  const select = (name: string, title: string, values: Record<string, string>) => (
+    <select aria-label={title} className={field} value={get(name)} onChange={(e) => set(name, e.target.value)}>
+      <option value="">{title}</option>
+      {Object.entries(values).map(([v, t]) => (
+        <option key={v} value={v}>
+          {t}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className={workspace}>
+      <div className="flex items-center gap-2">
+        <h2 className="font-bold tracking-tight text-[22px]">Code reviews</h2>
+        <button
+          onClick={() => setHelp(true)}
+          className="p-1 text-slate-500 hover:text-brand"
+          aria-label="How code review works"
+        >
+          <CircleHelp size={18} />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        {metrics.map(([key, name, Icon, color]) => (
+          <div className={panel + " p-3 sm:p-4 flex gap-3 items-center"} key={key}>
+            <div className={"hidden sm:grid place-items-center size-11 shrink-0 rounded-xl " + color}>
+              <Icon size={22} />
+            </div>
+            <div>
+              <div className="text-slate-600 font-medium">{name}</div>
+              <strong className="text-2xl tabular-nums">{data?.counts[key] ?? "—"}</strong>
+            </div>
+          </div>
+        ))}
+      </div>
+      <section className={panel}>
+        <div className="mx-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-x-5 border-b border-line">
+          {Object.entries({ all: "All Reviews", ...labels }).map(([key, name]) => (
+            <button
+              key={key}
+              aria-pressed={status === key}
+              onClick={() => set("status", key)}
+              className={tabStyle(status === key)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="p-4 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {(["student", "title"] as const).map((k) => (
+              <label className="flex-1 relative min-w-[165px]" key={k}>
+                <Search size={16} className="absolute left-3 top-3 text-slate-500" />
+                <input
+                  type="search"
+                  className={field + " pl-9"}
+                  aria-label={k === "title" ? "Submission title" : "Student name"}
+                  placeholder={k === "title" ? "Search submission title" : "Search student name"}
+                  value={get(k)}
+                  onChange={(e) => set(k, e.target.value)}
+                />
+              </label>
+            ))}
+            <div className="grow sm:grow-0">{select("status", "All statuses", labels)}</div>
+            <button className={secondary} aria-expanded={filters} onClick={() => setFilters(!filters)}>
+              <SlidersHorizontal size={15} />
+              Filters
+            </button>
+            {query && (
+              <button className="font-semibold text-brand px-2" onClick={clear}>
+                Reset
+              </button>
+            )}
+          </div>
+          {filters && (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {select("batch_id", "All learning groups", opt?.groups || {})}
+              {select("project", "All projects", Object.fromEntries((opt?.projects || []).map((v) => [v, v])))}
+              {select("team", "All teams", Object.fromEntries((opt?.teams || []).map((v) => [v, v])))}
+              <label className="flex items-center gap-2 text-slate-600">
+                Submitted
+                <input
+                  aria-label="Submission date"
+                  type="date"
+                  value={get("submitted")}
+                  onChange={(e) => set("submitted", e.target.value)}
+                  className={field}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+        {error ? (
+          <p className="p-5 text-danger" role="alert">
+            {error}{" "}
+            <button className={secondary} onClick={() => setReload(reload + 1)}>
+              Retry
+            </button>
+          </p>
+        ) : !data ? (
+          <p role="status" className="p-6">
+            Loading submissions…
+          </p>
+        ) : (
+          <>
+            {data.prs.length ? (
+              <table className="block xl:table w-full text-left xl:table-fixed" aria-busy={loading}>
+                <caption className="sr-only">Pull request queue</caption>
+                <thead className="hidden xl:table-header-group bg-slate-50 text-slate-600 text-xs">
+                  <tr>
+                    {["Submission", "Student", "Project / team", "Checks", "Submitted", "Status", "Action"].map(
+                      (h, i) => (
+                        <th
+                          key={h}
+                          className="px-3 py-3 font-semibold"
+                          style={{ width: [21, 15, 17, 10, 12, 14, 11][i] + "%" }}
+                        >
+                          {h}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="block xl:table-row-group">
+                  {data.prs.map((pr) => (
+                    <tr
+                      key={pr.id}
+                      className="grid grid-cols-2 md:grid-cols-3 gap-3 xl:table-row p-4 border-t border-line hover:bg-blue-50/40"
+                    >
+                      <td className="col-span-2 md:col-span-3 xl:p-3">
+                        <div className="flex gap-2 items-center text-xs mb-1 font-semibold text-brand">
+                          <GitPullRequest size={15} />
+                          {pr.pr_number}
+                          <span className="font-medium text-slate-500">{origins[pr.origin]}</span>
+                        </div>
+                        <strong>{pr.title}</strong>
+                      </td>
+                      <td className="xl:p-3">
+                        <p className="font-medium">{pr.author_name}</p>
+                        <p className="text-xs text-muted mt-1">{pr.group}</p>
+                      </td>
+                      <td className="xl:p-3">
+                        <p>{pr.project_name}</p>
+                        <p className="text-xs text-muted mt-1">{pr.team_name}</p>
+                      </td>
+                      <td className="xl:p-3">
+                        <span className="xl:hidden block text-xs text-muted">Checks</span>
+                        <CheckStatus pr={pr} />
+                      </td>
+                      <td className="xl:p-3 text-xs text-slate-600">{time(pr.submitted_at)}</td>
+                      <td className="xl:p-3">
+                        <Badge state={pr.status} />
+                      </td>
+                      <td className="xl:pr-3">
+                        <Link
+                          href={base + "/" + pr.id + "?" + query}
+                          className={(pr.status === "pending" ? primary : secondary) + " w-full whitespace-nowrap px-1.5!"}
+                        >
+                          {pr.status === "pending" ? "Review" : "View"}
+                          <ArrowRight size={13} />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="text-center space-y-2 py-10">
+                <GitPullRequest className="mx-auto text-slate-400" />
+                <h3 className="font-semibold">
+                  {data.counts.total ? "No reviews match these filters" : "No submissions yet"}
+                </h3>
+                {data.counts.total ? (
+                  <button className={secondary} onClick={clear}>
+                    Clear filters
+                  </button>
+                ) : (
+                  <p className="text-muted">Code submitted from assigned project tasks will appear here.</p>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-3 items-center p-4 border-t border-line text-xs text-slate-600">
+              <span className="mr-auto">{data.matched} submissions</span>
+              <label>
+                Per page{" "}
+                <select
+                  className="border border-line rounded-lg p-1"
+                  value={data.page_size}
+                  onChange={(e) => set("page_size", e.target.value)}
+                >
+                  {[5, 10, 20, 50].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className={secondary}
+                aria-label="Previous page"
+                disabled={page <= 1}
+                onClick={() => set("page", String(page - 1))}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              {page} / {pages}
+              <button
+                className={secondary}
+                aria-label="Next page"
+                disabled={page >= pages}
+                onClick={() => set("page", String(page + 1))}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+      {help && (
+        <Dialog title="How code review works" close={() => setHelp(false)}>
+          <ol className="list-decimal pl-5 space-y-3">
+            <li>
+              Students submit code from assigned Sprint Board tasks. Demo pull requests are labelled in the queue.
+            </li>
+            <li>Review the changed files and recorded checks. Select a line to leave a comment in IREP.</li>
+            <li>
+              Save feedback privately, send a comment, approve the revision or request changes. Students receive a
+              notification.
+            </li>
+            <li>
+              Changes return the task to In Progress. A GitHub pull request needs a separately verified merge to
+              finish the task. Project approval happens in Projects.
+            </li>
+          </ol>
+        </Dialog>
+      )}
+    </div>
   );
 }

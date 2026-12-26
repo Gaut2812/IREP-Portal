@@ -11,7 +11,7 @@ import { ApiError, fetchApi } from "@/lib/api";
 import { ArrowLeft, Lock, Shuffle } from "lucide-react";
 
 interface Profile {
-  student: { id: string; name: string; register_no: string; branch: string; semester: number; batch: string; batch_id: string; readiness_score: number; readiness_band: string; attendance_pct: number; problems_solved: number };
+  student: { id: string; name: string; register_no: string; branch: string; semester: number; batch: string; batch_id: string; readiness_score: number | null; readiness_band: string; attendance_pct: number | null; problems_solved: number };
   parents: { name: string; relationship: string }[];
   notes: { id: string; text: string; author: string; mine: boolean; at: string }[];
   open_roster_request: { id: string; kind: string; to_batch_id: string | null } | null;
@@ -74,8 +74,8 @@ export default function TrainerStudentPage() {
                 <h2 className="text-lg font-semibold text-ink" data-testid="student-name">{s.name}</h2>
                 <p className="text-xs text-muted">{s.register_no} · {s.branch} · {t("trainer_batches.sem")} {s.semester} · {s.batch}</p>
                 <div className="grid grid-cols-3 gap-2 mt-3 text-xs">
-                  <div><div className="text-muted">{t("trainer_batches.readiness")}</div><div className="font-semibold text-base">{s.readiness_score}</div><div>{s.readiness_band}</div></div>
-                  <div><div className="text-muted">{t("trainer_batches.attendance")}</div><div className="font-semibold text-base">{s.attendance_pct}%</div></div>
+                  <div><div className="text-muted">{t("trainer_batches.readiness")}</div><div className="font-semibold text-base">{s.readiness_score ?? "—"}</div><div>{s.readiness_band}</div></div>
+                  <div><div className="text-muted">{t("trainer_batches.attendance")}</div><div className="font-semibold text-base">{s.attendance_pct == null ? "No marks" : s.attendance_pct + "%"}</div></div>
                   <div><div className="text-muted">{t("trainer_batches.problems")}</div><div className="font-semibold text-base">{s.problems_solved}</div></div>
                 </div>
                 {p.parents.length > 0 && <p className="text-caption text-muted mt-2">{t("trainer_batches.parents")}: {p.parents.map((x) => `${x.name} (${x.relationship})`).join(", ")}</p>}

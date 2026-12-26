@@ -71,6 +71,7 @@ def test_photo_upload_replace_and_remove(priya_state):
     assert client.get(f"{API}/student/profile", headers=PRIYA).json()["has_photo"] is True
     assert client.delete(f"{API}/student/profile/photo", headers=PRIYA).json()["has_photo"] is False
     assert client.get(f"{API}/student/profile/photo", headers=PRIYA).status_code == 404
+    assert client.get(f"{API}/student/profile/photo?optional=true", headers=PRIYA).status_code == 204
 
 
 def test_photo_rejects_non_images(priya_state):

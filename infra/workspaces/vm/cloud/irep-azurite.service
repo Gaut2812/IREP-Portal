@@ -1,0 +1,11 @@
+[Unit]
+Description=Azure Storage emulator (Azurite)
+After=network.target
+[Service]
+User=lab
+StateDirectory=irep-azurite
+Environment="HTTP_PROXY=" "HTTPS_PROXY="
+ExecStart=/usr/local/bin/node /opt/azurite/node_modules/azurite/dist/src/azurite.js --silent --location /var/lib/irep-azurite --skipApiVersionCheck
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target

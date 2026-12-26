@@ -24,7 +24,7 @@ interface Detail {
 interface Mentee { flag_id: string; student_id: string; name: string; batch: string | null; issue: string; score: number | null; attendance_pct: number | null; since: string | null }
 type Tab = "open" | "resolved" | "mentees";
 
-const OUTCOME: Record<string, string> = { sent: "at_risk.call_sent", held: "at_risk.call_held", already: "at_risk.call_already", no_parent: "at_risk.call_no_parent" };
+const OUTCOME: Record<string, string> = { sent: "at_risk.call_sent", held: "at_risk.call_held", already: "at_risk.call_already", restricted: "at_risk.call_restricted", no_parent: "at_risk.call_no_parent" };
 const CALL_OUTCOMES = ["reached", "no_answer", "call_back"] as const;
 const DAY_MS = 86_400_000;
 

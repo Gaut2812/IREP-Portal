@@ -1,0 +1,81 @@
+name: irep-workspace-images
+services:
+  python:
+    image: irep-project-python:2
+    build:
+      context: .
+      target: python
+    profiles: [cpu]
+  notebook:
+    image: irep-project-notebook:2
+    build:
+      context: .
+      target: notebook
+    profiles: [cpu]
+  web:
+    image: irep-project-web:2
+    build:
+      context: .
+      target: web
+    profiles: [cpu]
+  cpp:
+    image: irep-project-cpp:2
+    build:
+      context: .
+      target: cpp
+    profiles: [cpu]
+  java:
+    image: irep-project-java:2
+    build:
+      context: .
+      target: java
+    profiles: [cpu]
+  database:
+    image: irep-project-database:2
+    build:
+      context: .
+      target: database
+    profiles: [cpu]
+  torch:
+    image: irep-project-torch:2
+    build:
+      context: .
+      target: torch
+    profiles: [ai]
+  tensorflow:
+    image: irep-project-tensorflow:2
+    build:
+      context: .
+      target: tensorflow
+    profiles: [ai]
+  torch-gpu:
+    image: irep-project-torch-gpu:2
+    build:
+      context: .
+      target: torch-gpu
+    profiles: [gpu]
+  # Real virtual machines. They need /dev/kvm on the Docker host.
+  linux:
+    image: irep-project-linux:2
+    build:
+      context: .
+      target: linux
+    profiles: [vm]
+  network:
+    image: irep-project-network:2
+    build:
+      context: .
+      target: network
+    profiles: [vm]
+  devops:
+    image: irep-project-devops:2
+    build:
+      context: .
+      target: devops
+    profiles: [vm]
+  cloud:
+    image: irep-project-cloud:2
+    build:
+      context: .
+      target: cloud
+    profiles: [vm]

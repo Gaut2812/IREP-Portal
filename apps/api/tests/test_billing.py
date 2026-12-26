@@ -72,7 +72,7 @@ def test_generate_issue_and_pay_with_the_right_money():
     assert inv["status"] == "draft" and inv["number"] is None and inv["usage"]["lab_minutes"]["quota"] > 0
 
     out = client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/issue", headers=SUPER).json()
-    today = datetime.date.today()
+    today = datetime.datetime.utcnow().date()  # Invoice due dates follow the UTC issue timestamp.
     assert out["status"] == "issued" and out["number"] == f"IREP/{billing.financial_year(today)}/0001"
     assert out["due_on"] == (today + datetime.timedelta(days=30)).isoformat() and out["has_pdf"]
     assert client.post(f"/api/v1/admin/billing/invoices/{inv['id']}/issue", headers=SUPER).status_code == 409

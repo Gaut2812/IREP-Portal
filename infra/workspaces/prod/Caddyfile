@@ -1,0 +1,18 @@
+{
+	email {$ACME_EMAIL}
+}
+*.{$LAB_DOMAIN} {
+	tls {
+		dns {$DNS_PROVIDER} {$DNS_API_TOKEN}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	# The gateway checks the name, the ticket and the cookie of every request. WebSockets pass through as they are.
+	reverse_proxy gateway:19842 {
+		header_up Host {host}
+		flush_interval -1
+	}
+}

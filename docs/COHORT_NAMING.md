@@ -1,8 +1,10 @@
-# IREP cohort naming
+# IREP learning group naming
 
 The existing batch IDs, route paths and database schema remain authoritative. No V2 environment is required. Existing assignments, grades, attendance, department and college affiliations are not changed.
 
 ## Original local demo database
+
+The trainer dashboard and learning group screens already display the new names for the six legacy demo IDs. The optional command also updates stored names used by older screens and exports.
 From `apps/api` using the original virtual environment and .env:
 
 1. Stop the local API and take a consistent backup of the original database.
@@ -14,13 +16,13 @@ The command targets six canonical demo IDs only and refuses unexpected owners, n
 
 | Old | New | Reference |
 | --- | --- | --- |
-| IT-A | IREP Cohort 01 | IREP-2026-C01 |
-| AI&DS | IREP Cohort 02 | IREP-2026-C02 |
-| CSE-A | IREP Cohort 03 | IREP-2026-C03 |
-| CSE-B | IREP Cohort 04 | IREP-2026-C04 |
-| Cyber | IREP Cohort 05 | IREP-2026-C05 |
-| DEMO-FND | IREP Cohort 06 | IREP-2026-C06 |
+| IT-A | IREP Learning Group 01 | IREP-LG-2026-001 |
+| AI&DS | IREP Learning Group 02 | IREP-LG-2026-002 |
+| CSE-A | IREP Learning Group 03 | IREP-LG-2026-003 |
+| CSE-B | IREP Learning Group 04 | IREP-LG-2026-004 |
+| Cyber | IREP Learning Group 05 | IREP-LG-2026-005 |
+| DEMO-FND | IREP Learning Group 06 | IREP-LG-2026-006 |
 
-## New program cohorts
+## New program learning groups
 
-The existing IREP staff create-batch API accepts the existing two name fields. The admin form defaults both to `IREP Cohort`, which requests automatic server-side numbering for the academic year. A write lock on the reserved training branch serializes numbering across programs. The first six 2026–27 numbers are reserved for the original demo groups. Custom names remain supported for compatibility. The reference is derived from the canonical short name and academic year, not from the trainer's department or the array position. Existing display strings that come from Batch.name, Batch.short_name or Student.batch_name follow the renamed records; historical notification text and independently named groups are not rewritten.
+The staff creation form defaults both name fields to `IREP Learning Group` for automatic numbering by academic year. A database lock serializes numbering across programs. The first six numbers for 2026–27 are reserved for the original demo groups. Custom names remain supported and use their stable group IDs as references. The admin can link an existing group to a program while preserving its roster, trainer assignments and academic affiliations.

@@ -1,0 +1,9 @@
+{
+  "proxies": {
+    "default": {
+      "httpProxy": "http://irep-lab-egress:3128",
+      "httpsProxy": "http://irep-lab-egress:3128",
+      "noProxy": "localhost,127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,web,app,api,backend,frontend,server,db,cache,redis,postgres,mysql,mongo,prometheus,grafana,jenkins,nginx,registry,.svc,.cluster.local"
+    }
+  }
+}

@@ -25,6 +25,7 @@ app.conf.update(
         "teams-due-work": {"task": "irep.teams.queue_due_work", "schedule": 900.0},
         "readiness-nightly": {"task": "irep.readiness.nightly", "schedule": crontab(hour=1, minute=30)},
         "labs-meter": {"task": "irep.labs.meter", "schedule": 300.0},
+        "labs-cloud-sweep": {"task": "irep.labs.cloud_sweep", "schedule": 300.0},
         "labs-auto-submit": {"task": "irep.labs.auto_submit", "schedule": 60.0},
     },
 )
@@ -96,3 +97,12 @@ def labs_auto_submit() -> dict:
         stopped = settle_live(db)
         db.commit()
         return {"due": n, "stopped": stopped}
+
+
+@app.task(name="irep.labs.cloud_sweep", ignore_result=True)
+def labs_cloud_sweep() -> dict:
+    """Every 5 min: end expired company cloud access and remove what the student created."""
+    from core.database import SessionLocal
+    from services.lab_cloud import sweep
+
+    return sweep(SessionLocal)

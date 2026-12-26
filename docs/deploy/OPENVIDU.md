@@ -35,9 +35,17 @@ the provider it was created with.
 
 `core/production.py` refuses the default key, a short key and a non-`https://` public address.
 
-The webhook must point at the portal: `https://<portal domain>/api/v1/webhooks/openvidu`, with events
-`participantJoined`, `participantLeft`, `meetingEnded`. Set it in OpenVidu Meet's **Embedded** page, or with
+The webhook must point at the portal's `/api/v1/webhooks/openvidu` endpoint. Subscribe to
+`participantJoined`, `participantLeft`, `meetingEnded`, `recordingStarted`, `recordingUpdated` and `recordingEnded`.
+Set it in OpenVidu Meet's **Embedded** page, or with
 `MEET_INITIAL_WEBHOOK_URL` in `meet.env` before the first start.
+
+## Recordings and private interviews
+
+- `OPENVIDU_CLASS_RECORDING=true` enables automatic recording for newly scheduled syllabus-linked classes. A participant confirms recording consent before entering the provider room. The moderator joining triggers capture.
+- `OPENVIDU_INTERVIEW_RECORDING=true` lets trainers enable recording when publishing a slot. Both participants confirm consent and recording starts when the second participant connects. The booked learner can play the recording after evaluation is released.
+- Recording policies default to disabled. Provider storage stays private and the API streams eligible recordings through short-lived portal playback links. Class recordings require publication by a trainer. Watching a recording updates course viewing progress independently of live attendance.
+- Run the existing outbox runner to dispatch interview reminders, expire interview rooms, disconnect provider participants and reconcile in-progress recording metadata.
 
 ## Development (Windows, Docker Desktop)
 
@@ -65,7 +73,6 @@ OpenVidu's browser app wants the HTTPS LAN address: `http://localhost:9080` load
 
 ## Not done yet
 
-- Recording (rooms are created with recording off; screen 08 is not wired to OpenVidu recordings).
 - `config.maxParticipants` is left unset: OpenVidu caps a set value at 30, which is below a full class.
 - Load test with a full class, and a production media VM guide (ports: 443/tcp, 7881/tcp, 3478/udp, the LiveKit
   UDP range) in the style of `infra/livekit/prod`.

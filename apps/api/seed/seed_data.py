@@ -700,6 +700,8 @@ def init_db_and_seed():
 
             from seed.seed_lab_tracks import seed_lab_tracks
             seed_lab_tracks(db, college_id="col_demo_001")
+            from seed.seed_lab_problems import seed_lab_problems
+            seed_lab_problems(db)
             db.commit()
 
             from seed.seed_screen41 import seed_screen41
@@ -1280,6 +1282,8 @@ def init_db_and_seed():
         db.flush()
         from seed.seed_lab_tracks import seed_lab_tracks
         seed_lab_tracks(db, college_id="col_demo_001")
+        from seed.seed_lab_problems import seed_lab_problems
+        seed_lab_problems(db)
         db.flush()
         from seed.seed_screen41 import seed_screen41
         seed_screen41(db, college_id="col_demo_001")

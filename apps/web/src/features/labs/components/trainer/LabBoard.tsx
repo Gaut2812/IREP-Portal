@@ -27,6 +27,7 @@ export type BoardTab = (typeof BOARD_TABS)[number];
 export default function LabBoard() {
   return (
     <AppShell pageTitle={b.title} header={false}>
+      <a className="inline-flex items-center rounded-tile bg-action px-4 py-2 text-body font-semibold text-white mb-4 hover:bg-action-hover" href="/trainer/labs/assignments">Practical lab assignments →</a>
       <Suspense fallback={<div className="h-64" />}>
         <Board />
       </Suspense>

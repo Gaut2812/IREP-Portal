@@ -1,167 +1,188 @@
 "use client";
 
-/** Screen 26 · Certificates (student): earned, scheduled and external ones. An external proof goes to the
- *  trainer (43, L10) and shows as verified only after approval. */
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Award, BadgeCheck, Building2, CalendarDays, Clock3, Download, Eye, FileUp, Plus, Share2, ShieldCheck, Ticket } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
-import { useLanguage } from "@/lib/LanguageContext";
-import { ApiError, fetchApi, fetchBlob } from "@/lib/api";
 import { ConfirmDelete, DeleteButton } from "@/components/ui";
-import { Award, BadgeCheck, Clock, Download, FileUp, XCircle } from "lucide-react";
+import { CertificatePreview, usePrivateFile } from "@/components/CertificatePreview";
+import { fetchApi, fetchBlob } from "@/lib/api";
+import { type Cert, endpoint, failure, format, primary, root, Share, Upload, Verification } from "./CredentialDialogs";
 
-interface Cert {
-  id: string; title: string; issuer: string; type: string; status: string; status_label: string; verified: boolean;
-  issued_on: string | null; exam_date: string | null; verify_code: string | null; credential_id: string | null;
-  has_proof: boolean; decision_note: string | null; voucher: boolean; can_delete: boolean;
+const stats = [
+  ["earned", "Earned certificates", BadgeCheck, "text-success bg-success-faint"],
+  ["pending_proof", "Pending verification", Clock3, "text-warning bg-warning-faint"],
+  ["upcoming", "Upcoming exams", CalendarDays, "text-brand bg-brand-soft"],
+  ["external", "External certificates", Building2, "text-violet bg-violet-soft"],
+] as const;
+const filters = ["All certificates", "Earned certificates", "External certificates", "Certification exams"] as const;
+type Filter = typeof filters[number];
+type Data = {
+  certificates: Cert[];
+  counts: Record<typeof stats[number][0], number>;
+  sharing: {allowed: boolean; token: string | null};
+};
+type Action = {kind:"upload"; cert?: Cert} | {kind:"preview" | "delete"; cert: Cert} | {kind:"verify"; id: string} | {kind:"share"};
+const action = "inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-label font-semibold text-brand hover:bg-brand-soft";
+const card = "min-w-0 rounded-card border border-line bg-white shadow-card [overflow-wrap:anywhere]";
+
+function Thumbnail({cert}: {cert: Cert}) {
+  const file = usePrivateFile(cert.image_proof ? endpoint(cert) + "/proof" : undefined);
+  const [broken, setBroken] = useState(false);
+  if (file?.url && !broken) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={file.url} alt="" onError={() => setBroken(true)} className="w-24 h-18 rounded-md border border-line object-contain"/>;
+  }
+  return <div aria-hidden className="relative overflow-hidden w-24 h-18 rounded-md border border-brand-line p-1 bg-linear-to-br from-white via-brand-soft to-info-soft text-brand">
+    <div className="h-full border border-brand-line grid place-content-center justify-items-center gap-1">
+      <Award size={24} strokeWidth={1.6}/>
+      <span className="h-0.5 w-11 bg-brand/50"/><span className="h-0.5 w-7 bg-brand/25"/>
+    </div>
+    <span className="absolute -right-5 -top-5 w-10 h-10 rotate-45 bg-brand"/>
+    <span className="absolute -bottom-5 -left-5 w-10 h-10 rotate-45 bg-brand"/>
+  </div>;
 }
 
-const ICON: Record<string, React.ComponentType<{ className?: string }>> = { earned: BadgeCheck, scheduled: Clock, pending_proof: Clock, rejected: XCircle };
-const CHIP: Record<string, string> = { earned: "bg-success-soft text-success", scheduled: "bg-info-soft text-info", pending_proof: "bg-warning-soft text-warning", rejected: "bg-danger-soft text-danger" };
+function Status({cert}: {cert: Cert}) {
+  const tone = cert.expired || ["rejected","revoked"].includes(cert.status) ? "text-danger bg-danger-faint" :
+    cert.status === "earned" ? "text-success bg-success-faint" : "text-warning bg-warning-faint";
+  return <span data-testid="cert-status" className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption font-semibold ${tone}`}>
+    {cert.status === "earned" && !cert.expired && <BadgeCheck size={14}/>}{cert.expired ? "Expired" : cert.verification}
+  </span>;
+}
 
-/** Save an earned certificate's PDF (the API builds it with the verification code). */
-async function saveCertificate(endpoint: string, title: string) {
-  const url = URL.createObjectURL(await fetchBlob(endpoint));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${title.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "certificate"}.pdf`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+function Details({name, value}: {name:string; value: string}) {
+  return <div className="min-w-0"><dt className="text-muted text-caption">{name}</dt><dd className="font-medium">{value}</dd></div>;
 }
 
 export default function StudentCertificatesPage() {
-  const { t, language } = useLanguage();
-  const [certs, setCerts] = useState<Cert[]>([]);
-  const [form, setForm] = useState({ title: "", issuer: "", issued_on: "", credential_id: "" });
-  const [file, setFile] = useState<File | null>(null);
-  const [msg, setMsg] = useState("");
+  const [data, setData] = useState<Data>();
+  const [filter, setFilter] = useState<Filter>("All certificates");
+  const [modal, open] = useState<Action>();
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [delCert, setDelCert] = useState<Cert | null>(null);
-
+  const close = () => open(undefined);
   const load = useCallback(async () => {
-    try { setCerts((await fetchApi<{ certificates: Cert[] }>(`/student/certificates?lang=${language}`)).certificates); }
-    catch (e) { setError(e instanceof ApiError ? String(e.detail) : t("certs.load_failed")); }
-  }, [language, t]);
-  useEffect(() => { load(); }, [load]);
-
-  const send = async (url: string, fd: FormData) => {
-    setBusy(true);
     setError("");
-    setMsg("");
+    try { setData(await fetchApi<Data>(root)); }
+    catch (e) { setError(failure(e)); }
+  }, []);
+  useEffect(() => {
+    void load();
+    const id = new URLSearchParams(window.location.search).get("verify");
+    if (id) open({kind:"verify", id});
+  }, [load]);
+
+  async function download(cert: Cert) {
+    setError("");
     try {
-      await fetchApi(url, { method: "POST", body: fd });
-      setMsg(t("certs.sent"));
-      await load();
-      return true;
-    } catch (e) {
-      setError(e instanceof ApiError ? String(e.detail) : t("certs.save_failed"));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+      const url = URL.createObjectURL(await fetchBlob(endpoint(cert) + "/download"));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = (cert.title.replace(/[^a-z0-9]+/gi, "-") || "certificate") + ".pdf";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { setError(failure(e)); }
+  }
 
-  const addExternal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (form.title.trim().length < 3 || form.issuer.trim().length < 2 || !form.issued_on || !file) return setError(t("certs.err_fields"));
-    const fd = new FormData();
-    Object.entries(form).forEach(([k, v]) => v && fd.append(k, v));
-    fd.append("file", file);
-    if (await send("/student/certificates", fd)) {
-      setForm({ title: "", issuer: "", issued_on: "", credential_id: "" });
-      setFile(null);
-      (e.target as HTMLFormElement).reset();
-    }
-  };
+  function actions(c: Cert) {
+    return <div className="flex flex-wrap items-center gap-x-1">
+      {(c.has_proof || c.status === "earned") && <button className={action} onClick={() => open({kind:"preview", cert:c})}><Eye size={16}/>Preview</button>}
+      {c.status === "earned" && <button className={action} data-testid={"cert-download-" + c.id} onClick={() => download(c)}><Download size={16}/>Download</button>}
+      {c.status !== "scheduled" && <button className={action} onClick={() => open({kind:"verify", id:c.id})}><ShieldCheck size={16}/>Verify</button>}
+      {c.status === "earned" && data?.sharing.allowed && <button className={action} onClick={() => open({kind:"share"})}><Share2 size={16}/>Share</button>}
+      {["scheduled","rejected"].includes(c.status) && c.type !== "course" &&
+        <button className={primary} onClick={() => open({kind:"upload", cert:c})}><FileUp size={16}/>{c.status === "scheduled" ? "Upload result" : "Resubmit"}</button>}
+      {c.can_delete && <DeleteButton onClick={() => open({kind:"delete",cert:c})} className="ml-auto" testId={"cert-delete-" + c.id}/>}
+    </div>;
+  }
 
-  const uploadProof = (c: Cert, f: File | undefined) => {
-    if (!f) return;
-    const fd = new FormData();
-    fd.append("file", f);
-    send(`/student/certificates/${c.id}/proof`, fd);
-  };
-
-  const viewProof = async (c: Cert) => {
-    try { window.open(URL.createObjectURL(await fetchBlob(`/student/certificates/${c.id}/proof`)), "_blank", "noopener"); } catch { setError(t("certs.load_failed")); }
-  };
-
-  const cls = "w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile text-xs";
-  return (
-    <RoleGuard allowedRoles={["student"]}>
-      <AppShell pageTitle={t("certs.title")}>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 max-w-6xl">
-          <section className="lg:col-span-2 space-y-2">
-            {msg && <p className="text-xs text-success font-semibold" role="status" data-testid="certs-msg">{msg}</p>}
-            {error && <p className="text-xs text-red-600" role="alert" data-testid="certs-error">{error}</p>}
-            <ul className="space-y-2" data-testid="cert-list">
-              {certs.length === 0 && <li className="bg-white rounded-card border border-dashed border-line-strong p-6 text-center text-xs text-muted">{t("certs.none")}</li>}
-              {certs.map((c) => {
-                const Icon = ICON[c.status] || Award;
-                return (
-                  <li key={c.id} className="bg-white rounded-card border border-line p-3" data-testid="cert-row">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2 min-w-0">
-                        <Icon className="w-5 h-5 text-brand shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-ink">{c.title}</div>
-                          <div className="text-caption text-muted">
-                            {c.issuer}{c.issued_on ? ` · ${c.issued_on}` : ""}{c.exam_date && c.status === "scheduled" ? ` · ${t("certs.exam_on")} ${c.exam_date}` : ""}
-                            {c.verify_code && c.verified ? ` · ${c.verify_code}` : ""}{c.voucher ? ` · ${t("certs.voucher")}` : ""}
-                          </div>
-                        </div>
-                      </div>
-                      <span className={`text-caption font-semibold px-2 py-0.5 rounded-full shrink-0 ${CHIP[c.status] || ""}`} data-testid="cert-status">{c.status_label}</span>
-                    </div>
-                    {c.status === "pending_proof" && <p className="text-caption text-warning mt-1">{t("certs.pending_note")}</p>}
-                    {c.status === "rejected" && c.decision_note && <p className="text-caption text-danger mt-1" data-testid="cert-note">{t("certs.rejected_note")}: {c.decision_note}</p>}
-                    <div className="flex gap-2 mt-2">
-                      {(c.status === "scheduled" || c.status === "rejected") && (
-                        <label className="px-2.5 py-1 border border-brand text-brand text-caption font-semibold rounded-tile inline-flex items-center gap-1 cursor-pointer">
-                          <FileUp className="w-3.5 h-3.5" />{c.status === "scheduled" ? t("certs.upload_result") : t("certs.upload_again")}
-                          <input type="file" accept="application/pdf,image/png,image/jpeg" className="sr-only" disabled={busy} data-testid="cert-proof-input"
-                            onChange={(e) => uploadProof(c, e.target.files?.[0])} />
-                        </label>
-                      )}
-                      {c.status === "earned" && (
-                        <button type="button" onClick={() => saveCertificate(`/student/certificates/${c.id}/download`, c.title).catch(() => setError(t("certs.download_failed")))}
-                          data-testid={`cert-download-${c.id}`} className="px-2.5 py-1 bg-brand text-white text-caption font-semibold rounded-tile inline-flex items-center gap-1">
-                          <Download className="w-3.5 h-3.5" />{t("certs.download")}
-                        </button>
-                      )}
-                      {c.has_proof && <button type="button" onClick={() => viewProof(c)} className="px-2.5 py-1 border border-line-strong text-caption font-semibold rounded-tile">{t("certs.view_proof")}</button>}
-                      {c.can_delete && <DeleteButton onClick={() => setDelCert(c)} className="ml-auto" testId={`cert-delete-${c.id}`} />}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+  const rows = data?.certificates || [];
+  const certificates = rows.filter(c => {
+    if (filter === "Certification exams") return false;
+    if (filter === "External certificates") return c.type === "external";
+    if (filter === "Earned certificates") return c.status === "earned";
+    return c.type !== "exam" || c.status === "earned";
+  });
+  const exams = rows.filter(c => c.type === "exam" && (filter === "Certification exams" ||
+    (filter === "All certificates" && c.status !== "earned"))).sort((a,b) => (a.exam_date || "").localeCompare(b.exam_date || ""));
+  const add = <button className={primary} onClick={() => open({kind:"upload"})}><Plus size={17}/>Add Certificate</button>;
+  return <RoleGuard allowedRoles={["student"]}>
+    <AppShell pageTitle="Certificates" pageSubtitle="Manage credentials, track reviews and submit exam results." pageActions={add}>
+      <div className="space-y-4 text-ink text-label">
+        {message && <p role="status" data-testid="certs-msg" className="text-success font-medium">{message}</p>}
+        {error && <p role="alert" className="text-danger">{error} <button className="underline" onClick={load}>Retry</button></p>}
+        {!data && !error && <p role="status">Loading certificates…</p>}
+        {data && <>
+          <section aria-label="Certificate overview" className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+            {stats.map(([key,label,Icon,tone]) => <div className={card+" flex items-center gap-2 sm:gap-3 p-3 sm:p-4"} key={key}>
+              <span className={tone+" rounded-tile p-2 hidden sm:block"}><Icon size={22}/></span>
+              <div><p className="text-ink-soft font-medium">{label}</p><p data-testid={"count-"+key} className="text-title font-semibold tabular-nums">{data.counts[key]}</p></div>
+            </div>)}
           </section>
-          <form onSubmit={addExternal} noValidate className="bg-white rounded-card border border-line p-4 space-y-2 h-fit" data-testid="cert-form">
-            <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><FileUp className="w-4 h-4 text-brand" />{t("certs.add_external")}</h2>
-            <p className="text-caption text-muted">{t("certs.add_help")}</p>
-            <input className={cls} placeholder={t("certs.f_title")} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} data-testid="cert-title" />
-            <input className={cls} placeholder={t("certs.f_issuer")} value={form.issuer} onChange={(e) => setForm({ ...form, issuer: e.target.value })} data-testid="cert-issuer" />
-            <label className="block text-caption text-ink-soft">{t("certs.f_issued_on")}
-              <input type="date" className={cls} value={form.issued_on} onChange={(e) => setForm({ ...form, issued_on: e.target.value })} data-testid="cert-date" />
-            </label>
-            <input className={cls} placeholder={t("certs.f_credential")} value={form.credential_id} onChange={(e) => setForm({ ...form, credential_id: e.target.value })} />
-            <label className="block text-caption text-ink-soft">{t("certs.f_file")}
-              <input type="file" accept="application/pdf,image/png,image/jpeg" className="block text-xs mt-1" onChange={(e) => setFile(e.target.files?.[0] || null)} data-testid="cert-file" />
-            </label>
-            <button type="submit" disabled={busy} className="w-full px-3 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="cert-submit">{t("certs.submit")}</button>
-          </form>
-        </div>
-        {delCert && (
-          <ConfirmDelete itemName={delCert.title} note={t("certs.delete_note")}
-            onConfirm={async () => {
-              await fetchApi(`/student/certificates/${delCert.id}`, { method: "DELETE" });
-              setMsg(t("certs.deleted"));
-              await load();
-            }}
-            onClose={() => setDelCert(null)} />
-        )}
-      </AppShell>
-    </RoleGuard>
-  );
+          <div role="group" aria-label="Certificate filters" className="grid grid-cols-2 gap-1 sm:flex sm:flex-wrap rounded-card border border-line bg-white p-1">
+            {filters.map(f => <button key={f} aria-pressed={f===filter} onClick={() => setFilter(f)}
+              className={"px-2 sm:px-4 py-2 font-medium rounded-tile "+(f===filter ? "bg-brand text-white" : "text-ink-soft hover:bg-brand-soft")}>{f}</button>)}
+          </div>
+          {certificates.length > 0 && <ul className="grid gap-4 xl:grid-cols-2" data-testid="cert-list">
+            {certificates.map(c => <li key={c.id} className={card+" flex flex-col"} data-testid="cert-row">
+              <div className="p-4 space-y-4 grow">
+                <div className="flex gap-3 items-start">
+                  <button className="shrink-0" aria-label={"Inspect " + c.title} onClick={() => c.has_proof || c.status === "earned" ? open({kind:"preview",cert:c}) : open({kind:"verify",id:c.id})}><Thumbnail cert={c}/></button>
+                  <div className="min-w-0 grow">
+                    <div className="flex flex-wrap gap-2 items-center justify-between">
+                      <span className="text-muted text-caption font-medium">{c.type === "course" ? "IREP course" : c.type === "exam" ? "Certification exam" : "External certificate"}</span>
+                      <Status cert={c}/>
+                    </div>
+                    <h2 className="text-heading mt-1 font-semibold">{c.title}</h2>
+                    <p className="text-ink-soft">{c.issuer}</p>
+                  </div>
+                </div>
+                <dl className="grid grid-cols-2 gap-3">
+                  <Details name="Issue date" value={format(c.issued_on)}/>
+                  <Details name={c.credential_id?.includes("://") ? "Verification URL" : "Credential ID"} value={c.credential_id || "Not provided"}/>
+                  {c.expires_on && <Details name="Expiry date" value={format(c.expires_on)}/>}
+                  {c.verify_code && <Details name="IREP verification code" value={c.verify_code}/>}
+                </dl>
+                {c.decision_note && <p className="text-danger" data-testid="cert-note">Trainer feedback · {c.decision_note}</p>}
+              </div>
+              <div className="px-2 py-1.5 border-t border-line">{actions(c)}</div>
+            </li>)}
+          </ul>}
+          {exams.length > 0 && <section className="space-y-2">
+            <h2 className="text-heading font-semibold">Certification exams</h2>
+            {exams.map(c => <article key={c.id} className={card+" p-4 space-y-3"} data-testid="exam-row">
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <div className="flex gap-3 items-center min-w-0">
+                  <span className="bg-brand-soft rounded-tile p-3 text-brand"><CalendarDays size={22}/></span>
+                  <div><h3 className="font-semibold text-heading">{c.title}</h3><p className="text-ink-soft">{c.issuer}</p></div>
+                </div>
+                {actions(c)}
+              </div>
+              <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3 border-t border-line pt-3">
+                <Details name="Scheduled date" value={format(c.exam_date)}/>
+                <Details name="Exam status" value={c.status === "scheduled" ? c.past_exam ? "Past date · result unconfirmed" : "Scheduled" : c.status === "earned" ? "Credential earned" : c.status === "revoked" ? "Credential revoked" : "Result submitted"}/>
+                <div><dt className="text-muted text-caption">Review status</dt><dd><Status cert={c}/></dd></div>
+                {c.voucher_code && <div><dt className="text-muted text-caption">Voucher</dt><dd className="flex items-center gap-1.5"><Ticket size={16} className="text-brand shrink-0"/>{c.voucher_code}</dd></div>}
+              </dl>
+              {c.decision_note && <p className="text-danger">Trainer feedback · {c.decision_note}</p>}
+            </article>)}
+          </section>}
+          {!exams.length && !certificates.length && <div className={card+" text-center py-8 px-4"}>
+            <Award className="mx-auto text-brand mb-2" size={32}/>
+            <h2 className="font-semibold text-heading">{filter === "Certification exams" ? "No exams scheduled" : filter === "External certificates" ? "No external certificates" : filter === "Earned certificates" ? "No earned certificates yet" : "No certificates yet"}</h2>
+            <p className="text-muted mt-1">{filter === "Certification exams" ? "Your certification exams and vouchers will appear here." : filter === "Earned certificates" ? "Issued and trainer-approved credentials will appear here." : "Use Add Certificate to submit an external credential for review."}</p>
+          </div>}
+        </>}
+      </div>
+      {modal?.kind === "upload" && <Upload cert={modal.cert} close={close} saved={() => {
+        close(); setMessage("Sent to your trainer for review."); setFilter(modal.cert?.type === "exam" ? "Certification exams" : "All certificates"); void load();
+      }}/>}
+      {modal?.kind === "verify" && <Verification id={modal.id} close={close}/>}
+      {modal?.kind === "preview" && <CertificatePreview title={modal.cert.title} path={endpoint(modal.cert) + (modal.cert.has_proof ? "/proof" : "/download")} close={close}/>}
+      {modal?.kind === "share" && data?.sharing.allowed && <Share token={data.sharing.token} close={close}/>}
+      {modal?.kind === "delete" && <ConfirmDelete itemName={modal.cert.title} note="This removes the certificate and its proof." onClose={close}
+        onConfirm={async () => {await fetchApi(endpoint(modal.cert), {method:"DELETE"}); setMessage("Certificate removed."); await load(); }}/>}
+    </AppShell>
+  </RoleGuard>;
 }

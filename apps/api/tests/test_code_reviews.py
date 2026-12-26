@@ -80,11 +80,13 @@ def test_get_pr_detail_with_diff_and_checks(trainer_auth_headers):
     assert "Arun Kumar" in data["comments"][0]["author_name"]
 
 @pytest.mark.link("L14")
-def test_approve_pr_advances_sprint_task_and_verifies_portfolio(trainer_auth_headers):
+def test_approve_pr_advances_sprint_task_without_verifying_portfolio(trainer_auth_headers):
     with SessionLocal() as db:
         seed_screen30(db)
         db.execute(delete(AuditLog).where(AuditLog.action == "github.pr_merged", AuditLog.entity_id == "pr_39"))
         db.commit()
+        project = db.get(StudentProject, "proj_clinic_02")
+        original = (project.trainer_verified, project.score_percent, project.trainer_feedback, project.review_log)
     # Approve PR #39 (linked to task_08 on Sprint Board & proj_clinic_02 in Portfolio)
     action_payload = {
         "action": "approve",
@@ -120,12 +122,10 @@ def test_approve_pr_advances_sprint_task_and_verifies_portfolio(trainer_auth_hea
         assert task is not None
         assert task.column_name == "done"
 
-        # 3. StudentProject in Portfolio is auto-verified with trainer feedback
-        proj = db.execute(select(StudentProject).filter_by(id="proj_clinic_02")).scalar_one_or_none()
-        assert proj is not None
-        assert proj.trainer_verified is True
-        assert proj.score_percent == 96
-        assert "Outstanding test coverage" in proj.trainer_feedback
+        # Assignment approval and an individual code evaluation are independent.
+        proj = db.get(StudentProject, "proj_clinic_02")
+        assert (proj.trainer_verified, proj.score_percent, proj.trainer_feedback, proj.review_log) == original
+        assert pr.review_log[-2]["score"] == 96
     finally:
         db.close()
 
@@ -161,14 +161,14 @@ def test_request_changes_pr_moves_task_to_in_progress(trainer_auth_headers):
 def test_add_inline_comment(trainer_auth_headers):
     comment_payload = {
         "file_id": "prf_39_01",
-        "line_number": 45,
+        "line_number": 40,
         "comment_text": "Verify whether audit_log.record should be called inside or outside the database transaction block."
     }
     res = client.post("/api/v1/trainer/reviews/pr_39/comments", json=comment_payload, headers=trainer_auth_headers)
     assert res.status_code == 200
     data = res.json()
     assert data["success"] is True
-    assert data["comment"]["line_number"] == 45
+    assert data["comment"]["line_number"] == 40
     assert "audit_log" in data["comment"]["comment_text"]
 
     # Verify persisted in database

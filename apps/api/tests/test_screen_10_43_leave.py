@@ -101,7 +101,7 @@ def test_leave_request_reaches_the_trainer_and_changes_nothing_until_approved(we
     assert _status(week["absent"]) == ("Absent", "auto")                 # release rule: nothing yet
     db = SessionLocal()
     try:
-        assert db.execute(select(Notification).where(Notification.user_id == "usr_arun_01", Notification.link == "/trainer/approvals")).first()
+        assert db.execute(select(Notification).where(Notification.user_id == "usr_arun_01", Notification.link == "/trainer/approvals?request=" + item["id"])).first()
     finally:
         db.close()
 

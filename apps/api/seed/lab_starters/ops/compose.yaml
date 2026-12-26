@@ -1,0 +1,29 @@
+services:
+  web:
+    build: app
+    ports: ["8000:8000"]
+    environment: { REDIS: cache }
+    depends_on: [cache]
+  cache:
+    image: redis:7-alpine
+
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.0.1
+    ports: ["9090:9090"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.4.0
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes: ["./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro"]
+
+  jenkins:
+    profiles: [jenkins]
+    build: jenkins
+    ports: ["8080:8080"]

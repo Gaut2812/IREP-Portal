@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { loginAs } from "./helpers/auth";
+import { bearer, loginAs } from "./helpers/auth";
+
+const API = process.env.PLAYWRIGHT_API_URL || "http://localhost:8000/api/v1";
 
 test("scoped queue, demo checks, revision diff and approval", async ({ page }, info) => {
   await loginAs(page, "trainer", { lang: "ta" });
@@ -42,15 +44,24 @@ test("scoped queue, demo checks, revision diff and approval", async ({ page }, i
 test("student submits code, receives comments and revises the same task", async ({ page, browser }) => {
   test.skip(!process.env.PLAYWRIGHT_ISOLATED_SERVERS && !process.env.CI, "Disposable demo accounts only");
   test.setTimeout(75000);
-  await loginAs(page, "student");
+  const trainer = await browser.newPage();
+  const { token } = await loginAs(trainer, "trainer");
+  // A task of its own: the sprint board spec finishes the seeded one.
+  const made = await trainer.request.post(`${API}/teams/team_phoenix/tasks`, { headers: bearer(token),
+    data: { title: "Return the booking id", tag_type: "backend", story_points: 2, assignee_student_id: "std_priya_01" } });
+  expect(made.status()).toBe(201);
+  const board = await (await trainer.request.get(`${API}/teams/team_phoenix/board`, { headers: bearer(token) })).json();
+  const task = board.columns.flatMap((c: { tasks: { id: string; title: string }[] }) => c.tasks)
+    .find((t: { title: string }) => t.title === "Return the booking id").id;
+  const { token: student } = await loginAs(page, "student");
+  const started = await page.request.patch(`${API}/tasks/${task}/move`, { headers: bearer(student), data: { column: "in_progress" } });
+  expect(started.ok()).toBeTruthy();
   await page.goto("/student/projects/board");
-  await page.getByTestId("card-task_04").getByRole("button", { name: "Submit code" }).click();
+  await page.getByTestId(`card-${task}`).getByRole("button", { name: "Submit code" }).click();
   await page.getByLabel("File name").fill("booking.py");
   await page.getByLabel("Source code").fill("def book():\n    return 0");
   await page.getByRole("button", { name: "Send for code review" }).click();
   await expect(page.getByText("IREP submission", { exact: false }).first()).toBeVisible();
-  const trainer = await browser.newPage();
-  await loginAs(trainer, "trainer");
   await trainer.goto("/trainer/reviews");
   await trainer
     .locator("tbody tr")
@@ -86,6 +97,6 @@ test("student submits code, receives comments and revises the same task", async 
   await page.reload();
   await expect(page.getByText(/Code correctness.*5\/5/)).toBeVisible();
   await page.getByRole("link", { name: "Back to Sprint Board" }).click();
-  await expect(page.getByTestId("col-done").getByTestId("card-task_04")).toBeVisible();
+  await expect(page.getByTestId("col-done").getByTestId(`card-${task}`)).toBeVisible();
   await trainer.close();
 });

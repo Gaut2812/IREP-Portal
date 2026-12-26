@@ -20,9 +20,21 @@ test.describe("Screen 08: Live Sessions & Recordings (/student/live)", () => {
     }
 
     const table = page.getByTestId("week-table");
-    await expect(table).toContainText("DSA: Union-Find drill");
-    await expect(table).toContainText("Track project kick-off + RAG mini-lab");
-    await expect(table).toContainText("In-lab / Hybrid");
+    expect(expected.week_sessions.length).toBeGreaterThan(0);
+    for (const s of expected.week_sessions) {
+      const row = page.getByTestId(`row-${s.id}`);
+      await expect(row).toContainText(s.title);
+      await expect(row).toContainText(s.type);
+    }
+    // From Saturday 13:00 the seed moves the demo week forward, while the Playwright server's own workshop is today:
+    // the page then shows the week with today's class (the roll itself: tests/test_screen_08_live_sessions.py).
+    if (expected.week_sessions.some((s: { id: string }) => s.id === "sess_mon_unionfind")) {
+      await expect(table).toContainText("DSA: Union-Find drill");
+      await expect(table).toContainText("Track project kick-off + RAG mini-lab");
+      await expect(table).toContainText("In-lab / Hybrid");
+    } else {
+      await expect(table).toContainText("Playwright check-in workshop");
+    }
 
     const summary = page.getByTestId("attendance-summary");
     await expect(summary).toContainText(`${expected.attendance_summary.overall_pct}%`);

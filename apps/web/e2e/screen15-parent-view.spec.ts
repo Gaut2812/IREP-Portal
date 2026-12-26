@@ -14,7 +14,12 @@ test.describe("Screen 15: Parent View (/parent)", () => {
     const readiness = page.getByTestId("readiness-card");
     await expect(readiness).toContainText("74");
     await expect(readiness).toContainText("Nearly Ready");
-    await expect(page.getByTestId("parent-kpis")).toContainText("91.38%");
+    // Live register numbers: earlier specs check Priya in, so the percentage has to follow the sessions beside it.
+    const kpis = page.getByTestId("parent-kpis");
+    await expect(kpis).toContainText(/\d+ of \d+ sessions/);
+    const [, attended, held] = (await kpis.innerText()).match(/(\d+) of (\d+) sessions/)!.map(Number);
+    expect(held).toBeGreaterThanOrEqual(54);   // nine seeded weeks of six classes; this week's finished classes add to it
+    await expect(kpis).toContainText(`${Number((100 * attended / held).toFixed(2))}%`);
     await expect(page.getByTestId("parent-kpis")).toContainText(/AWS exam on/);
 
     const card = page.getByTestId("monthly-card");

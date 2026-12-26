@@ -7,7 +7,11 @@ import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { ApiError, fetchApi } from "@/lib/api";
-import { Download, Plus, Send, Undo2 } from "lucide-react";
+import { motion } from "motion/react";
+import { Code2, Download, FilePen, Layers, ListChecks, MousePointerClick, Plus, Send, Undo2 } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { AREA, BTN, BTN_SOFT, E_OUT, Empty, FIELD, FyCard, Kpi, Page, Pill, SectionHead, type Tone } from "@/components/trainer/fernly";
+import { fromCollege, toCollegeNaive, useTrainerTimeZone, wallToInstant, zoneShort } from "@/components/trainer/timezone";
 import { ConfirmDelete, DeleteButton } from "@/components/ui";
 
 type Kind = "problem" | "test";
@@ -23,6 +27,7 @@ const EMPTY_Q: Q = { question_text: "", option_a: "", option_b: "", option_c: ""
 
 export default function AssessmentsPage() {
   const { t } = useLanguage();
+  const { tz } = useTrainerTimeZone();
   const [tab, setTab] = useState<"problems" | "tests" | "bank">("problems");
   const [data, setData] = useState<{ batches: { id: string; name: string }[]; problems: Item[]; tests: Item[] } | null>(null);
   const [bank, setBank] = useState<{ problems: Item[]; tests: Item[] } | null>(null);
@@ -71,7 +76,7 @@ export default function AssessmentsPage() {
     setMsg("");
     setChosen(it.batch_ids === null ? [] : it.batch_ids.filter((b) => data?.batches.some((x) => x.id === b)));
     setNotes(it.trainer_notes || "");
-    setDue(it.due_at ? it.due_at.slice(0, 16) : "");
+    setDue(it.due_at ? (() => { const z = fromCollege(it.due_at, tz); return `${z.date}T${z.time}`; })() : "");
     setResults(await fetchApi<Results>(`/trainer/assessments/${it.kind}/${it.id}/results`).catch(() => null));
   };
 
@@ -92,7 +97,7 @@ export default function AssessmentsPage() {
   const publish = () => sel && run(async () => {
     if (!chosen.length) throw new ApiError(422, t("assess.err_batches"));
     const r = await fetchApi<{ notified: number }>(`/trainer/assessments/${sel.kind}/${sel.id}/publish`, {
-      method: "POST", body: JSON.stringify({ batch_ids: chosen, due_at: due ? `${due}:00` : null }) });
+      method: "POST", body: JSON.stringify({ batch_ids: chosen, due_at: due ? toCollegeNaive(wallToInstant(due.slice(0, 10), due.slice(11, 16), tz)) : null }) });
     await refreshSel(sel.kind, sel.id);
     setMsg(`${t("assess.published")} ${r.notified}`);
   });
@@ -155,155 +160,204 @@ export default function AssessmentsPage() {
     setMsg(t("assess.imported"));
   });
 
-  const cls = "w-full px-2.5 py-1.5 bg-surface-2 border border-line rounded-tile text-xs";
-  const chip = (s: string) => s === "published" ? "bg-success-soft text-success" : "bg-line-soft text-ink-soft";
+  const cls = FIELD;
+  const chip = (st: string): Tone => (st === "published" ? "success" : "muted");
   const list = tab === "problems" ? data?.problems : tab === "tests" ? data?.tests : null;
   const setQ = (i: number, patch: Partial<Q>) => setTf({ ...tf, questions: tf.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) });
+  const counts = { problems: data?.problems.length, tests: data?.tests.length, bank: bank ? bank.problems.length + bank.tests.length : undefined };
 
   return (
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("assess.title")}>
-        <div className="space-y-6 max-w-6xl">
-          <div className="flex flex-wrap gap-2 items-center" role="tablist">
-            {(["problems", "tests", "bank"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSel(null); setCreating(false); }} data-testid={`assess-tab-${k}`}
-                className={`px-3 py-1.5 rounded-tile text-xs font-semibold ${tab === k ? "bg-brand text-white" : "border border-line-strong"}`}>{t(`assess.tab_${k}`)}</button>
-            ))}
+        <Page>
+          {data && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Kpi icon={Code2} label={t("assess.tab_problems")} value={data.problems.length} note={`${data.problems.filter((x) => x.status === "published").length} published`} />
+              <Kpi icon={ListChecks} tone="info" label={t("assess.tab_tests")} value={data.tests.length} note={`${data.tests.filter((x) => x.status === "published").length} published`} />
+              <Kpi icon={Layers} tone="violet" label="Batches" value={data.batches.length} />
+              <Kpi icon={FilePen} tone="warning" label="Drafts" value={[...data.problems, ...data.tests].filter((x) => x.status !== "published").length} />
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <div role="tablist" aria-label={t("assess.title")} className="inline-flex gap-1 rounded-full bg-surface p-1 shadow-card">
+              {(["problems", "tests", "bank"] as const).map((k) => {
+                const on = tab === k;
+                return (
+                  <button key={k} type="button" role="tab" aria-selected={on} onClick={() => { setTab(k); setSel(null); setCreating(false); }} data-testid={`assess-tab-${k}`}
+                    className={cn("tr-focus relative h-9 rounded-full px-4 text-label font-medium transition-colors", on ? "text-[var(--tr-on)]" : "text-muted hover:text-ink")}>
+                    {on && <motion.span layoutId="tr-assess-tab" aria-hidden className="tr-primary absolute inset-0 rounded-full" transition={{ type: "spring", bounce: 0, duration: 0.4 }} />}
+                    <span className="relative">{t(`assess.tab_${k}`)}</span>
+                    {counts[k] !== undefined && <span className={cn("relative ml-1.5 rounded-full px-1.5 text-caption", on ? "bg-[rgb(255_255_255/0.18)]" : "bg-surface-2")}>{counts[k]}</span>}
+                  </button>
+                );
+              })}
+            </div>
             {tab !== "bank" && (
-              <button type="button" onClick={() => { setCreating(true); setSel(null); }} data-testid="assess-new" className="ml-auto px-3 py-1.5 border border-brand text-brand text-xs font-semibold rounded-tile inline-flex items-center gap-1">
-                <Plus className="w-3.5 h-3.5" />{tab === "problems" ? t("assess.new_problem") : t("assess.new_test")}
+              <button type="button" onClick={() => { setCreating(true); setSel(null); }} data-testid="assess-new" className={cn(BTN, "ml-auto")}>
+                <Plus className="h-4 w-4" />{tab === "problems" ? t("assess.new_problem") : t("assess.new_test")}
               </button>
             )}
           </div>
-          {msg && <p className="text-xs text-success font-semibold" role="status" data-testid="assess-msg">{msg}</p>}
-          {error && <p className="text-xs text-red-600" role="alert" data-testid="assess-error">{error}</p>}
+          {msg && <p className="rounded-tile bg-success-soft px-4 py-2.5 text-label font-semibold text-success" role="status" data-testid="assess-msg">{msg}</p>}
+          {error && <p className="rounded-tile bg-danger-soft px-4 py-2.5 text-label text-danger" role="alert" data-testid="assess-error">{error}</p>}
 
-          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-            <ul className="lg:col-span-2 bg-white rounded-card border border-line divide-y divide-line-soft max-h-[70vh] overflow-y-auto" data-testid="assess-list">
-              {tab === "bank" && bank && [...bank.problems, ...bank.tests].map((it) => (
-                <li key={it.id} className="px-3 py-2 flex items-center justify-between gap-2" data-testid="bank-row">
-                  <div className="min-w-0"><div className="text-xs font-semibold truncate">{it.title}</div><div className="text-caption text-muted">{t(`assess.kind_${it.kind}`)}{it.difficulty ? ` · ${it.difficulty}` : ""}{it.questions ? ` · ${it.questions} ${t("assess.questions")}` : ""}</div></div>
-                  {it.imported ? <span className="text-caption text-muted">{t("assess.already")}</span> : (
-                    <button type="button" disabled={busy} onClick={() => importItem(it)} data-testid="bank-import" className="px-2.5 py-1 border border-line-strong text-caption font-semibold rounded-tile inline-flex items-center gap-1 shrink-0">
-                      <Download className="w-3.5 h-3.5" />{t("assess.import")}
-                    </button>
-                  )}
-                </li>
-              ))}
-              {list?.map((it) => (
-                <li key={it.id}>
-                  <button type="button" onClick={() => pick(it)} aria-pressed={sel?.id === it.id} data-testid="assess-row"
-                    className={`w-full text-left px-3 py-2 ${sel?.id === it.id ? "bg-brand-soft" : "hover:bg-surface-2"}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold truncate">{it.title}</span>
-                      <span className={`text-caption font-semibold px-2 py-0.5 rounded-full ${chip(it.status)}`}>{t(`assess.status_${it.status}`)}</span>
-                    </div>
-                    <div className="text-caption text-muted truncate">{it.batches === "all" ? t("assess.all_batches") : it.batches.join(", ") || "—"}</div>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+            <FyCard label={t(`assess.tab_${tab}`)} className="self-start">
+              <ul className="tr-scroll grid max-h-[70vh] gap-1.5 overflow-y-auto pr-1" data-testid="assess-list">
+                {tab === "bank" && bank && [...bank.problems, ...bank.tests].map((it) => (
+                  <li key={it.id} className="flex items-center justify-between gap-2 rounded-[14px] bg-surface-2 p-3" data-testid="bank-row">
+                    <div className="min-w-0"><div className="truncate text-label font-semibold">{it.title}</div><div className="text-caption text-muted">{t(`assess.kind_${it.kind}`)}{it.difficulty ? ` · ${it.difficulty}` : ""}{it.questions ? ` · ${it.questions} ${t("assess.questions")}` : ""}</div></div>
+                    {it.imported ? <Pill>{t("assess.already")}</Pill> : (
+                      <button type="button" disabled={busy} onClick={() => importItem(it)} data-testid="bank-import" className={cn(BTN_SOFT, "h-9 flex-none bg-surface")}>
+                        <Download className="h-4 w-4" />{t("assess.import")}
+                      </button>
+                    )}
+                  </li>
+                ))}
+                {list?.length === 0 && <li><Empty icon={FilePen} title="Nothing here yet." /></li>}
+                {list?.map((it) => {
+                  const on = sel?.id === it.id;
+                  return (
+                    <li key={it.id}>
+                      <button type="button" onClick={() => pick(it)} aria-pressed={on} data-testid="assess-row"
+                        className={cn("tr-focus w-full rounded-[14px] p-3 text-left transition-colors", on ? "bg-[var(--tr-soft)] shadow-[inset_0_0_0_2px_var(--tr-600)]" : "bg-surface-2 hover:bg-[var(--tr-soft)]")}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-label font-semibold">{it.title}</span>
+                          <Pill tone={chip(it.status)}>{t(`assess.status_${it.status}`)}</Pill>
+                        </div>
+                        <div className="mt-0.5 truncate text-caption text-muted">{it.difficulty ? `${it.difficulty} · ` : ""}{it.batches === "all" ? t("assess.all_batches") : it.batches.join(", ") || "—"}</div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </FyCard>
 
-            <section className="lg:col-span-3 space-y-3">
+            <section className="min-w-0 space-y-4">
               {creating && tab === "problems" && (
-                <form onSubmit={createProblem} noValidate className="bg-white rounded-card border border-line p-4 grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="problem-form">
-                  <input className={`${cls} md:col-span-2`} placeholder={t("assess.p_title")} value={pf.title} onChange={(e) => setPf({ ...pf, title: e.target.value })} data-testid="p-title" />
-                  <textarea className={`${cls} md:col-span-2`} rows={4} placeholder={t("assess.p_statement")} value={pf.statement} onChange={(e) => setPf({ ...pf, statement: e.target.value })} data-testid="p-statement" />
+                <motion.form initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: E_OUT }}
+                  onSubmit={createProblem} noValidate className="grid grid-cols-1 gap-2.5 rounded-[20px] bg-surface p-5 shadow-card md:grid-cols-2" data-testid="problem-form">
+                  <SectionHead icon={Code2} title={t("assess.new_problem")} className="md:col-span-2" />
+                  <input className={`${cls} md:col-span-2`} placeholder={t("assess.p_title")} aria-label={t("assess.p_title")} value={pf.title} onChange={(e) => setPf({ ...pf, title: e.target.value })} data-testid="p-title" />
+                  <textarea className={`${AREA} md:col-span-2`} rows={4} placeholder={t("assess.p_statement")} aria-label={t("assess.p_statement")} value={pf.statement} onChange={(e) => setPf({ ...pf, statement: e.target.value })} data-testid="p-statement" />
                   <select className={cls} value={pf.difficulty} onChange={(e) => setPf({ ...pf, difficulty: e.target.value })} aria-label={t("assess.difficulty")}>
                     {["Easy", "Medium", "Hard"].map((d) => <option key={d}>{d}</option>)}
                   </select>
-                  <input className={cls} placeholder={t("assess.topic")} value={pf.topic} onChange={(e) => setPf({ ...pf, topic: e.target.value })} />
-                  <textarea className={cls} rows={2} placeholder={t("assess.sample_in")} value={pf.sample_in} onChange={(e) => setPf({ ...pf, sample_in: e.target.value })} data-testid="p-sample-in" />
-                  <textarea className={cls} rows={2} placeholder={t("assess.sample_out")} value={pf.sample_out} onChange={(e) => setPf({ ...pf, sample_out: e.target.value })} data-testid="p-sample-out" />
-                  <textarea className={cls} rows={2} placeholder={t("assess.hidden_in")} value={pf.hidden_in} onChange={(e) => setPf({ ...pf, hidden_in: e.target.value })} />
-                  <textarea className={cls} rows={2} placeholder={t("assess.hidden_out")} value={pf.hidden_out} onChange={(e) => setPf({ ...pf, hidden_out: e.target.value })} />
-                  <textarea className={`${cls} md:col-span-2`} rows={2} placeholder={t("assess.notes_ph")} value={pf.trainer_notes} onChange={(e) => setPf({ ...pf, trainer_notes: e.target.value })} />
-                  <button type="submit" disabled={busy} className="md:col-span-2 px-3 py-2 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="p-save">{t("assess.save_draft")}</button>
-                </form>
+                  <input className={cls} placeholder={t("assess.topic")} aria-label={t("assess.topic")} value={pf.topic} onChange={(e) => setPf({ ...pf, topic: e.target.value })} />
+                  <textarea className={cn(AREA, "font-mono")} rows={2} placeholder={t("assess.sample_in")} aria-label={t("assess.sample_in")} value={pf.sample_in} onChange={(e) => setPf({ ...pf, sample_in: e.target.value })} data-testid="p-sample-in" />
+                  <textarea className={cn(AREA, "font-mono")} rows={2} placeholder={t("assess.sample_out")} aria-label={t("assess.sample_out")} value={pf.sample_out} onChange={(e) => setPf({ ...pf, sample_out: e.target.value })} data-testid="p-sample-out" />
+                  <textarea className={cn(AREA, "font-mono")} rows={2} placeholder={t("assess.hidden_in")} aria-label={t("assess.hidden_in")} value={pf.hidden_in} onChange={(e) => setPf({ ...pf, hidden_in: e.target.value })} />
+                  <textarea className={cn(AREA, "font-mono")} rows={2} placeholder={t("assess.hidden_out")} aria-label={t("assess.hidden_out")} value={pf.hidden_out} onChange={(e) => setPf({ ...pf, hidden_out: e.target.value })} />
+                  <textarea className={`${AREA} md:col-span-2`} rows={2} placeholder={t("assess.notes_ph")} aria-label={t("assess.notes_ph")} value={pf.trainer_notes} onChange={(e) => setPf({ ...pf, trainer_notes: e.target.value })} />
+                  <button type="submit" disabled={busy} className={cn(BTN, "justify-self-start md:col-span-2")} data-testid="p-save">{t("assess.save_draft")}</button>
+                </motion.form>
               )}
               {creating && tab === "tests" && (
-                <form onSubmit={createTest} noValidate className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="test-form">
-                  <div className="grid grid-cols-3 gap-2">
-                    <input className={`${cls} col-span-2`} placeholder={t("assess.t_title")} value={tf.title} onChange={(e) => setTf({ ...tf, title: e.target.value })} data-testid="t-title" />
+                <motion.form initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: E_OUT }}
+                  onSubmit={createTest} noValidate className="space-y-3 rounded-[20px] bg-surface p-5 shadow-card" data-testid="test-form">
+                  <SectionHead icon={ListChecks} title={t("assess.new_test")} />
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <input className={`${cls} col-span-2`} placeholder={t("assess.t_title")} aria-label={t("assess.t_title")} value={tf.title} onChange={(e) => setTf({ ...tf, title: e.target.value })} data-testid="t-title" />
                     <input className={cls} type="number" min={5} max={180} value={tf.duration_min} onChange={(e) => setTf({ ...tf, duration_min: e.target.value })} aria-label={t("assess.minutes")} />
                   </div>
                   {tf.questions.map((q, i) => (
-                    <fieldset key={i} className="border border-line rounded-tile p-2 space-y-1.5" data-testid="t-question">
-                      <legend className="text-caption font-semibold px-1">{t("assess.question")} {i + 1}</legend>
-                      <input className={cls} placeholder={t("assess.q_text")} value={q.question_text} onChange={(e) => setQ(i, { question_text: e.target.value })} data-testid="q-text" />
-                      <div className="grid grid-cols-2 gap-1.5">
+                    <fieldset key={i} className="space-y-2 rounded-[16px] bg-surface-2 p-3.5" data-testid="t-question">
+                      <legend className="sr-only">{t("assess.question")} {i + 1}</legend>
+                      <p aria-hidden className="text-label font-semibold text-ink-soft">{t("assess.question")} {i + 1}</p>
+                      <input className={cn(cls, "bg-surface")} placeholder={t("assess.q_text")} aria-label={t("assess.q_text")} value={q.question_text} onChange={(e) => setQ(i, { question_text: e.target.value })} data-testid="q-text" />
+                      <div className="grid grid-cols-2 gap-2">
                         {(["a", "b", "c", "d"] as const).map((o) => (
-                          <input key={o} className={cls} placeholder={`${t("assess.option")} ${o.toUpperCase()}`} value={q[`option_${o}`]} onChange={(e) => setQ(i, { [`option_${o}`]: e.target.value } as Partial<Q>)} data-testid={`q-opt-${o}`} />
+                          <input key={o} className={cn(cls, "bg-surface")} placeholder={`${t("assess.option")} ${o.toUpperCase()}`} aria-label={`${t("assess.option")} ${o.toUpperCase()}`} value={q[`option_${o}`]} onChange={(e) => setQ(i, { [`option_${o}`]: e.target.value } as Partial<Q>)} data-testid={`q-opt-${o}`} />
                         ))}
                       </div>
-                      <label className="text-caption text-ink-soft flex items-center gap-2">{t("assess.correct")}
-                        <select value={q.correct_option} onChange={(e) => setQ(i, { correct_option: e.target.value })} className="px-2 py-1 border border-line-strong rounded text-xs" data-testid="q-correct">
+                      <label className="flex items-center gap-2 text-label text-ink-soft">{t("assess.correct")}
+                        <select value={q.correct_option} onChange={(e) => setQ(i, { correct_option: e.target.value })} className={cn(FIELD, "w-20 bg-surface")} data-testid="q-correct">
                           {["A", "B", "C", "D"].map((o) => <option key={o}>{o}</option>)}
                         </select>
                       </label>
                     </fieldset>
                   ))}
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => setTf({ ...tf, questions: [...tf.questions, { ...EMPTY_Q }] })} className="px-3 py-1.5 border border-line-strong text-xs font-semibold rounded-tile">{t("assess.add_question")}</button>
-                    <button type="submit" disabled={busy} className="px-3 py-1.5 bg-brand text-white text-xs font-semibold rounded-tile disabled:opacity-50" data-testid="t-save">{t("assess.save_draft")}</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setTf({ ...tf, questions: [...tf.questions, { ...EMPTY_Q }] })} className={BTN_SOFT}><Plus className="h-4 w-4" />{t("assess.add_question")}</button>
+                    <button type="submit" disabled={busy} className={BTN} data-testid="t-save">{t("assess.save_draft")}</button>
                   </div>
-                </form>
+                </motion.form>
               )}
 
               {sel && !creating && (
-                <div className="bg-white rounded-card border border-line p-4 space-y-3" data-testid="assess-detail">
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-ink" data-testid="assess-heading">{sel.title}</h2>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className={`text-caption font-semibold px-2 py-0.5 rounded-full ${chip(sel.status)}`} data-testid="assess-status">{t(`assess.status_${sel.status}`)}</span>
+                <motion.div key={sel.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: E_OUT }}
+                  className="space-y-4 rounded-[20px] bg-surface p-5 shadow-card" data-testid="assess-detail">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span aria-hidden className="grid h-11 w-11 flex-none place-items-center rounded-full bg-[var(--tr-soft)] text-[var(--tr-text)]">{sel.kind === "problem" ? <Code2 className="h-5 w-5" /> : <ListChecks className="h-5 w-5" />}</span>
+                      <div className="min-w-0">
+                        <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-ink" data-testid="assess-heading">{sel.title}</h2>
+                        <p className="text-caption text-muted">{t(`assess.kind_${sel.kind}`)}{sel.difficulty ? ` · ${sel.difficulty}` : ""}{sel.topic ? ` · ${sel.topic}` : ""}{sel.questions ? ` · ${sel.questions} ${t("assess.questions")}` : ""}</p>
+                      </div>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                      <Pill tone={chip(sel.status)} testId="assess-status">{t(`assess.status_${sel.status}`)}</Pill>
                       <DeleteButton onClick={() => setConfirmDel(true)} testId="assess-delete" />
                     </div>
                   </div>
-                  <div>
-                    <div className="text-caption font-semibold text-muted mb-1">{t("assess.publish_to")}</div>
+                  <div className="rounded-[16px] bg-surface-2 p-4">
+                    <div className="mb-2 text-label font-semibold text-ink-soft">{t("assess.publish_to")}</div>
                     <div className="flex flex-wrap gap-2">
-                      {data?.batches.map((b) => (
-                        <label key={b.id} className="text-xs inline-flex items-center gap-1 border border-line rounded-tile px-2 py-1">
-                          <input type="checkbox" checked={sel.batch_ids === null || chosen.includes(b.id)} disabled={sel.batch_ids === null}
-                            onChange={(e) => setChosen(e.target.checked ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} data-testid={`batch-${b.id}`} />{b.name}
-                        </label>
-                      ))}
+                      {data?.batches.map((b) => {
+                        const checked = sel.batch_ids === null || chosen.includes(b.id);
+                        return (
+                          <label key={b.id} className={cn("inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-label transition-colors focus-within:shadow-[0_0_0_2px_var(--tr-600)]",
+                            checked ? "bg-[var(--tr-soft)] font-semibold text-[var(--tr-text)]" : "bg-surface text-ink-soft")}>
+                            <input type="checkbox" className="accent-[var(--tr-600)]" checked={checked} disabled={sel.batch_ids === null}
+                              onChange={(e) => setChosen(e.target.checked ? [...chosen, b.id] : chosen.filter((x) => x !== b.id))} data-testid={`batch-${b.id}`} />{b.name}
+                          </label>
+                        );
+                      })}
                     </div>
-                    {sel.batch_ids === null && <p className="text-caption text-muted mt-1">{t("assess.college_wide")}</p>}
-                  </div>
-                  <label className="text-caption text-ink-soft block">{t("assess.due")}
-                    <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={cls} data-testid="assess-due" />
-                  </label>
-                  <div className="flex gap-2">
-                    <button type="button" disabled={busy} onClick={publish} data-testid="assess-publish" className="px-3 py-1.5 bg-success text-white text-xs font-semibold rounded-tile inline-flex items-center gap-1 disabled:opacity-50"><Send className="w-3.5 h-3.5" />{t("assess.publish")}</button>
-                    {sel.status === "published" && <button type="button" disabled={busy} onClick={unpublish} data-testid="assess-unpublish" className="px-3 py-1.5 border border-line-strong text-xs font-semibold rounded-tile inline-flex items-center gap-1 disabled:opacity-50"><Undo2 className="w-3.5 h-3.5" />{t("assess.unpublish")}</button>}
+                    {sel.batch_ids === null && <p className="mt-2 text-caption text-muted">{t("assess.college_wide")}</p>}
+                    <div className="mt-3 flex flex-wrap items-end gap-2">
+                      <label className="grid gap-1 text-caption text-ink-soft">{t("assess.due")} · {zoneShort(tz)}
+                        <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={cn(cls, "w-60 bg-surface")} data-testid="assess-due" />
+                      </label>
+                      <button type="button" disabled={busy} onClick={publish} data-testid="assess-publish" className={BTN}><Send className="h-4 w-4" />{t("assess.publish")}</button>
+                      {sel.status === "published" && <button type="button" disabled={busy} onClick={unpublish} data-testid="assess-unpublish" className={cn(BTN_SOFT, "bg-surface")}><Undo2 className="h-4 w-4" />{t("assess.unpublish")}</button>}
+                    </div>
                   </div>
                   {sel.kind === "problem" && (
-                    <div className="space-y-1">
-                      <label className="text-caption font-semibold text-muted">{t("assess.notes")}</label>
-                      <textarea rows={2} className={cls} value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="assess-notes" />
-                      <button type="button" disabled={busy} onClick={saveNotes} data-testid="assess-notes-save" className="px-3 py-1 border border-line-strong text-caption font-semibold rounded-tile">{t("assess.save_notes")}</button>
+                    <div className="grid gap-2">
+                      <label htmlFor="assess-notes" className="text-label font-semibold text-ink-soft">{t("assess.notes")}</label>
+                      <textarea id="assess-notes" rows={2} className={AREA} value={notes} onChange={(e) => setNotes(e.target.value)} data-testid="assess-notes" />
+                      <button type="button" disabled={busy} onClick={saveNotes} data-testid="assess-notes-save" className={cn(BTN_SOFT, "justify-self-start")}>{t("assess.save_notes")}</button>
                     </div>
                   )}
                   {results && (
                     <div>
-                      <div className="text-caption font-semibold text-muted">{t("assess.results")}: {results.summary.attempted}/{results.summary.students} {t("assess.attempted")} · {results.summary.done} {t("assess.done")}</div>
-                      <table className="w-full text-xs mt-1" data-testid="assess-results">
-                        <thead><tr className="text-left text-muted"><th className="py-1">{t("assess.student")}</th><th>{t("assess.attempts")}</th><th>{t("assess.result")}</th><th>{t("assess.score")}</th>{sel?.kind === "test" && <><th>{t("assess.tab_switches")}</th><th>{t("assess.paused_min")}</th></>}</tr></thead>
-                        <tbody>
-                          {results.students.filter((r) => r.attempts > 0).slice(0, 50).map((r) => (
-                            <tr key={r.student_id} className="border-t border-line-soft" data-testid="result-row"><td className="py-1">{r.name}</td><td>{r.attempts}</td><td>{r.result}</td><td>{r.score}</td>{sel?.kind === "test" && <><td className={r.tab_switches ? "text-danger font-semibold" : ""} data-testid="result-tab-switches">{r.tab_switches ?? "—"}</td><td>{r.paused_min ? r.paused_min : "—"}</td></>}</tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      {results.summary.attempted === 0 && <p className="text-caption text-subtle mt-1">{t("assess.no_attempts")}</p>}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-body font-semibold">{t("assess.results")}</h3>
+                        <Pill tone="info">{results.summary.attempted}/{results.summary.students} {t("assess.attempted")}</Pill>
+                        <Pill tone="success">{results.summary.done} {t("assess.done")}</Pill>
+                      </div>
+                      <div className="mt-2 overflow-x-auto">
+                        <table className="w-full text-label" data-testid="assess-results">
+                          <thead><tr className="border-b border-line text-left text-muted"><th className="py-2 pr-3 font-medium">{t("assess.student")}</th><th className="py-2 pr-3 font-medium">{t("assess.attempts")}</th><th className="py-2 pr-3 font-medium">{t("assess.result")}</th><th className="py-2 pr-3 font-medium">{t("assess.score")}</th>{sel?.kind === "test" && <><th className="py-2 pr-3 font-medium">{t("assess.tab_switches")}</th><th className="py-2 font-medium">{t("assess.paused_min")}</th></>}</tr></thead>
+                          <tbody>
+                            {results.students.filter((r) => r.attempts > 0).slice(0, 50).map((r) => (
+                              <tr key={r.student_id} className="border-b border-line-soft last:border-0 hover:bg-surface-2" data-testid="result-row"><td className="py-2 pr-3 font-medium">{r.name}</td><td className="py-2 pr-3">{r.attempts}</td><td className="py-2 pr-3">{r.result}</td><td className="py-2 pr-3">{r.score}</td>{sel?.kind === "test" && <><td className={cn("py-2 pr-3", r.tab_switches ? "font-semibold text-danger" : "")} data-testid="result-tab-switches">{r.tab_switches ?? "—"}</td><td className="py-2">{r.paused_min ? r.paused_min : "—"}</td></>}</tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {results.summary.attempted === 0 && <p className="mt-2 text-caption text-subtle">{t("assess.no_attempts")}</p>}
                     </div>
                   )}
-                </div>
+                </motion.div>
+              )}
+              {!sel && !creating && tab !== "bank" && (
+                <FyCard className="hidden xl:block"><Empty icon={MousePointerClick} title="Select an item" body="Pick a problem or test on the left to publish it to batches and read its results, or create a new one." /></FyCard>
               )}
             </section>
           </div>
-        </div>
+        </Page>
         {confirmDel && sel && (
           <ConfirmDelete itemName={sel.title} note={t("assess.delete_note")} onConfirm={removeSel} onClose={() => setConfirmDel(false)} />
         )}

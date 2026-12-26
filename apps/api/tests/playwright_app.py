@@ -38,6 +38,10 @@ with SessionLocal() as db:
     db.add(SessionItem(id="pw_attendance", title="Playwright check-in workshop", batch_id="bat_aids_s5_aids",
                        college_id="col_demo_001", session_type="In-lab", scheduled_start=now,
                        scheduled_end=now + datetime.timedelta(hours=1), duration_min=60))
+    # screen07-mobile.spec.ts: a class of its own, so it does not depend on the seeded room's state
+    db.add(SessionItem(id="pw_live_mobile", title="Playwright phone classroom", batch_id="bat_aids_s5_aids",
+                       college_id="col_demo_001", session_type="Live", scheduled_start=now,
+                       scheduled_end=now + datetime.timedelta(hours=1), duration_min=60, trainer_name="Arun Kumar"))
     db.commit()
 
 contract = ContextVar("contract", default=False)

@@ -51,8 +51,18 @@ test.describe("Screen 07 on LiveKit", () => {
       // trainer sees her tile; raise hand reaches the trainer
       const tile = trainer.page.locator('[data-testid="lk-tile"][data-identity="usr_priya_01"]');
       await expect(tile).toBeVisible({ timeout: 15_000 });
-      await student.page.getByTestId("lk-hand").click();
-      await expect(trainer.page.getByTestId("lk-hands-count")).toContainText("1", { timeout: 10_000 });
+      // one raise-hand (the /hand API); the tile shows it from the class state
+      await expect(student.page.getByTestId("lk-hand")).toHaveCount(0);
+      await expect(student.page.getByTestId("hand-toggle")).toHaveCount(1);
+      await student.page.getByTestId("hand-toggle").click();
+      await expect(tile.getByTestId("lk-tile-hand")).toBeVisible({ timeout: 10_000 });
+      await expect(trainer.page.getByTestId("hands-queue").locator("[data-testid^='lower-']")).toHaveCount(1);
+
+      // spotlight puts her on the main view for everyone
+      await trainer.page.getByTestId(`spotlight-usr_priya_01`).click();
+      await expect(student.page.getByTestId("lk-main")).toHaveAttribute("data-identity", "usr_priya_01", { timeout: 10_000 });
+      await trainer.page.getByTestId(`spotlight-usr_priya_01`).click();               // clear it again
+      await expect(student.page.getByTestId("lk-main")).toHaveAttribute("data-identity", "usr_arun_01", { timeout: 10_000 });
 
       // trainer allows screen share: the student's button turns on
       await tile.getByTestId("lk-share-grant").click();

@@ -6,7 +6,7 @@ test.describe("Trainer-led scheduling", () => {
     const title = `Trainer class ${Date.now().toString(36)}`;
     await loginAs(page, "trainer");
     await page.goto("/trainer/schedule");
-    await expect(page.getByTestId("week-view")).toBeVisible();
+    await expect(page.getByTestId("trainer-calendar")).toBeVisible();
     await page.getByTestId("proposal-kind").selectOption("new");
     await page.getByTestId("proposal-batch").selectOption("bat_aids_s5_aids");
     await page.getByTestId("proposal-title").fill(title);

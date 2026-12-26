@@ -1,0 +1,34 @@
+/*
+ * Fernly dashboard: maps the shadcn colour classes it uses onto its own
+ * variables (set in the component's .fy-root style). Every rule is scoped to
+ * .fy-root, so nothing outside the dashboard changes.
+ *
+ * Why not add these to globals.css @theme: IREP already has --color-muted (a
+ * text grey) and --shadow-card; adding --color-card / --color-border there
+ * would change existing classes such as shadow-card across the portal.
+ */
+
+/* bg-muted already exists as an IREP utility (var(--color-muted)); re-point it here only */
+.fy-root {
+  --color-muted: var(--muted);
+}
+
+/* the font the template asks for, self-hosted by the demo page (falls back to the system font) */
+.fy-root.fy-root {
+  font-family: var(--font-jakarta, "Plus Jakarta Sans"), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Same layer and specificity as Tailwind's utilities, so hover:/focus: classes still win */
+@layer utilities {
+  :where(.fy-root) .bg-card { background-color: var(--card); }
+  :where(.fy-root) .bg-background { background-color: var(--background); }
+  :where(.fy-root) .text-foreground { color: var(--foreground); }
+  :where(.fy-root) .text-muted-foreground { color: var(--muted-foreground); }
+  :where(.fy-root) .border-border { border-color: var(--border); }
+
+  @media (hover: hover) {
+    :where(.fy-root) .hover\:bg-foreground:hover { background-color: var(--foreground); }
+    :where(.fy-root) .hover\:text-card:hover { color: var(--card); }
+    :where(.fy-root) .hover\:text-foreground:hover { color: var(--foreground); }
+  }
+}

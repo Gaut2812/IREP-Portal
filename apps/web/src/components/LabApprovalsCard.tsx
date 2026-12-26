@@ -39,7 +39,7 @@ export const LabApprovalsCard: React.FC = () => {
 
   if (!loaded) return null;
   return (
-    <div id="lab-approvals" className="bg-white rounded-card border border-line p-4 shadow-card space-y-3 scroll-mt-4" data-testid="lab-approvals">
+    <div id="lab-approvals" className="bg-surface rounded-card border border-line p-4 shadow-card space-y-3 scroll-mt-4" data-testid="lab-approvals">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-ink flex items-center gap-2"><FlaskConical className="w-4 h-4 text-violet" />{t("lab_approvals.title")}</h3>
         {items.length > 0 && <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-danger text-white text-caption font-semibold flex items-center justify-center">{items.length}</span>}
@@ -56,12 +56,12 @@ export const LabApprovalsCard: React.FC = () => {
                 </div>
                 <div className="flex gap-1.5">
                   <button onClick={() => decide(a, "approve")} disabled={busy === a.id} data-testid="approve" className="px-3 py-1.5 bg-success hover:bg-success text-white font-semibold rounded-tile flex items-center gap-1 disabled:opacity-50"><Check className="w-3.5 h-3.5" />{t("lab_approvals.approve")}</button>
-                  <button onClick={() => { setDenying(denying === a.id ? null : a.id); setReason(""); }} className="px-3 py-1.5 bg-white border border-line text-danger font-semibold rounded-tile flex items-center gap-1"><X className="w-3.5 h-3.5" />{t("lab_approvals.deny")}</button>
+                  <button onClick={() => { setDenying(denying === a.id ? null : a.id); setReason(""); }} className="px-3 py-1.5 bg-surface border border-line text-danger font-semibold rounded-tile flex items-center gap-1"><X className="w-3.5 h-3.5" />{t("lab_approvals.deny")}</button>
                 </div>
               </div>
               {denying === a.id && (
                 <div className="flex gap-1.5">
-                  <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("lab_approvals.reason")} aria-label={t("lab_approvals.reason")} className="flex-1 min-w-0 px-2 py-1.5 border border-line rounded-tile bg-white focus:outline-none focus:border-brand" />
+                  <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("lab_approvals.reason")} aria-label={t("lab_approvals.reason")} className="flex-1 min-w-0 px-2 py-1.5 border border-line rounded-tile bg-surface focus:outline-none focus:border-brand" />
                   <button onClick={() => decide(a, "deny")} disabled={busy === a.id} className="px-3 py-1.5 bg-danger text-white font-semibold rounded-tile disabled:opacity-50">{t("lab_approvals.confirm_deny")}</button>
                 </div>
               )}

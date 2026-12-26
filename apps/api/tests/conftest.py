@@ -34,6 +34,14 @@ TOKEN_TEST_USERS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def college_time_zone(monkeypatch):
+    """core.production checks that the process runs on India time; CI runners are on UTC. Tests that
+    check that rule patch local_utc_offset themselves."""
+    from core import production
+    monkeypatch.setattr(production, "local_utc_offset", lambda: production.COLLEGE_UTC_OFFSET)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def token_test_users():
     from core.database import SessionLocal

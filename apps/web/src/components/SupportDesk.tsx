@@ -81,7 +81,7 @@ export function SupportDesk({ staffView }: { staffView: boolean }) {
     <div className="p-4 md:p-6 grid grid-cols-1 lg:grid-cols-5 gap-4 max-w-6xl">
       <div className="lg:col-span-2 space-y-3">
         {!staffView && (
-          <form onSubmit={submit} noValidate className="bg-white rounded-card border border-line p-4 space-y-2" data-testid="ticket-form">
+          <form onSubmit={submit} noValidate className="bg-surface rounded-card border border-line p-4 space-y-2" data-testid="ticket-form">
             <h2 className="text-sm font-semibold flex items-center gap-2"><LifeBuoy className="w-4 h-4 text-brand" />{t("support.report")}</h2>
             {form.page_path && <p className="text-caption text-muted" data-testid="ticket-from">{t("support.from_page")}: <code>{form.page_path}</code></p>}
             <select className={cls} value={form.category} aria-label={t("support.category")} onChange={(e) => setForm({ ...form, category: e.target.value })} data-testid="ticket-category">
@@ -99,7 +99,7 @@ export function SupportDesk({ staffView }: { staffView: boolean }) {
           ))}
         </div>
         {error && <p className="text-xs text-red-600" role="alert" data-testid="support-error">{error}</p>}
-        <ul className="bg-white rounded-card border border-line divide-y divide-line-soft" data-testid="ticket-list">
+        <ul className="bg-surface rounded-card border border-line divide-y divide-line-soft" data-testid="ticket-list">
           {tickets.length === 0 && <li className="p-4 text-xs text-muted text-center">{t("support.none")}</li>}
           {tickets.map((tk) => (
             <li key={tk.id}>
@@ -117,7 +117,7 @@ export function SupportDesk({ staffView }: { staffView: boolean }) {
       </div>
 
       {open && (
-        <section className="lg:col-span-3 bg-white rounded-card border border-line p-4 space-y-3 h-fit" data-testid="ticket-detail">
+        <section className="lg:col-span-3 bg-surface rounded-card border border-line p-4 space-y-3 h-fit" data-testid="ticket-detail">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-ink" data-testid="ticket-subject-heading">{open.subject}</h2>

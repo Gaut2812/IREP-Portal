@@ -24,7 +24,7 @@ export function WeekView({ week, sessions, onWeek }: { week: string; sessions: W
   const { t } = useLanguage();
   const days = Array.from({ length: 7 }, (_, i) => shiftWeek(week, i));
   return (
-    <section className="bg-white rounded-card border border-line p-4 space-y-3" data-testid="week-view">
+    <section className="bg-surface rounded-card border border-line p-4 space-y-3" data-testid="week-view">
       <div className="flex items-center justify-between">
         <button type="button" onClick={() => onWeek(shiftWeek(week, -7))} className="p-1.5 border border-line rounded-tile" aria-label={t("schedule.prev_week")} data-testid="week-prev"><ChevronLeft className="w-4 h-4" /></button>
         <h2 className="text-sm font-semibold text-ink" data-testid="week-label">{t("schedule.week_of")} {week}</h2>

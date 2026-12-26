@@ -10,11 +10,14 @@ x-app: &app
   env_file: .env
   environment: &app-env
     ENVIRONMENT: production
+    TZ: Asia/Kolkata                        # class times are stored as college-local time (core/production.py checks it)
     AUTH_PROVIDER: keycloak
     OUTBOX_RUNNER: celery
     DATABASE_URL: postgresql+psycopg2://irep:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/irep
     CELERY_BROKER_URL: redis://:${VALKEY_PASSWORD:?set VALKEY_PASSWORD}@valkey:6379/0
     USER_STATE_CACHE_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1      # "still active?" cache (core/active_users.py)
+    REALTIME_ADAPTER: valkey                # 2 API processes: WebSocket messages go through Valkey pub/sub
+    REALTIME_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/2
     AV_ADAPTER: clamd                       # every upload is virus-scanned before it is saved (services/antivirus.py)
     AV_CLAMD_HOST: clamav
     PUBLIC_BASE_URL: https://${APP_DOMAIN:?set APP_DOMAIN}

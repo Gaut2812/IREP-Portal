@@ -1635,6 +1635,10 @@ def get_recording_url(
         raise HTTPException(status_code=404, detail="Recording not found")
     if rec.status == "over_quota":
         raise HTTPException(status_code=409, detail="This recording was not kept: your college's recording storage is full. Ask your college.")
+    if rec.status == "expired":
+        raise HTTPException(status_code=410, detail="This recording is no longer kept")
+    if rec.status == "failed":
+        raise HTTPException(status_code=409, detail="This recording failed")
     if rec.status != "ready":
         raise HTTPException(status_code=409, detail="Recording is still processing")
     expires = datetime.datetime.now() + datetime.timedelta(minutes=15)
@@ -1642,7 +1646,9 @@ def get_recording_url(
     if not view:
         db.add(RecordingView(id=f"rv_{uuid.uuid4().hex[:16]}", college_id=student.college_id, student_id=student.id, recording_id=rec.id))
     db.commit()
-    return {"recording_id": rec.id, "title": rec.title, "url": sign_url(rec.storage_key, expires),
+    from services.recording import signed_link
+    url = signed_link(rec) or sign_url(rec.storage_key, expires)     # bucket link (seekable) or the local /media link
+    return {"recording_id": rec.id, "title": rec.title, "url": url,
             "expires_at": expires.isoformat(), "chapters": rec.chapters or [], "duration_min": rec.duration_min}
 
 

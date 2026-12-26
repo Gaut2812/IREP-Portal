@@ -9,6 +9,7 @@ x-app: &app
   image: irep-api:${IREP_VERSION:-demo}
   environment:
     ENVIRONMENT: demo                     # sign-in required (no anonymous demo profile); parents see their code on screen
+    TZ: Asia/Kolkata                      # class times are stored as college-local time
     AUTH_PROVIDER: local                  # demo logins: password123
     OUTBOX_RUNNER: thread                 # no broker needed
     NOTIFY_ADAPTER: fake                  # never email or text anyone from the demo
@@ -17,6 +18,15 @@ x-app: &app
     PUBLIC_BASE_URL: https://${APP_DOMAIN:?set APP_DOMAIN}
     STORAGE_ADAPTER: local
     STORAGE_DIR: /data/uploads
+    # Live classes (docs/deploy/LIVEKIT_DEMO.md): fake = in-portal classroom without video; livekit = LiveKit Cloud
+    LIVE_CLASS_ADAPTER: ${LIVE_CLASS_ADAPTER:-fake}
+    LIVEKIT_URL: ${LIVEKIT_URL:-}         # https://<project>.livekit.cloud (server API)
+    LIVEKIT_WS_URL: ${LIVEKIT_WS_URL:-}   # wss://<project>.livekit.cloud (browsers)
+    LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+    LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    # one small VM shared with video: at most this many lab machines at once (0 = no limit)
+    LAB_MAX_RUNNING: ${LAB_MAX_RUNNING:-2}
+    LAB_MAX_RUNNING_DOCKER: ${LAB_MAX_RUNNING_DOCKER:-1}
   volumes:
     - uploads:/data/uploads
   logging: &logging

@@ -12,6 +12,8 @@ Checks:
 4. backups_encrypted         BACKUP_AGE_RECIPIENT is an age public key, the latest backup is less than
                              36 hours old, and every backup file is age-encrypted (no plain dumps).
 5. restore_recorded          restore.sh has recorded a restore drill in the last 180 days.
+6. livekit                   Only when LIVE_CLASS_ADAPTER=livekit: ops/livekit_check.py passes (server and keys,
+                             webhook and its key, certificates incl. LIVEKIT_TURN_DOMAIN, clock).
 """
 import argparse
 import datetime
@@ -51,8 +53,10 @@ def check_secrets(env: dict, settings) -> Result:
     bad = [f"{k} {why}" for k, n in SECRETS.items() if (why := _weak(env.get(k, ""), n))]
     conditional = [("SMTP_PASSWORD", env.get("SMTP_USER")), ("GRAPH_CLIENT_SECRET", env.get("LIVE_CLASS_ADAPTER", "").lower() == "teams"),
                    ("FAST2SMS_API_KEY", env.get("SMS_PROVIDER", "").lower() == "fast2sms"),
+                   ("LIVEKIT_API_SECRET", env.get("LIVE_CLASS_ADAPTER", "").lower() == "livekit"),
                    ("MSG91_AUTH_KEY", env.get("SMS_PROVIDER", "").lower() == "msg91")]
-    bad += [f"{k} {why}" for k, needed in conditional if needed and (why := _weak(env.get(k, ""), 8))]
+    bad += [f"{k} {why}" for k, needed in conditional
+            if needed and (why := _weak(env.get(k, ""), 32 if k == "LIVEKIT_API_SECRET" else 8))]
     bad += problems(settings)
     return (not bad, "all secrets set and not defaults" if not bad else "; ".join(bad))
 
@@ -126,8 +130,19 @@ def check_restore_recorded(root: Path, now: datetime.datetime) -> Result:
     return True, f"restore drill on {last.date()}"
 
 
+def check_livekit(env: dict, settings, livekit_results: Optional[Callable] = None) -> Result:
+    if livekit_results is None:
+        from ops.livekit_check import results as livekit_results
+    url = settings.PUBLIC_BASE_URL.rstrip("/") + settings.API_V1_PREFIX + "/webhooks/livekit"
+    found = livekit_results(url, settings.ENVIRONMENT, turn_domain=env.get("LIVEKIT_TURN_DOMAIN", ""))
+    bad = [f"{name}: {msg}" for name, ok, msg in found if not ok]
+    if not env.get("LIVEKIT_TURN_DOMAIN"):
+        bad.append("LIVEKIT_TURN_DOMAIN is not set (the media server's turn.<domain>, for its certificate check)")
+    return (not bad, "media server, keys, webhook, certificates and clock ok" if not bad else "; ".join(bad))
+
+
 def run(env: dict, backups: Path, now: Optional[datetime.datetime] = None, admin_factory: Optional[Callable] = None,
-        db=None, settings=None) -> List[Tuple[str, bool, str]]:
+        db=None, settings=None, livekit_results: Optional[Callable] = None) -> List[Tuple[str, bool, str]]:
     now = now or datetime.datetime.now()
     if settings is None:
         from core.config import settings
@@ -138,13 +153,16 @@ def run(env: dict, backups: Path, now: Optional[datetime.datetime] = None, admin
         from core.database import SessionLocal
         db = SessionLocal()
     try:
-        return [
+        found = [
             ("keycloak_bootstrap_admin", *check_keycloak_bootstrap_admin(admin_factory)),
             ("secrets", *check_secrets(env, settings)),
             ("demo_data", *check_demo_data(db)),
             ("backups_encrypted", *check_backups_encrypted(env, backups, now)),
             ("restore_recorded", *check_restore_recorded(backups, now)),
         ]
+        if settings.LIVE_CLASS_ADAPTER.lower() == "livekit":
+            found.append(("livekit", *check_livekit(env, settings, livekit_results)))
+        return found
     finally:
         if own_db:
             db.close()

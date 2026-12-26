@@ -424,6 +424,25 @@ def has_multi_node(db: Session, student_id: Optional[str]) -> bool:
         (LabRequest.expires_at.is_(None)) | (LabRequest.expires_at > t))).first() is not None
 
 
+HOST_BUSY_RETRY_SEC = 120
+
+
+def check_host_capacity(db: Session, kind: str, student_id: str) -> None:
+    """LAB_MAX_RUNNING / LAB_MAX_RUNNING_DOCKER: live labs on the whole host, every college (one machine runs them).
+    The caller's own live labs do not count: starting again stops them first. A full host is 503 LABS_UNAVAILABLE."""
+    total_cap, docker_cap = settings.LAB_MAX_RUNNING, settings.LAB_MAX_RUNNING_DOCKER
+    if total_cap <= 0 and docker_cap <= 0:
+        return
+    rows = db.execute(select(VirtualLabItem.profile).join(LabSession, LabSession.lab_id == VirtualLabItem.id).where(
+        LabSession.status.in_(LIVE_STATUSES), LabSession.mode.in_(["practice", "assessment"]),
+        LabSession.student_id != student_id)).scalars().all()
+    kinds = [PROFILE_TO_KIND.get(p) for p in rows]
+    full = (0 < total_cap <= len(kinds)) or (kind == "docker_k8s" and 0 < docker_cap <= kinds.count("docker_k8s"))
+    if full:
+        raise LabsError(503, "LABS_UNAVAILABLE", "All lab machines are in use right now. Try again in a few minutes.",
+                        retryAfterSec=HOST_BUSY_RETRY_SEC)
+
+
 def _live(db: Session, student_id: str, lab_ids: List[str]) -> List[LabSession]:
     return db.execute(select(LabSession).where(
         LabSession.student_id == student_id, LabSession.lab_id.in_(lab_ids or ["_"]),
@@ -514,6 +533,7 @@ def start_practice(db: Session, student: Student, kind: str, stop_active: bool, 
     left = weekly["limitMin"] - weekly["usedMin"]
     if left <= 0:
         raise LabsError(403, "QUOTA_EXHAUSTED", "You have used this week's practice time. Ask your trainer for more time.")
+    check_host_capacity(db, kind, student.id)
     for s in _live(db, student.id, [x.id for x in labs.values()]):
         settle(db, s)
     running = _live(db, student.id, [x.id for x in labs.values()])
@@ -1008,6 +1028,7 @@ def start_assessment(db: Session, student: Student, assessment_id: str, stop_act
     lab = labs.get(a.kind)
     if lab is None:
         raise LabsError(503, "LABS_UNAVAILABLE", "This lab is not set up for your college yet. Tell your trainer.", retryAfterSec=600)
+    check_host_capacity(db, a.kind, student.id)
     for p in _live(db, student.id, [x.id for x in labs.values()]):
         if p.mode == "assessment":
             raise LabsError(409, "CONFLICT", "Finish your other assessment first.")

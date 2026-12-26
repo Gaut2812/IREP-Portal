@@ -40,6 +40,7 @@ class FakeRoomService:
 
     def __init__(self):
         self.calls = []
+        self.participants = []          # ListParticipants answer
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         method = request.url.path.rsplit("/", 1)[-1]
@@ -52,6 +53,8 @@ class FakeRoomService:
             return httpx.Response(200, json={"identity": body["identity"], "tracks": [
                 {"sid": "TR_mic", "type": "AUDIO", "source": "MICROPHONE", "muted": False},
                 {"sid": "TR_cam", "type": "VIDEO", "source": "CAMERA", "muted": False}]})
+        if method == "ListParticipants":
+            return httpx.Response(200, json={"participants": self.participants})
         if method == "DeleteRoom" and len([c for c in self.calls if c[0] == "DeleteRoom"]) > 1:
             return httpx.Response(404, json={"code": "not_found", "msg": "room not found"})
         return httpx.Response(200, json={})
@@ -142,7 +145,8 @@ def test_join_returns_a_token_for_this_college_room(lk):
     assert sc["sub"] == "usr_priya_01" and sc["name"] == "Priya R"          # name from the DB, not the client
     assert sc["video"]["roomAdmin"] is False
     assert sorted(sc["video"]["canPublishSources"]) == ["camera", "microphone"]
-    assert sc["exp"] > datetime.datetime.now().timestamp() + 3600            # lasts until 30 min after the class
+    now = datetime.datetime.now().timestamp()
+    assert now + 590 <= sc["exp"] <= now + 610                               # 10 minutes: only the first connection needs it
 
     state = client.get(f"/api/v1/live/{SID}", headers=PRIYA).json()
     assert state["provider"] == "livekit" and state["participant_count"] == 0   # clicks are not presence
@@ -328,3 +332,147 @@ def test_production_refuses_dev_livekit_keys(monkeypatch):
     monkeypatch.setattr(settings, "LIVEKIT_WS_URL", "wss://live.irep.example")
     out = " ".join(problems(settings))
     assert "LIVEKIT" not in out and "LIVE_CLASS_ADAPTER must be" not in out
+
+
+# ---- PR 2: removal holds, honest REC badge, one mute-all event, fast and safe mutes -------------------------------
+
+def _outbox(event_type=None):
+    db = SessionLocal()
+    try:
+        q = select(OutboxEvent).where(OutboxEvent.entity_id == SID)
+        if event_type:
+            q = q.where(OutboxEvent.event_type == event_type)
+        return db.execute(q).scalars().all()
+    finally:
+        db.close()
+
+
+def _moderate_call(action, who="usr_priya_01", headers=ARUN):
+    return client.post(f"/api/v1/live/{SID}/participants/{who}/moderate", headers=headers, json={"action": action})
+
+
+@pytest.mark.link("L04")
+def test_removed_student_cannot_rejoin_until_let_back_in(lk):
+    _trainer_starts()
+    assert client.post(f"/api/v1/sessions/{SID}/join", headers=PRIYA).status_code == 200
+    assert _moderate_call("remove").status_code == 200
+    r = client.post(f"/api/v1/sessions/{SID}/join", headers=PRIYA)
+    assert r.status_code == 403 and "removed you" in r.json()["detail"]
+    state = client.get(f"/api/v1/live/{SID}", headers=ARUN).json()
+    assert [x["user_id"] for x in state["removed"]] == ["usr_priya_01"]
+    assert client.get(f"/api/v1/live/{SID}", headers=PRIYA).json()["can_join"] is False
+
+    r = _moderate_call("readmit")
+    assert r.status_code == 200, r.text
+    assert client.post(f"/api/v1/sessions/{SID}/join", headers=PRIYA).status_code == 200
+    assert client.get(f"/api/v1/live/{SID}", headers=ARUN).json()["removed"] == []
+    db = SessionLocal()
+    try:
+        actions = [(a.detail or {}).get("action") for a in db.execute(select(AuditLog).where(
+            AuditLog.entity_id == SID, AuditLog.action == "live.moderate")).scalars()]
+        assert actions == ["remove", "readmit"]
+    finally:
+        db.close()
+
+
+@pytest.mark.link("L04")
+def test_old_token_used_after_removal_is_removed_again(lk):
+    _trainer_starts()
+    assert _moderate_call("remove").status_code == 200
+    _drain()
+    assert [c for c in lk.calls if c[0] == "RemoveParticipant"] and len(_outbox("livekit.moderate")) == 1
+    r = _hook("participant_joined", _start(), ev_id="EV_rejoin_old_token")       # token minted before the removal
+    assert r.status_code == 200
+    queued = _outbox("livekit.moderate")
+    assert [e.payload["action"] for e in queued] == ["remove", "remove"]
+    _drain()
+    assert len([c for c in lk.calls if c[0] == "RemoveParticipant"]) == 2
+
+
+def test_new_meeting_is_not_recording(lk):
+    _trainer_starts()
+    db = SessionLocal()
+    try:
+        assert db.execute(select(LiveMeeting).filter_by(session_id=SID)).scalar_one().is_recording is False
+    finally:
+        db.close()
+    assert client.get(f"/api/v1/live/{SID}", headers=PRIYA).json()["meeting"]["is_recording"] is False
+
+
+def _mic(identity, role, open_mic=True):
+    return {"identity": identity, "metadata": json.dumps({"role": role}),
+            "tracks": [{"sid": f"TR_mic_{identity}", "type": "AUDIO", "source": "MICROPHONE", "muted": not open_mic},
+                       {"sid": f"TR_cam_{identity}", "type": "VIDEO", "source": "CAMERA", "muted": False}]}
+
+
+@pytest.mark.link("L04")
+def test_mute_all_is_one_event_and_never_mutes_the_trainer(lk):
+    _trainer_starts()
+    lk.participants = [_mic("usr_arun_01", "trainer")] + [_mic(f"usr_s{i:02d}", "student") for i in range(60)] \
+        + [_mic("usr_quiet", "student", open_mic=False)]
+    r = client.post(f"/api/v1/live/{SID}/mute-all", headers=ARUN)
+    assert r.status_code == 200, r.text
+    events = [e for e in _outbox() if e.event_type.startswith("livekit.")]
+    assert [e.event_type for e in events] == ["livekit.mute_all"]
+    _drain()
+    mutes = [b for m, b in lk.calls if m == "MutePublishedTrack"]
+    assert len([c for c in lk.calls if c[0] == "ListParticipants"]) == 1
+    assert len(mutes) == 60 and all(b["track_sid"].startswith("TR_mic_usr_s") for b in mutes)
+    assert not any(b["identity"] == "usr_arun_01" for b in mutes)
+
+
+def test_a_mute_older_than_30_seconds_is_dropped(lk):
+    _trainer_starts()
+    assert _moderate_call("mute").status_code == 200
+    assert client.post(f"/api/v1/live/{SID}/mute-all", headers=ARUN).status_code == 200
+    lk.participants = [_mic("usr_priya_01", "student")]
+    db = SessionLocal()
+    try:
+        for e in db.execute(select(OutboxEvent).where(OutboxEvent.entity_id == SID)).scalars():
+            e.created_at = datetime.datetime.utcnow() - datetime.timedelta(seconds=31)     # waited out a long outage
+        db.commit()
+    finally:
+        db.close()
+    _drain()
+    assert not [c for c in lk.calls if c[0] in ("MutePublishedTrack", "GetParticipant", "ListParticipants")]
+    assert all(e.status == "done" for e in _outbox())
+
+
+def test_moderation_is_kicked_right_after_commit(lk, monkeypatch):
+    kicked = []
+    monkeypatch.setattr(outbox, "kick", lambda event_id: kicked.append(event_id))
+    _trainer_starts()
+    assert _moderate_call("mute").status_code == 200
+    assert client.post(f"/api/v1/live/{SID}/mute-all", headers=ARUN).status_code == 200
+    ids = [e.id for e in _outbox() if e.event_type in ("livekit.moderate", "livekit.mute_all")]
+    assert sorted(kicked) == sorted(ids) and len(ids) == 2
+
+
+def test_kick_sends_one_event_to_celery_and_dispatch_one_runs_only_it(lk, monkeypatch):
+    sent = []
+    monkeypatch.setattr(settings, "OUTBOX_RUNNER", "celery")
+    monkeypatch.setattr(outbox, "_send_celery_task", lambda name, args: sent.append((name, args)))
+    outbox.kick("obx_x")
+    assert sent == [("irep.outbox.dispatch_one", ["obx_x"])]
+
+    _trainer_starts()
+    assert _moderate_call("mute").status_code == 200
+    assert client.post(f"/api/v1/sessions/{SID}/end", headers=ARUN).status_code == 200
+    mute = _outbox("livekit.moderate")[0]
+    assert outbox.dispatch_one(SessionLocal, mute.id) == "done"
+    assert {e.event_type: e.status for e in _outbox()}["livekit.end_room"] == "pending"
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/live/{sid}/participants/usr_priya_01/moderate", {"action": "readmit"}),
+    ("post", "/live/{sid}/participants/usr_priya_01/moderate", {"action": "remove"}),
+    ("post", "/live/{sid}/mute-all", None),
+    ("post", "/live/{sid}/spotlight", {"user_id": None}),
+    ("post", "/sessions/{sid}/end", None),
+    ("post", "/live/{sid}/polls", {"question": "Q?", "options": ["a", "b"]}),
+    ("post", "/live/{sid}/hands/usr_priya_01/lower", None),
+])
+def test_students_cannot_use_trainer_actions(lk, method, path, body):
+    _trainer_starts()
+    r = getattr(client, method)("/api/v1" + path.format(sid=SID), headers=PRIYA, **({"json": body} if body is not None else {}))
+    assert r.status_code == 403, (path, r.status_code, r.text)

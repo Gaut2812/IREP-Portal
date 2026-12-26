@@ -59,3 +59,6 @@ openvidu-local-deployment/
 
 # labs visual pass screenshots (apps/web/e2e/labs-visual.spec.ts)
 docs/labs/reference/actual/
+
+# LiveKit media server: rendered configs hold the keys
+infra/livekit/prod/rendered/

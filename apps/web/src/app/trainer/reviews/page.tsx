@@ -270,28 +270,28 @@ export default function TrainerCodeReviewsPage() {
           {/* Main Two-Panel Workspace */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* LEFT PANEL: PR Queue (4 cols) */}
-            <div className="lg:col-span-4 bg-white rounded-card border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
+            <div className="lg:col-span-4 bg-surface rounded-[20px] border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
               {/* Queue Header & Search */}
               <div className="p-4 border-b border-line space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                    <GitPullRequest className="w-4 h-4 text-brand" />
+                    <GitPullRequest className="w-4 h-4 text-[var(--tr-text)]" />
                     <span>{t("trainer_reviews.pr_queue")}</span>
                   </h2>
-                  <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-brand-soft text-brand">
+                  <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-[var(--tr-soft)] text-[var(--tr-text)]">
                     {counts.pending} {language === "ta" ? "நிலுவையில்" : "Pending"}
                   </span>
                 </div>
 
                 {/* Search */}
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
+                  <Search className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-subtle" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t("trainer_reviews.search_placeholder")}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-card border border-line-strong text-xs focus:outline-none focus:border-brand"
+                    className="tr-focus h-10 w-full rounded-full border border-line bg-surface-2 pl-9 pr-4 text-label text-ink placeholder:text-subtle"
                   />
                 </div>
 
@@ -306,15 +306,15 @@ export default function TrainerCodeReviewsPage() {
                     <button
                       key={tab.id}
                       onClick={() => setActiveFilter(tab.id)}
-                      className={`px-2.5 py-1 rounded-tile text-caption font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-full text-caption font-semibold whitespace-nowrap transition cursor-pointer flex items-center gap-1.5 ${
                         activeFilter === tab.id
-                          ? "bg-brand text-white shadow-card"
+                          ? "tr-primary shadow-card"
                           : "bg-line-soft text-muted hover:text-ink"
                       }`}
                     >
                       <span>{tab.label}</span>
                       <span className={`text-caption px-1.5 py-0.2 rounded-full ${
-                        activeFilter === tab.id ? "bg-white/20 text-white" : "bg-white text-ink-soft"
+                        activeFilter === tab.id ? "bg-surface/25" : "bg-surface text-ink-soft"
                       }`}>
                         {tab.count}
                       </span>
@@ -328,7 +328,7 @@ export default function TrainerCodeReviewsPage() {
                 {loadingList ? (
                   <div className="p-4 space-y-3">
                     {[1, 2, 3].map((i) => (
-                      <div key={i} className="h-24 bg-surface-2 rounded-card animate-pulse" />
+                      <div key={i} className="h-24 bg-surface-2 rounded-[16px] animate-pulse" />
                     ))}
                   </div>
                 ) : filteredPrs.length === 0 ? (
@@ -344,14 +344,14 @@ export default function TrainerCodeReviewsPage() {
                       <div
                         key={item.id}
                         onClick={() => setSelectedPrId(item.id)}
-                        className={`p-3.5 rounded-card cursor-pointer transition-all border ${
+                        className={`p-3.5 rounded-[16px] cursor-pointer transition-all border ${
                           isSelected
-                            ? "bg-brand-soft border-brand shadow-card"
-                            : "bg-white hover:bg-surface-2 border-transparent"
+                            ? "bg-[var(--tr-soft)] border-[var(--tr-accent)] shadow-card"
+                            : "bg-surface hover:bg-surface-2 border-transparent"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-brand">
+                          <span className="text-xs font-semibold text-[var(--tr-text)]">
                             {item.pr_number}
                           </span>
                           <span
@@ -376,7 +376,7 @@ export default function TrainerCodeReviewsPage() {
                         </h4>
 
                         <div className="flex items-center gap-2 mt-2 text-caption text-muted">
-                          <div className="w-5 h-5 rounded-full bg-brand text-white flex items-center justify-center font-semibold text-caption">
+                          <div className="w-5 h-5 rounded-full tr-primary flex items-center justify-center font-semibold text-caption">
                             {item.author_initials}
                           </div>
                           <span className="font-semibold text-ink truncate">{item.author_name}</span>
@@ -398,21 +398,21 @@ export default function TrainerCodeReviewsPage() {
             </div>
 
             {/* RIGHT PANEL: Code Diff & Review Evaluation Console (8 cols) */}
-            <div className="lg:col-span-8 bg-white rounded-card border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
+            <div className="lg:col-span-8 bg-surface rounded-[20px] border border-line shadow-card flex flex-col h-[calc(100vh-170px)] overflow-hidden">
               {loadingDetail || !prDetail ? (
                 <div className="p-8 space-y-6 animate-pulse">
-                  <div className="h-20 bg-line-soft rounded-card" />
-                  <div className="h-32 bg-line-soft rounded-card" />
-                  <div className="h-64 bg-line-soft rounded-card" />
+                  <div className="h-20 bg-line-soft rounded-[16px]" />
+                  <div className="h-32 bg-line-soft rounded-[16px]" />
+                  <div className="h-64 bg-line-soft rounded-[16px]" />
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto divide-y divide-line">
                   {/* PR Header Bar */}
-                  <div className="p-6 space-y-4 bg-white">
+                  <div className="p-6 space-y-4 bg-surface">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-brand bg-brand-soft px-2 py-0.5 rounded-tile">
+                          <span className="text-sm font-semibold text-[var(--tr-text)] bg-[var(--tr-soft)] px-2 py-0.5 rounded-full">
                             {prDetail.pr.pr_number}
                           </span>
                           <span className="text-xs font-semibold text-muted">
@@ -451,8 +451,8 @@ export default function TrainerCodeReviewsPage() {
                     </div>
 
                     {/* Branch Merge Target Indicator */}
-                    <div className="flex items-center gap-2 text-xs bg-surface-2 border border-line px-3.5 py-2 rounded-card text-ink-soft">
-                      <GitBranch className="w-4 h-4 text-brand" />
+                    <div className="flex items-center gap-2 text-xs bg-surface-2 border border-line px-3.5 py-2 rounded-[16px] text-ink-soft">
+                      <GitBranch className="w-4 h-4 text-[var(--tr-text)]" />
                       <span className="font-semibold text-ink">{prDetail.pr.author_name}</span>
                       <span>{t("trainer_reviews.branch_merge_target")}</span>
                       <code className="px-2 py-0.5 rounded bg-line font-mono text-caption text-ink font-semibold">
@@ -465,7 +465,7 @@ export default function TrainerCodeReviewsPage() {
                     </div>
 
                     {/* Automated Checks Summary Card */}
-                    <div className="bg-success-faint border border-success-line rounded-card p-4 space-y-2">
+                    <div className="bg-success-faint border border-success-line rounded-[16px] p-4 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-2 text-xs font-semibold text-success">
                           <ShieldCheck className="w-4 h-4 text-success" />
@@ -519,9 +519,9 @@ export default function TrainerCodeReviewsPage() {
                             setSelectedFileIdx(idx);
                             setActiveCommentLine(null);
                           }}
-                          className={`flex items-center gap-2 px-3 py-1.5 rounded-tile text-xs font-semibold transition cursor-pointer ${
+                          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
                             selectedFileIdx === idx
-                              ? "bg-white text-brand shadow-card border border-line-strong"
+                              ? "bg-surface text-[var(--tr-text)] shadow-card border border-line-strong"
                               : "text-muted hover:text-ink"
                           }`}
                         >
@@ -539,9 +539,9 @@ export default function TrainerCodeReviewsPage() {
                   </div>
 
                   {/* Code Diff Viewer */}
-                  <div className="p-6 bg-white font-mono text-xs">
+                  <div className="p-6 bg-surface font-mono text-xs">
                     {prDetail.files[selectedFileIdx] && (
-                      <div className="border border-line rounded-card overflow-hidden shadow-card">
+                      <div className="border border-line rounded-[16px] overflow-hidden shadow-card">
                         <div className="bg-line-soft px-4 py-2 border-b border-line flex items-center justify-between font-sans text-xs">
                           <span className="font-semibold text-ink">
                             {prDetail.files[selectedFileIdx].filename}
@@ -572,15 +572,15 @@ export default function TrainerCodeReviewsPage() {
                                       : isDeleted
                                       ? "bg-danger-faint text-danger"
                                       : isHunk
-                                      ? "bg-brand-soft text-brand font-semibold"
-                                      : "bg-white text-ink-soft hover:bg-surface-2"
+                                      ? "bg-[var(--tr-soft)] text-[var(--tr-text)] font-semibold"
+                                      : "bg-surface text-ink-soft hover:bg-surface-2"
                                   }`}
                                 >
                                   {/* Line Number / Comment trigger */}
                                   <div
                                     onClick={() => setActiveCommentLine(activeCommentLine === lineNumber ? null : lineNumber)}
                                     title="Click to comment on this line"
-                                    className="w-12 py-1 px-2 text-right select-none text-caption text-subtle group-hover:text-brand cursor-pointer border-r border-line flex-shrink-0"
+                                    className="w-12 py-1 px-2 text-right select-none text-caption text-subtle group-hover:text-[var(--tr-text)] cursor-pointer border-r border-line flex-shrink-0"
                                   >
                                     {lineNumber}
                                   </div>
@@ -600,7 +600,7 @@ export default function TrainerCodeReviewsPage() {
                                 {lineComments.map((comment) => (
                                   <div
                                     key={comment.id}
-                                    className="bg-brand-soft border-l-4 border-brand p-3 text-xs font-sans space-y-1 mx-4 my-1 rounded-r-lg"
+                                    className="bg-[var(--tr-soft)] border-l-4 border-[var(--tr-accent)] p-3 text-xs font-sans space-y-1 mx-4 my-1 rounded-r-lg"
                                   >
                                     <div className="flex items-center justify-between text-caption">
                                       <span className="font-semibold text-ink">
@@ -623,19 +623,19 @@ export default function TrainerCodeReviewsPage() {
                                       value={newCommentText}
                                       onChange={(e) => setNewCommentText(e.target.value)}
                                       placeholder="Provide technical guidance on this line..."
-                                      className="w-full p-2 border border-line-strong rounded-tile text-xs focus:outline-none focus:border-brand bg-white"
+                                      className="tr-focus w-full rounded-[12px] border border-line bg-surface-2 p-2 text-xs text-ink font-sans"
                                     />
                                     <div className="flex items-center justify-end gap-2">
                                       <button
                                         onClick={() => setActiveCommentLine(null)}
-                                        className="px-3 py-1 rounded-tile border border-line-strong text-muted hover:bg-white text-xs font-semibold cursor-pointer"
+                                        className="tr-focus tr-ghost px-3 py-1 rounded-full text-xs font-medium cursor-pointer"
                                       >
                                         Cancel
                                       </button>
                                       <button
                                         onClick={() => handleAddInlineComment(prDetail.files[selectedFileIdx].id, lineNumber)}
                                         disabled={commentLoading || !newCommentText.trim()}
-                                        className="px-3 py-1 rounded-tile bg-brand hover:bg-brand-hover text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                        className="tr-focus tr-primary px-3 py-1 rounded-full text-xs font-semibold cursor-pointer disabled:opacity-50"
                                       >
                                         {commentLoading ? "Posting..." : t("trainer_reviews.submit_comment")}
                                       </button>
@@ -654,7 +654,7 @@ export default function TrainerCodeReviewsPage() {
                   <div className="p-6 bg-surface-2 border-t border-line space-y-5">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-semibold text-ink flex items-center gap-2">
-                        <Sliders className="w-4 h-4 text-brand" />
+                        <Sliders className="w-4 h-4 text-[var(--tr-text)]" />
                         <span>{t("trainer_reviews.rubrics_heading")}</span>
                       </h3>
                       <span className="text-caption text-muted">
@@ -664,10 +664,10 @@ export default function TrainerCodeReviewsPage() {
 
                     {/* Rubric Sliders */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
+                      <div className="bg-surface-2 p-4 rounded-[16px] space-y-2">
                         <div className="flex justify-between text-xs font-semibold text-ink">
                           <span>{t("trainer_reviews.rubric_code_quality")}</span>
-                          <span className="text-brand">{qualityScore} / 5</span>
+                          <span className="text-[var(--tr-text)]">{qualityScore} / 5</span>
                         </div>
                         <input
                           type="range"
@@ -675,14 +675,14 @@ export default function TrainerCodeReviewsPage() {
                           max="5"
                           value={qualityScore}
                           onChange={(e) => setQualityScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
+                          className="w-full accent-[var(--tr-accent)] cursor-pointer"
                         />
                       </div>
 
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
+                      <div className="bg-surface-2 p-4 rounded-[16px] space-y-2">
                         <div className="flex justify-between text-xs font-semibold text-ink">
                           <span>{t("trainer_reviews.rubric_test_coverage")}</span>
-                          <span className="text-brand">{testScore} / 5</span>
+                          <span className="text-[var(--tr-text)]">{testScore} / 5</span>
                         </div>
                         <input
                           type="range"
@@ -690,14 +690,14 @@ export default function TrainerCodeReviewsPage() {
                           max="5"
                           value={testScore}
                           onChange={(e) => setTestScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
+                          className="w-full accent-[var(--tr-accent)] cursor-pointer"
                         />
                       </div>
 
-                      <div className="bg-white p-3 rounded-card border border-line space-y-2">
+                      <div className="bg-surface-2 p-4 rounded-[16px] space-y-2">
                         <div className="flex justify-between text-xs font-semibold text-ink">
                           <span>{t("trainer_reviews.rubric_modularity")}</span>
-                          <span className="text-brand">{modularityScore} / 5</span>
+                          <span className="text-[var(--tr-text)]">{modularityScore} / 5</span>
                         </div>
                         <input
                           type="range"
@@ -705,7 +705,7 @@ export default function TrainerCodeReviewsPage() {
                           max="5"
                           value={modularityScore}
                           onChange={(e) => setModularityScore(Number(e.target.value))}
-                          className="w-full accent-brand cursor-pointer"
+                          className="w-full accent-[var(--tr-accent)] cursor-pointer"
                         />
                       </div>
                     </div>
@@ -720,14 +720,14 @@ export default function TrainerCodeReviewsPage() {
                         value={feedbackText}
                         onChange={(e) => setFeedbackText(e.target.value)}
                         placeholder={t("trainer_reviews.review_feedback_placeholder")}
-                        className="w-full p-3 rounded-card border border-line-strong text-xs focus:outline-none focus:border-brand bg-white"
+                        className="tr-focus w-full rounded-[14px] border border-line bg-surface-2 px-4 py-2.5 text-label text-ink placeholder:text-subtle"
                       />
                     </div>
 
                     {/* Feedback Toast */}
                     {actionMessage && (
                       <div
-                        className={`p-3 rounded-card text-xs font-semibold flex items-center gap-2 ${
+                        className={`p-3 rounded-[16px] text-xs font-semibold flex items-center gap-2 ${
                           actionMessage.type === "success"
                             ? "bg-success-soft text-success border border-success-line"
                             : "bg-danger-soft text-danger border border-danger-line"
@@ -743,7 +743,7 @@ export default function TrainerCodeReviewsPage() {
                       <button
                         onClick={() => handleReviewAction("request_changes")}
                         disabled={actionLoading}
-                        className="w-full sm:w-auto px-5 py-2.5 rounded-card border border-warning-fill text-warning hover:bg-warning-soft text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                        className="tr-focus w-full sm:w-auto h-10 px-5 rounded-full bg-warning-soft text-warning hover:bg-warning-line text-label font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
                       >
                         <AlertCircle className="w-4 h-4" />
                         <span>{t("trainer_reviews.action_request_changes")}</span>
@@ -752,7 +752,7 @@ export default function TrainerCodeReviewsPage() {
                       <button
                         onClick={() => handleReviewAction("approve")}
                         disabled={actionLoading}
-                        className="w-full sm:w-auto px-6 py-2.5 rounded-card bg-teal hover:bg-teal-hover text-white text-xs font-semibold shadow-pop transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                        className="tr-focus tr-primary w-full sm:w-auto h-10 px-6 rounded-full text-label font-semibold transition-opacity cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
                       >
                         <Check className="w-4 h-4" />
                         <span>Approve review</span>

@@ -6,7 +6,10 @@ import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { useLanguage } from "@/lib/LanguageContext";
 import { ApiError, fetchApi, fetchBlob } from "@/lib/api";
-import { Award, CalendarDays, ShieldAlert } from "lucide-react";
+import { motion } from "motion/react";
+import { Award, CalendarDays, Check, CheckCircle2, FileSearch, ShieldAlert, X } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { BTN, BTN_DANGER, BTN_GHOST, BTN_SOFT, Empty, FIELD, FyCard, Page, Pill, rowV, toneClass, type Tone } from "@/components/trainer/fernly";
 
 interface Item {
   type: "leave" | "lab_access" | "certificate"; id: string; student_id: string; student_name: string; batch: string; status: string;
@@ -57,57 +60,82 @@ export default function ApprovalsPage() {
     catch { setError(t("approvals.load_failed")); }
   };
 
+  const TYPE: Record<Item["type"], { icon: typeof CalendarDays; tone: Tone }> = {
+    leave: { icon: CalendarDays, tone: "info" },
+    certificate: { icon: Award, tone: "success" },
+    lab_access: { icon: ShieldAlert, tone: "warning" },
+  };
+  const statusTone = (st: string): Tone => (st === "approved" ? "success" : st === "denied" || st === "rejected" ? "danger" : "warning");
+
   return (
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("approvals.title")}>
-        <div className="space-y-6 max-w-4xl">
-          <div className="flex gap-2" role="tablist">
-            {["pending", "decided"].map((s) => (
-              <button key={s} type="button" role="tab" aria-selected={status === s} onClick={() => setStatus(s)} data-testid={`tab-${s}`}
-                className={`px-3 py-1.5 rounded-tile text-xs font-semibold ${status === s ? "bg-brand text-white" : "border border-line-strong"}`}>{t(`approvals.tab_${s}`)}</button>
-            ))}
+        <Page className="max-w-5xl">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div role="tablist" aria-label={t("approvals.title")} className="inline-flex gap-1 rounded-full bg-surface p-1 shadow-card">
+              {["pending", "decided"].map((s) => {
+                const on = status === s;
+                return (
+                  <button key={s} type="button" role="tab" aria-selected={on} onClick={() => setStatus(s)} data-testid={`tab-${s}`}
+                    className={cn("tr-focus relative h-9 rounded-full px-4 text-label font-medium transition-colors", on ? "text-[var(--tr-on)]" : "text-muted hover:text-ink")}>
+                    {on && <motion.span layoutId="tr-approvals-tab" aria-hidden className="tr-primary absolute inset-0 rounded-full" transition={{ type: "spring", bounce: 0, duration: 0.4 }} />}
+                    <span className="relative">{t(`approvals.tab_${s}`)}</span>
+                    {on && items && <span className="relative ml-1.5 rounded-full bg-[rgb(255_255_255/0.18)] px-1.5 text-caption">{items.length}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="max-w-xl text-label text-muted">{t("approvals.rule")}</p>
           </div>
-          <p className="text-caption text-muted">{t("approvals.rule")}</p>
-          {error && <p className="text-xs text-red-600" role="alert" data-testid="approvals-error">{error}</p>}
-          {items?.length === 0 && <div className="bg-white rounded-card border border-dashed border-line-strong p-6 text-center text-xs text-muted" data-testid="approvals-empty">{t("approvals.empty")}</div>}
-          <ul className="space-y-2">
-            {items?.map((it) => (
-              <li key={`${it.type}-${it.id}`} className="bg-white rounded-card border border-line p-3 text-xs space-y-1.5" data-testid={`approval-${it.type}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-ink flex items-center gap-1.5">
-                      {it.type === "leave" ? <CalendarDays className="w-3.5 h-3.5 text-brand" /> : it.type === "certificate" ? <Award className="w-3.5 h-3.5 text-success" /> : <ShieldAlert className="w-3.5 h-3.5 text-warning" />}
-                      {t(`approvals.type_${it.type}`)} · {it.student_name} <span className="font-normal text-muted">({it.batch})</span>
-                    </div>
-                    {it.type === "leave" ? (
-                      <div className="text-ink-soft">{it.detail.start_date} → {it.detail.end_date} · {it.detail.reason} · {t("approvals.by")} {it.detail.requested_by}</div>
-                    ) : it.type === "certificate" ? (
-                      <div className="text-ink-soft">
-                        {it.detail.title} · {it.detail.issuer}{it.detail.issued_on ? ` · ${it.detail.issued_on}` : ""}{it.detail.credential_id ? ` · ${it.detail.credential_id}` : ""}
-                        <button type="button" onClick={() => viewProof(it)} data-testid="view-proof" className="ml-2 text-brand font-semibold underline">{t("approvals.view_proof")}</button>
+          {error && <p className="rounded-tile bg-danger-soft px-4 py-2.5 text-label text-danger" role="alert" data-testid="approvals-error">{error}</p>}
+          {items?.length === 0 && <FyCard testId="approvals-empty"><Empty icon={CheckCircle2} title={t("approvals.empty")} /></FyCard>}
+          <ul className="grid gap-3">
+            {items?.map((it, i) => {
+              const ty = TYPE[it.type];
+              const Icon = ty.icon;
+              return (
+                <motion.li key={`${it.type}-${it.id}`} custom={i} variants={rowV} className="rounded-[20px] bg-surface p-4 shadow-card sm:p-5" data-testid={`approval-${it.type}`}>
+                  <div className="flex flex-wrap items-start gap-3.5">
+                    <span aria-hidden className={cn("grid h-11 w-11 flex-none place-items-center rounded-full", toneClass(ty.tone))}><Icon className="h-5 w-5" /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-body font-semibold text-ink">{it.student_name}</span>
+                        <span className="text-label text-muted">{it.batch}</span>
+                        <Pill tone={ty.tone}>{t(`approvals.type_${it.type}`)}</Pill>
                       </div>
-                    ) : (
-                      <div className="text-ink-soft">{it.detail.lab_name} · {it.detail.aup_accepted ? t("approvals.aup_yes") : t("approvals.aup_no")}</div>
-                    )}
-                    {it.decision_note && <div className="text-caption text-muted">{it.decision_note}</div>}
+                      <div className="mt-1 text-label text-ink-soft">
+                        {it.type === "leave" ? (
+                          <>{it.detail.start_date} → {it.detail.end_date} · {it.detail.reason} · {t("approvals.by")} {it.detail.requested_by}</>
+                        ) : it.type === "certificate" ? (
+                          <>
+                            {it.detail.title} · {it.detail.issuer}{it.detail.issued_on ? ` · ${it.detail.issued_on}` : ""}{it.detail.credential_id ? ` · ${it.detail.credential_id}` : ""}
+                            <button type="button" onClick={() => viewProof(it)} data-testid="view-proof" className="tr-focus ml-2 inline-flex items-center gap-1 rounded-full px-2 font-semibold text-[var(--tr-text)] hover:bg-[var(--tr-soft)]"><FileSearch className="h-3.5 w-3.5" />{t("approvals.view_proof")}</button>
+                          </>
+                        ) : (
+                          <>{it.detail.lab_name} · {it.detail.aup_accepted ? t("approvals.aup_yes") : t("approvals.aup_no")}</>
+                        )}
+                      </div>
+                      {it.decision_note && <div className="mt-1 text-caption text-muted">{it.decision_note}</div>}
+                    </div>
+                    <Pill tone={statusTone(it.status)} testId="approval-status">{t(`approvals.status_${it.status}`)}</Pill>
                   </div>
-                  <span className="text-caption font-semibold text-muted" data-testid="approval-status">{t(`approvals.status_${it.status}`)}</span>
-                </div>
-                {it.status === "pending" && (denying === it.id ? (
-                  <div className="flex gap-2">
-                    <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("approvals.note")} data-testid="deny-note" className="flex-1 px-2 py-1 border rounded text-xs" />
-                    <button type="button" disabled={busy} onClick={() => decide(it, "deny")} data-testid="deny-confirm" className="px-2.5 py-1 bg-danger text-white font-semibold rounded">{t("approvals.deny")}</button>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    <button type="button" disabled={busy} onClick={() => decide(it, "approve")} data-testid="approve" className="px-3 py-1 bg-brand text-white font-semibold rounded">{t("approvals.approve")}</button>
-                    <button type="button" disabled={busy} onClick={() => { setDenying(it.id); setNote(""); }} data-testid="deny" className="px-3 py-1 border border-line-strong font-semibold rounded">{t("approvals.deny")}</button>
-                  </div>
-                ))}
-              </li>
-            ))}
+                  {it.status === "pending" && (denying === it.id ? (
+                    <div className="mt-4 flex flex-wrap gap-2 sm:pl-[58px]">
+                      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("approvals.note")} aria-label={t("approvals.note")} data-testid="deny-note" className={cn(FIELD, "min-w-[220px] flex-1")} autoFocus />
+                      <button type="button" disabled={busy} onClick={() => decide(it, "deny")} data-testid="deny-confirm" className={BTN_DANGER}>{t("approvals.deny")}</button>
+                      <button type="button" onClick={() => setDenying(null)} className={BTN_SOFT}><X className="h-4 w-4" /></button>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex flex-wrap gap-2 sm:pl-[58px]">
+                      <button type="button" disabled={busy} onClick={() => decide(it, "approve")} data-testid="approve" className={BTN}><Check className="h-4 w-4" />{t("approvals.approve")}</button>
+                      <button type="button" disabled={busy} onClick={() => { setDenying(it.id); setNote(""); }} data-testid="deny" className={BTN_GHOST}>{t("approvals.deny")}</button>
+                    </div>
+                  ))}
+                </motion.li>
+              );
+            })}
           </ul>
-        </div>
+        </Page>
       </AppShell>
     </RoleGuard>
   );

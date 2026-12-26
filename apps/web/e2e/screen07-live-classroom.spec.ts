@@ -28,6 +28,9 @@ test.describe("Screen 07: Live Classroom (/live/:sessionId)", () => {
     await expect(student.page.getByTestId("participants")).toContainText("Arun Kumar");
     await expect(student.page.getByTestId("participants")).toContainText("Priya R");
     await expect(student.page.getByTestId("attendance-pill")).toBeVisible();
+    // PR 7: students are told the class is recorded, and what is in it; Record is not offered with recording off
+    await expect(student.page.getByTestId("rec-banner")).toContainText("Students are not recorded");
+    await expect(trainer.page.getByTestId("rec-start")).toHaveCount(0);
     await expect(student.page.getByTestId("auto-attendance")).toContainText("Marked present automatically at 45 min (75% of the session)");
 
     // Poll: vote once, then the result locks

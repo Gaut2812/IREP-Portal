@@ -1,0 +1,66 @@
+# IREP media server for real classes: LiveKit on its own VM (never the portal or database host).
+# Plan: docs/plans/LIVEKIT_BUILD_PLAN_v1.2.md PR 5B. Runbook: docs/deploy/LIVEKIT.md "Media server for real classes".
+# Needs a person's review before first use. Run from this folder on the media VM (Linux: host networking):
+#   cp .env.example .env && chmod 600 .env    # fill it in
+#   ./render-config.sh                          # writes rendered/ from templates/
+#   docker compose build && docker compose up -d
+#   docker compose --profile recording up -d   # also the recorder (8 vCPU / 16 GB VM)
+#   ./check.sh
+# Layout follows LiveKit's own generator (github.com/livekit/deploy, generate/): Caddy with the layer-4 module
+# ends TLS on 443 for live.<domain> (-> 7880) and turn.<domain> (-> TURN on 5349).
+name: irep-media
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "5"}
+
+services:
+  caddy:
+    image: irep-caddy-l4:2.11.4
+    build:
+      context: ./caddy
+    command: ["caddy", "run", "--config", "/etc/caddy/caddy.json"]
+    network_mode: host                       # 80 (certificates) and 443 (signalling, TURN over TLS)
+    volumes:
+      - ./rendered/caddy.json:/etc/caddy/caddy.json:ro
+      - caddy_data:/data
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [livekit]
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    command: ["--config", "/etc/livekit.yaml"]
+    network_mode: host                       # media ports 7881/tcp, 3478/udp, 50000-60000/udp; 7880 behind Caddy
+    volumes:
+      - ./rendered/livekit.yaml:/etc/livekit.yaml:ro
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [valkey]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "/etc/valkey/valkey.conf"]
+    network_mode: host                       # listens on 127.0.0.1 only (rendered/valkey.conf), with a password
+    volumes:
+      - ./rendered/valkey.conf:/etc/valkey/valkey.conf:ro
+    restart: unless-stopped
+    logging: *logging
+
+  egress:                                    # the recorder: only with --profile recording
+    image: livekit/egress:v1.15.0
+    profiles: ["recording"]
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+    network_mode: host
+    cap_add: [SYS_ADMIN]                     # Chrome's sandbox (as LiveKit's generator sets it)
+    volumes:
+      - ./rendered/egress.yaml:/etc/egress.yaml:ro
+    cpus: 4                                  # LiveKit: at least 4 CPU and 4 GB per recorder
+    mem_limit: 6g
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [livekit]
+
+volumes:
+  caddy_data:                                # certificates: keep across upgrades

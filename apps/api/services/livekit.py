@@ -3,8 +3,10 @@
 - Join tokens are HS256 JWTs minted here (no network call). The room name carries the
   college id and identity is `users.id`, both from the verified caller, never the client.
 - LiveKit calls POST /webhooks/livekit with a JWT in `Authorization` whose `sha256`
-  claim is the base64 sha256 of the body. participant_joined/left become JoinEvents
-  (source="livekit"), room_finished finalizes attendance (75% rule, L06).
+  claim is the base64 sha256 of the body. participant_joined/left (and connection_aborted,
+  as a leave) become JoinEvents (source="livekit") keyed by the connection's participant sid;
+  room_finished finalizes attendance (75% rule, L06). Only members of the class count
+  (live_class.class_member), so shared-program classes work across colleges.
 - Server calls (end the room, mute, remove, change screen-share permission) go through
   the outbox (rule 3) to LiveKit's RoomService (Twirp over HTTP). Handlers are idempotent.
 """
@@ -27,9 +29,13 @@ from models.schema import JoinEvent, LiveMeeting, SessionItem, User
 from services.outbox import emit, handler as outbox_handler
 
 PROVIDER = "livekit"
+PRESENCE_EVENTS = {"participant_joined": "joined", "participant_left": "left",
+                   "participant_connection_aborted": "left"}     # aborted: that connection is gone
 STUDENT_SOURCES = ["camera", "microphone"]
 SHARE_SOURCES = ["screen_share", "screen_share_audio"]
-MODERATION_ACTIONS = ("mute", "remove", "grant_share", "revoke_share")
+MODERATION_ACTIONS = ("mute", "remove", "grant_share", "revoke_share", "readmit")
+JOIN_TOKEN_TTL = datetime.timedelta(minutes=10)   # only the first connection needs it; LiveKit refreshes it after
+MUTE_MAX_AGE = datetime.timedelta(seconds=30)     # a mute that waited longer (outage, retries) is dropped
 
 
 class LiveKitError(RuntimeError):
@@ -53,17 +59,15 @@ def _jwt(claims: dict, ttl_seconds: int) -> str:
 def join_token(session: SessionItem, meeting: LiveMeeting, user: User, role: str,
                now: Optional[datetime.datetime] = None) -> str:
     """Token for one person in one class. Trainers moderate and share; students get
-    camera and mic, and screen share only when the trainer granted it."""
-    now = now or datetime.datetime.now()
-    end = session.scheduled_end or session.scheduled_start + datetime.timedelta(minutes=session.duration_min)
-    expires = max(end + datetime.timedelta(minutes=30), now + datetime.timedelta(minutes=15))
+    camera and mic, and screen share only when the trainer granted it. It expires after 10 minutes, so a
+    token kept by someone the trainer then removed stops working soon (the webhook removes them meanwhile)."""
     is_trainer = role == "trainer"
     sources = STUDENT_SOURCES + SHARE_SOURCES if is_trainer or user.id in (meeting.share_grants or []) else STUDENT_SOURCES
     video = {"room": meeting.external_meeting_id, "roomJoin": True, "canSubscribe": True, "canPublish": True,
              "canPublishData": True, "canPublishSources": sources, "roomAdmin": is_trainer}
     metadata = {"role": "trainer" if is_trainer else "student", "initials": user.avatar_initials or ""}
     return _jwt({"sub": user.id, "name": user.name, "video": video, "metadata": json.dumps(metadata)},
-                max(60, int((expires - now).total_seconds())))
+                int(JOIN_TOKEN_TTL.total_seconds()))
 
 
 def _admin_token(room: str, *, create: bool = False) -> str:
@@ -111,10 +115,13 @@ def _event_time(payload: dict) -> datetime.datetime:
 def handle_webhook(db: Session, payload: dict) -> dict:
     """Apply one LiveKit webhook. Returns {"session_id", "event", "applied"}; never raises for
     rooms or people we do not know (LiveKit would only retry)."""
-    from services.live_class import finalize_session
+    from services.live_class import class_member, finalize_session
     from services.audit import record_audit
 
     event = payload.get("event") or ""
+    if event.startswith("egress_"):                 # recorder events carry egressInfo.roomName, not room.name
+        from services.recording import handle_egress_webhook
+        return handle_egress_webhook(db, payload)
     room = (payload.get("room") or {}).get("name") or ""
     m = db.execute(select(LiveMeeting).where(LiveMeeting.external_meeting_id == room,
                                              LiveMeeting.provider == PROVIDER)).scalar_one_or_none()
@@ -127,25 +134,30 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     at = _event_time(payload)
     ext_id = (payload.get("id") or "")[:64] or None
 
-    if event in ("participant_joined", "participant_left"):
-        identity = (payload.get("participant") or {}).get("identity") or ""
-        user = db.execute(select(User).where(User.id == identity, User.college_id == s.college_id)).scalar_one_or_none()
+    if event in PRESENCE_EVENTS:
+        participant = payload.get("participant") or {}
+        identity = participant.get("identity") or ""
+        conn = (participant.get("sid") or "")[:64] or None
+        user = class_member(db, s, identity)
         if user is None:
-            return {"session_id": s.id, "event": event, "applied": False}      # not one of this college's users
+            return {"session_id": s.id, "event": event, "applied": False}      # not a member of this class
         if ext_id and db.execute(select(JoinEvent.id).where(JoinEvent.external_id == ext_id)).first():
             return {"session_id": s.id, "event": event, "applied": False}      # retry of an event we already have
-        kind = "joined" if event == "participant_joined" else "left"
+        kind = PRESENCE_EVENTS[event]
         if kind == "joined" and not m.started_at:
             m.started_at = at
-        db.add(JoinEvent(id=f"je_lk_{hashlib.sha1((ext_id or f'{identity}{at}{kind}').encode()).hexdigest()[:24]}",
+        kick = []
+        if event == "participant_joined" and user.id in (m.removed_user_ids or []):
+            kick.append(queue_moderation(db, s, m, user.id, "remove").id)   # joined with a token from before the removal
+        db.add(JoinEvent(id=f"je_lk_{hashlib.sha1((ext_id or f'{identity}{conn}{at}{kind}').encode()).hexdigest()[:24]}",
                          college_id=s.college_id, session_id=s.id, user_id=user.id, event=kind, at=at,
-                         source=PROVIDER, external_id=ext_id))
+                         source=PROVIDER, external_id=ext_id, participant_sid=conn))
         try:
             db.flush()
         except IntegrityError:                                                 # concurrent retry won the race
             db.rollback()
             return {"session_id": s.id, "event": event, "applied": False}
-        return {"session_id": s.id, "event": event, "applied": True}
+        return {"session_id": s.id, "event": event, "applied": True, "kick": kick}
 
     if event == "room_finished":
         # LiveKit closes a room ~20 s after the last person leaves. Before the scheduled end that is a
@@ -203,14 +215,35 @@ def set_room_service_factory(factory) -> None:
     _factory = factory
 
 
-def queue_end_room(db: Session, session: SessionItem, meeting: LiveMeeting) -> None:
-    emit(db, "livekit.end_room", {"room": meeting.external_meeting_id}, college_id=session.college_id,
+def queue_end_room(db: Session, session: SessionItem, meeting: LiveMeeting):
+    return emit(db, "livekit.end_room", {"room": meeting.external_meeting_id}, college_id=session.college_id,
          entity_type="session", entity_id=session.id)
 
 
-def queue_moderation(db: Session, session: SessionItem, meeting: LiveMeeting, user_id: str, action: str) -> None:
-    emit(db, "livekit.moderate", {"room": meeting.external_meeting_id, "identity": user_id, "action": action},
+def queue_moderation(db: Session, session: SessionItem, meeting: LiveMeeting, user_id: str, action: str):
+    return emit(db, "livekit.moderate", {"room": meeting.external_meeting_id, "identity": user_id, "action": action},
          college_id=session.college_id, entity_type="session", entity_id=session.id)
+
+
+def queue_mute_all(db: Session, session: SessionItem, meeting: LiveMeeting, keep: list):
+    """One event for the whole room: the handler lists who is connected and mutes the students' open mics."""
+    return emit(db, "livekit.mute_all", {"room": meeting.external_meeting_id, "keep": sorted(set(keep))},
+                college_id=session.college_id, entity_type="session", entity_id=session.id)
+
+
+def _stale(event) -> bool:
+    return event.created_at is not None and datetime.datetime.utcnow() - event.created_at > MUTE_MAX_AGE
+
+
+def _is_mic(track: dict) -> bool:
+    return track.get("source") in ("MICROPHONE", 2) or track.get("type") in ("AUDIO", 0)
+
+
+def _role(participant: dict) -> str:
+    try:
+        return json.loads(participant.get("metadata") or "{}").get("role") or "student"
+    except ValueError:
+        return "student"
 
 
 @outbox_handler("livekit.end_room")
@@ -227,11 +260,28 @@ def _moderate(db: Session, event) -> None:
     if action == "remove":
         svc.call("RemoveParticipant", room, {"room": room, "identity": identity})
     elif action == "mute":
+        if _stale(event):
+            return                                  # muting someone long after the click would surprise them
         info = svc.call("GetParticipant", room, {"room": room, "identity": identity})
         for t in info.get("tracks") or []:
-            if (t.get("source") in ("MICROPHONE", 2) or t.get("type") in ("AUDIO", 0)) and not t.get("muted"):
+            if _is_mic(t) and not t.get("muted"):
                 svc.call("MutePublishedTrack", room, {"room": room, "identity": identity, "track_sid": t["sid"], "muted": True})
     elif action in ("grant_share", "revoke_share"):
         sources = ["CAMERA", "MICROPHONE"] + (["SCREEN_SHARE", "SCREEN_SHARE_AUDIO"] if action == "grant_share" else [])
         svc.call("UpdateParticipant", room, {"room": room, "identity": identity, "permission": {
             "can_subscribe": True, "can_publish": True, "can_publish_data": True, "can_publish_sources": sources}})
+
+
+@outbox_handler("livekit.mute_all")
+def _mute_all(db: Session, event) -> None:
+    if _stale(event):
+        return
+    room, keep = event.payload["room"], set(event.payload.get("keep") or [])
+    svc = get_room_service()
+    listing = svc.call("ListParticipants", room, {"room": room})
+    for p in listing.get("participants") or []:
+        if p.get("identity") in keep or _role(p) == "trainer":    # role comes from our own signed token metadata
+            continue
+        for t in p.get("tracks") or []:
+            if _is_mic(t) and not t.get("muted"):
+                svc.call("MutePublishedTrack", room, {"room": room, "identity": p["identity"], "track_sid": t["sid"], "muted": True})

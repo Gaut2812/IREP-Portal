@@ -11,6 +11,7 @@ import { Radio, Play, CheckCircle2, ShieldCheck, AlertCircle, RefreshCw, Bell, X
 interface WeekRow {
   id: string; day: string; time: string; date: string; title: string; type: string; status: string; action: string;
   join_enabled: boolean; recording_id: string | null; reminder_set: boolean;
+  recording_state?: "ready" | "processing" | "failed" | null;   // PR 7
 }
 interface LiveData {
   hero_session: {
@@ -202,6 +203,8 @@ export default function LiveSessionsPage() {
                                 {r.action === "join" && <Link href={`/live/${r.id}`} className="px-3 py-1 bg-teal hover:bg-teal-hover text-white font-semibold text-caption rounded-tile">{t("live_sessions.join")}</Link>}
                                 {r.action === "watch_now" && r.recording_id && <button type="button" disabled={busy === r.recording_id} onClick={() => openRecording(r.recording_id!)} className="px-2.5 py-1 border border-red-300 text-red-600 hover:bg-red-50 font-semibold text-caption rounded-tile">{t("live_sessions.watch_now")}</button>}
                                 {r.action === "recording" && r.recording_id && <button type="button" disabled={busy === r.recording_id} onClick={() => openRecording(r.recording_id!)} className="px-2.5 py-1 border border-brand text-brand hover:bg-brand-soft font-semibold text-caption rounded-tile">{t("live_sessions.recording")}</button>}
+                                {r.action !== "join" && !r.recording_id && r.recording_state === "processing" && <span className="chip-amber text-caption" data-testid={`rec-processing-${r.id}`}>{t("live_sessions.rec_processing")}</span>}
+                                {r.action !== "join" && !r.recording_id && r.recording_state === "failed" && <span className="chip-red text-caption" title={t("live_sessions.rec_failed_hint")} data-testid={`rec-failed-${r.id}`}>{t("live_sessions.rec_failed")}</span>}
                                 {r.action === "remind_me" && (r.reminder_set ? (
                                   <span className="text-caption font-semibold text-success inline-flex items-center gap-1"><Bell className="w-3 h-3" /> {t("live_sessions.reminder_set")}</span>
                                 ) : (

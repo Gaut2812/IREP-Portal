@@ -100,7 +100,7 @@ export default function NotificationCentrePage() {
   const hourSelect = (value: number | null, onChange: (v: number | null) => void, testid: string, label: string) => (
     <label className="text-caption font-semibold text-ink">{label}
       <select value={value === null ? "" : String(value)} data-testid={testid} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
-        className="mt-1 w-full px-2 py-1.5 border border-line rounded-tile text-xs font-normal bg-white">
+        className="mt-1 w-full px-2 py-1.5 border border-line rounded-tile text-xs font-normal bg-surface">
         <option value="">{t("notifications.off")}</option>
         {HOURS.map((h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
       </select>
@@ -120,7 +120,7 @@ export default function NotificationCentrePage() {
           <section className="lg:col-span-2 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <select value={kind} onChange={(e) => setKind(e.target.value)} data-testid="filter-kind" aria-label={t("notifications.filter_kind")}
-                className="px-2.5 py-1.5 border border-line rounded-tile text-xs bg-white">
+                className="px-2.5 py-1.5 border border-line rounded-tile text-xs bg-surface">
                 <option value="">{t("notifications.all_kinds")}</option>
                 {kinds.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
               </select>
@@ -129,7 +129,7 @@ export default function NotificationCentrePage() {
               <button type="button" onClick={markAll} data-testid="page-mark-all" className="ml-auto flex items-center gap-1 text-xs font-semibold text-brand"><CheckCheck className="w-3.5 h-3.5" />{t("notifications.mark_all_read")}</button>
             </div>
             {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
-            <ul className="bg-white rounded-card border border-line divide-y divide-line-soft" data-testid="notification-list">
+            <ul className="bg-surface rounded-card border border-line divide-y divide-line-soft" data-testid="notification-list">
               {items.length === 0 && <li className="p-6 text-center text-xs text-muted flex flex-col items-center gap-1.5"><Inbox className="w-5 h-5 text-subtle" />{t("notifications.empty")}</li>}
               {items.map((it) => {
                 const content = (
@@ -153,7 +153,7 @@ export default function NotificationCentrePage() {
             {next && <button type="button" onClick={more} data-testid="load-more" className="w-full py-2 border border-line-strong rounded-tile text-xs font-semibold">{t("notifications.load_more")}</button>}
           </section>
 
-          <form onSubmit={savePrefs} className="bg-white rounded-card border border-line p-4 space-y-3 h-fit" data-testid="prefs-form">
+          <form onSubmit={savePrefs} className="bg-surface rounded-card border border-line p-4 space-y-3 h-fit" data-testid="prefs-form">
             <h2 className="text-sm font-semibold text-ink flex items-center gap-2"><BellRing className="w-4 h-4 text-brand" />{t("notifications.preferences")}</h2>
             {prefs && (
               <>
@@ -171,7 +171,7 @@ export default function NotificationCentrePage() {
                 </div>
                 {user?.role !== "employer" && <label className="text-caption font-semibold block">{t("notifications.language")}
                   <select value={prefs.language} data-testid="pref-language" onChange={(e) => setPrefs({ ...prefs, language: e.target.value as "en" | "ta" })}
-                    className="mt-1 w-full px-2 py-1.5 border border-line rounded-tile text-xs font-normal bg-white">
+                    className="mt-1 w-full px-2 py-1.5 border border-line rounded-tile text-xs font-normal bg-surface">
                     <option value="en">English</option>
                     <option value="ta">தமிழ்</option>
                   </select>

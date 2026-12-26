@@ -7,7 +7,16 @@ Pilot exception: ALLOW_DEMO_ADAPTERS may name features that are not part of the 
 their demo adapter (judge0 for the Coding Lab, labs for Virtual Labs, study_buddy for the AI
 Study Buddy, live_classes for the in-portal classroom until Teams is consented). Everything that real users rely on (sign-in, email, Teams, the database) stays strict.
 """
+import datetime
 from typing import List
+
+# Class times are stored as naive college-local time (India), so every app process must run on it.
+COLLEGE_TZ = "Asia/Kolkata"
+COLLEGE_UTC_OFFSET = datetime.timedelta(hours=5, minutes=30)
+
+
+def local_utc_offset() -> datetime.timedelta:
+    return datetime.datetime.now().astimezone().utcoffset()
 
 DEMO_FEATURES = {"judge0", "labs", "study_buddy", "live_classes"}
 DEFAULT_JWT_SECRET = "irep_super_secret_jwt_key_2026_antigravity"
@@ -45,6 +54,23 @@ def problems(settings) -> List[str]:
         out.append("FORGE_ADAPTER must be forgejo when the real labs are on (or add labs to ALLOW_DEMO_ADAPTERS).")
     if "study_buddy" not in demo and settings.STUDY_BUDDY_ADAPTER.lower() != "anthropic":
         out.append("STUDY_BUDDY_ADAPTER must be anthropic (or add study_buddy to ALLOW_DEMO_ADAPTERS).")
+
+    # recording (plan v1.2 PR 6): only on LiveKit, with the bucket and the D4 template (trainer and screen only)
+    if settings.LIVE_RECORDING_ENABLED:
+        if settings.LIVE_CLASS_ADAPTER.lower() != "livekit":
+            out.append("LIVE_RECORDING_ENABLED needs LIVE_CLASS_ADAPTER=livekit.")
+        missing = [n for n in ("RECORDING_S3_ENDPOINT", "RECORDING_S3_BUCKET", "RECORDING_S3_ACCESS_KEY",
+                               "RECORDING_S3_SECRET_KEY", "RECORDING_TEMPLATE_URL") if not getattr(settings, n)]
+        if missing:
+            out.append("LIVE_RECORDING_ENABLED needs " + ", ".join(missing) + ".")
+        if settings.RECORDING_S3_ENDPOINT and not settings.RECORDING_S3_ENDPOINT.startswith("https://"):
+            out.append("RECORDING_S3_ENDPOINT must be https:// (playback links go to students' browsers).")
+        if settings.RECORDING_TEMPLATE_URL and not settings.RECORDING_TEMPLATE_URL.startswith("https://"):
+            out.append("RECORDING_TEMPLATE_URL must be https://.")
+
+    # the API runs 2 processes: classroom, chat and board messages must reach sockets on both (plan v1.2 PR 3)
+    if settings.REALTIME_ADAPTER.lower() != "valkey" or not settings.REALTIME_URL:
+        out.append("REALTIME_ADAPTER must be valkey with REALTIME_URL (redis://:<VALKEY_PASSWORD>@valkey:6379/2).")
 
     if settings.GITHUB_WEBHOOK_SECRET in ("", "dev_github_webhook_secret"):
         out.append("GITHUB_WEBHOOK_SECRET must be a new random value (openssl rand -hex 32).")
@@ -94,4 +120,7 @@ def problems(settings) -> List[str]:
         out.append("STORAGE_ADAPTER must be local for now (the S3 adapter is an interface only, see services/storage.py).")
     if settings.OUTBOX_RUNNER != "celery":
         out.append("OUTBOX_RUNNER must be celery (the worker container drains the outbox).")
+    if local_utc_offset() != COLLEGE_UTC_OFFSET:
+        out.append(f"The server clock must be on college time: set TZ={COLLEGE_TZ} for api, worker, beat and migrate, "
+                   "and keep tzdata in the image (class times are stored as local time).")
     return out

@@ -1,0 +1,223 @@
+/*
+ * Trainer portal theme: the Fernly look (components/ui/fernly-project-dashboard.tsx)
+ * applied to the IREP trainer screens.
+ *
+ * Everything is scoped to .irep-trainer (set by TrainerShell), so the student,
+ * college, parent and IREP staff portals keep the standard IREP theme.
+ * The IREP kit (components/ui) reads its colours, radii and shadows from the
+ * @theme tokens in globals.css; re-pointing those tokens here re-themes every
+ * trainer page without editing the pages themselves.
+ */
+
+.irep-trainer {
+  /* accent: Fernly "Forest" unless the trainer picked another (profile menu > Appearance;
+     the root layout copies the saved choice to --tr-accent on <html> before first paint) */
+  --tr-a: var(--tr-accent, #1d7347);
+  --tr-950: color-mix(in srgb, var(--tr-a) 46%, #000);
+  --tr-800: color-mix(in srgb, var(--tr-a) 76%, #000);
+  --tr-700: var(--tr-a);
+  --tr-600: color-mix(in oklab, var(--tr-a) 86%, #fff);
+  --tr-400: color-mix(in oklab, var(--tr-a) 60%, #fff);
+  --tr-100: color-mix(in oklab, var(--tr-a) 13%, #fff);
+  --tr-deep: color-mix(in srgb, var(--tr-950) 55%, #000);
+  --tr-swirl: color-mix(in srgb, var(--tr-400) 22%, transparent);
+  --tr-hatch: #8d9a92;
+  --tr-mint: #eef6f1;        /* text and chips on the dark green cards */
+  --tr-mint-soft: #b9d4c3;
+  --tr-on: #f2f8f4;          /* text on the green buttons */
+  --tr-text: var(--tr-800);  /* accent used as text on cards */
+  --tr-soft: var(--tr-100);  /* light accent tint behind icons and pills */
+  --tr-line: var(--tr-950);  /* outline of ghost buttons and chips */
+  --tr-strong: var(--tr-950); /* the selected bar in charts */
+  --tr-faint: #6c756f;
+  --tr-shadow: 0 1px 2px rgb(19 26 21 / 0.04), 0 8px 24px -12px rgb(19 26 21 / 0.10);
+  --tr-pop: 0 0 0 1px var(--color-line), 0 24px 60px -20px rgb(19 26 21 / 0.35);
+
+  /* IREP tokens, re-pointed for the trainer portal */
+  --color-canvas: #e9ebe9;
+  --color-surface: #fdfdfc;
+  --color-surface-2: #f5f6f5;
+  --color-line: #e3e7e4;
+  --color-line-soft: #eef0ee;
+  --color-line-strong: #cfd6d1;
+  --color-ink: #131a15;
+  --color-ink-soft: #364039;
+  --color-muted: #646d67;
+  --color-subtle: #8d9a92;
+  --color-brand: var(--tr-700);
+  --color-brand-hover: var(--tr-800);
+  --color-brand-soft: var(--tr-soft);
+  --color-brand-line: color-mix(in oklab, var(--tr-a) 35%, #fff);
+  --color-teal: var(--tr-600);
+  --color-teal-hover: var(--tr-700);
+  --color-action: var(--tr-700);
+  --color-action-hover: var(--tr-800);
+  --radius-card: 20px;
+  --radius-tile: 12px;
+  --shadow-card: var(--tr-shadow);
+  --shadow-pop: var(--tr-pop);
+
+  /* the template's font, loaded by TrainerShell.tsx; Tamil glyphs still fall back to Noto */
+  --font-sans: var(--font-jakarta), var(--font-tamil), ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+
+/* ----------------------------------------------------------- dark theme
+ * Set by the trainer in the profile menu (Appearance). The root layout puts
+ * data-tr-dark on <html> before first paint, so pages do not flash light.
+ * Values follow the template's dark palette; status colours are lighter so
+ * text keeps 4.5:1 on the dark cards.
+ */
+:root[data-tr-dark] .irep-trainer {
+  color-scheme: dark;
+  --tr-hatch: #5f6d65;
+  --tr-faint: #8d9891;
+  --tr-text: var(--tr-400);
+  --tr-strong: color-mix(in oklab, var(--tr-400) 38%, #eef4f0);
+  --tr-soft: color-mix(in oklab, var(--tr-a) 24%, #172019);
+  --tr-line: color-mix(in oklab, var(--tr-400) 60%, transparent);
+  --tr-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 30px -16px rgb(0 0 0 / 0.7);
+  --tr-pop: 0 0 0 1px var(--color-line), 0 24px 60px -20px rgb(0 0 0 / 0.8);
+
+  --color-canvas: #0a0e0b;
+  --color-surface: #172019;
+  --color-surface-2: #111712;
+  --color-line: #243029;
+  --color-line-soft: #1c261f;
+  --color-line-strong: #34433a;
+  --color-ink: #e7eee9;
+  --color-ink-soft: #c5cfc8;
+  --color-muted: #9ba69f;
+  --color-subtle: #7f8c84;
+  --color-brand: var(--tr-600);
+  --color-brand-hover: var(--tr-700);
+  --color-brand-line: color-mix(in oklab, var(--tr-a) 45%, #172019);
+
+  --color-success: #7dd3a0;
+  --color-success-soft: rgb(125 211 160 / 0.14);
+  --color-success-faint: rgb(125 211 160 / 0.07);
+  --color-success-line: rgb(125 211 160 / 0.32);
+  --color-warning: #f0b45a;
+  --color-warning-soft: rgb(240 180 90 / 0.14);
+  --color-warning-faint: rgb(240 180 90 / 0.07);
+  --color-warning-line: rgb(240 180 90 / 0.32);
+  --color-danger: #f39191;
+  --color-danger-soft: rgb(243 145 145 / 0.14);
+  --color-danger-faint: rgb(243 145 145 / 0.07);
+  --color-danger-line: rgb(243 145 145 / 0.32);
+  --color-info: #9db3ff;
+  --color-info-soft: rgb(157 179 255 / 0.14);
+  --color-violet: #c7a9ff;
+  --color-violet-soft: rgb(199 169 255 / 0.14);
+}
+
+/* ---------------------------------------------------------------- pieces */
+
+.irep-trainer .tr-focus:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-surface), 0 0 0 5px var(--tr-600); }
+.irep-trainer .tr-focus-in:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--tr-600); }
+.irep-trainer .tr-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--tr-hatch) 55%, transparent) transparent; }
+.irep-trainer .tr-primary { color: var(--tr-on); background: linear-gradient(180deg, var(--tr-700), var(--tr-950)); }
+.irep-trainer .tr-primary:hover { background: linear-gradient(180deg, var(--tr-600), var(--tr-800)); }
+.irep-trainer .tr-ghost { color: var(--color-ink); background: var(--color-surface); box-shadow: inset 0 0 0 1.5px var(--tr-line); }
+.irep-trainer .tr-ghost:hover { background: var(--tr-soft); }
+.irep-trainer .tr-chip { box-shadow: inset 0 0 0 1.5px var(--tr-line); }
+.irep-trainer .tr-chip:hover { background: var(--tr-soft); }
+.irep-trainer .tr-hero {
+  color: #f1f8f3;
+  background: linear-gradient(135deg, var(--tr-800) 0%, var(--tr-950) 100%);
+  box-shadow: 0 14px 30px -16px color-mix(in srgb, var(--tr-950) 70%, transparent);
+}
+.irep-trainer .tr-hero::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(90% 80% at 100% 100%, color-mix(in srgb, var(--tr-400) 28%, transparent), transparent 60%);
+}
+.irep-trainer .tr-swirl { position: relative; isolation: isolate; overflow: hidden; color: #eef6f1; background: var(--tr-deep); }
+.irep-trainer .tr-swirl::before {
+  content: ""; position: absolute; inset: -40%; z-index: -1;
+  background:
+    repeating-radial-gradient(circle at 78% 70%, transparent 0 14px, var(--tr-swirl) 15px 16px),
+    radial-gradient(70% 60% at 85% 85%, var(--tr-700), transparent 70%),
+    radial-gradient(60% 50% at 10% 0%, var(--tr-950), transparent 70%);
+}
+.irep-trainer .tr-hatch {
+  background: repeating-linear-gradient(-45deg, var(--tr-hatch) 0 2.4px, transparent 2.4px 8px);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tr-hatch) 35%, transparent);
+}
+.irep-trainer .tr-sw-hatch {
+  background: repeating-linear-gradient(-45deg, var(--tr-hatch) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tr-hatch) 40%, transparent);
+}
+.irep-trainer .tr-stem::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 10px;
+  transform: translateX(-50%); background: var(--tr-hatch);
+}
+.irep-trainer .tr-agenda { box-shadow: inset 4px 0 0 var(--c, var(--tr-hatch)); }
+.irep-trainer .tr-k-live { --c: var(--tr-600); }
+.irep-trainer .tr-k-next { --c: #3b5bdb; }
+.irep-trainer .tr-k-later { --c: #b06d0a; }
+.irep-trainer .tr-k-done { --c: var(--tr-hatch); }
+
+/* ------------------------------------------------------- calendar (schedule page) */
+
+.irep-trainer .tr-k-class { --c: var(--tr-600); }
+.irep-trainer .tr-k-sub { --c: #3b5bdb; }
+.irep-trainer .tr-k-past { --c: #7a8580; }
+.irep-trainer .tr-k-cancel { --c: #c23b3b; }
+:root[data-tr-dark] .irep-trainer .tr-k-class { --c: var(--tr-400); }
+:root[data-tr-dark] .irep-trainer .tr-k-sub { --c: #9db3ff; }
+:root[data-tr-dark] .irep-trainer .tr-k-past { --c: #9ba69f; }
+:root[data-tr-dark] .irep-trainer .tr-k-cancel { --c: #f39191; }
+.irep-trainer .tr-evt { color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.irep-trainer .tr-dot { background: var(--c); }
+.irep-trainer .tr-cal {
+  display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "month" "agenda" "next" "form" "hist";
+}
+@media (min-width: 768px) {
+  .irep-trainer .tr-cal {
+    gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "month month" "agenda next" "form form" "hist hist";
+  }
+}
+@media (min-width: 1280px) {
+  .irep-trainer .tr-cal {
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-areas: "month agenda" "month next" "form hist";
+  }
+}
+
+/* ------------------------------------------------------- dashboard grid */
+
+.irep-trainer .tr-grid {
+  display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "s1 s2" "s3 s4" "an an" "sc sc" "qa qa" "su su" "pg pg" "lv lv" "ds ds";
+}
+.irep-trainer .tr-side, .irep-trainer .tr-main { display: contents; }
+@media (min-width: 768px) {
+  .irep-trainer .tr-grid { gap: 16px; grid-template-areas: "s1 s2" "s3 s4" "an an" "sc qa" "su su" "pg lv" "ds ds"; align-items: start; }
+}
+@media (min-width: 1280px) {
+  .irep-trainer .tr-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch;
+    grid-template-areas:
+      "s1 s1 s1 s2 s2 s2 s3 s3 s3 s4 s4 s4"
+      "mn mn mn mn mn mn mn mn mn sd sd sd"
+      "ds ds ds ds ds ds ds ds ds ds ds ds";
+  }
+  /* The main column (readiness, schedule, support) and the side column size on their own,
+     so a tall side column never stretches a card into empty space. */
+  .irep-trainer .tr-main {
+    display: grid; grid-area: mn; min-width: 0; gap: 16px; align-self: start;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-template-areas: "an an an an an sc sc sc sc" "su su su su su su su su su";
+  }
+  .irep-trainer .tr-side { display: flex; flex-direction: column; gap: 16px; grid-area: sd; min-width: 0; align-self: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .irep-trainer *, .irep-trainer *::before, .irep-trainer *::after { transition-duration: 0.01ms !important; animation: none !important; }
+}

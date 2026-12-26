@@ -1,0 +1,9 @@
+# Rendered by render-config.sh. LiveKit's room state on this VM only.
+bind 127.0.0.1 ::1
+protected-mode yes
+port 6379
+requirepass ${VALKEY_PASSWORD}
+timeout 0
+tcp-keepalive 300
+save ""
+appendonly no

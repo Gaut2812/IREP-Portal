@@ -1,6 +1,6 @@
-# 07 + 08 Live classroom on open-source video (LiveKit), Teams later
+# 07 + 08 Live classroom on open-source video (LiveKit)
 
-Status: **P1-P3 built** (backend, web stage, moderation; dev infra; tested end to end against a real LiveKit server). P4 production deploy, P5 recording and P6 per-college switch are open. Needs a person's review before merge (new `infra/`, external engine, migration).
+Status: **P1-P3 built** (backend, web stage, moderation; dev infra; tested end to end against a real LiveKit server). P4 production deploy and P5 recording are open; the remaining work is planned in `docs/plans/LIVEKIT_BUILD_PLAN_v1.2.md`, which wins over this spec where they differ. P6 (per-college switch) is dropped (2026-12-22): one platform-wide provider setting, because colleges have no role in the portal. Needs a person's review before merge (new `infra/`, external engine, migration).
 
 Decisions taken: LiveKit; students' camera and mic start off; recording later (P5); media on its own VM.
 
@@ -14,7 +14,7 @@ Today screen 07 has three providers behind `services/live_class.get_live_adapter
 | `bbb` | Signed BigBlueButton URL in an iframe | `create` is never actually called; BBB needs its own heavy Ubuntu host; its UI is not ours (no Tamil, no portal panels) |
 | `teams` | "Join in Teams" in a new tab, Graph attendance report | Waits on the college's M365 consent (`docs/deploy/TEAMS_SETUP.md`) |
 
-We add a fourth, **`livekit`**: real audio, video and screen share **inside** `/live/[sessionId]`, next to the existing poll, Q&A and attendance panels, on free self-hosted software. Teams stays as the target for colleges that have M365; the switch is a config (and later per-college) choice, with no change to screens 08, 09, 10 or the attendance maths.
+We add a fourth, **`livekit`**: real audio, video and screen share **inside** `/live/[sessionId]`, next to the existing poll, Q&A and attendance panels, on free self-hosted software. LiveKit is the chosen engine (2026-12-22); the Teams adapter stays in the code but is no longer the target. The provider is one platform-wide config setting, with no change to screens 08, 09, 10 or the attendance maths.
 
 ## 2. Engine choice
 
@@ -60,6 +60,7 @@ LiveKit wins on the two things this portal cares about: attendance comes back as
    - Resolve the session from the room name and check its `college_id` matches; ignore unknown rooms.
    - Idempotent: LiveKit retries, so store the webhook `id` (new nullable unique `join_events.external_id`) and skip duplicates.
    - `room_finished` sets `ended_at` and calls `finalize_session()`; record `audit live.end` if not already ended by the trainer.
+   - Since PR 1 of the build plan: events pair per connection (`participant_sid`), membership comes from `live_class.class_member` (shared-program classes included), and `live_class.finalize_due` finalizes classes nobody ended (`live.auto_finalize`).
 5. **Presence** (`user_presence`): for `provider == "livekit"` count only `source="livekit"` events, exactly like the Teams branch. 75% rule unchanged.
 6. **Moderation** (trainer only, audited): mute a participant, remove a participant, allow or revoke a student's screen share, end the room for everyone. Each writes state plus an outbox event (`live.moderate`, `live.room_end`); the handler calls LiveKit's RoomService (Twirp over HTTP). Rule 3 forbids calling it inside the request; in development the API dispatcher runs it after commit, so latency is a second at most. *Review point: if worker latency in production is too slow for "mute", consider a narrow after-commit exception like the parent OTP.*
 7. **Recording (phase 2)**: `livekit.egress_start` outbox event on trainer "Record" → Egress room-composite MP4 → upload through `services/storage.get_storage()` → `Recording(status="processing")` then `ready` on `egress_ended`; `size_mb` counts against MoU storage (L36, `services/quotas.py`). Consent: show "This class is recorded" banner to everyone in the room.

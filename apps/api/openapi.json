@@ -7000,6 +7000,191 @@
         }
       }
     },
+    "/api/v1/live/{session_id}/recording/start": {
+      "post": {
+        "tags": [
+          "Live Classroom"
+        ],
+        "summary": "Start Recording",
+        "description": "Record this class (plan v1.2 PR 6): only when the trainer asks (D5), on LiveKit, with room in the college's\nstorage (L36). The recorder is started through the outbox after commit; the REC badge follows its report.",
+        "operationId": "start_recording_api_v1_live__session_id__recording_start_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/{session_id}/recording/stop": {
+      "post": {
+        "tags": [
+          "Live Classroom"
+        ],
+        "summary": "Stop Recording",
+        "operationId": "stop_recording_api_v1_live__session_id__recording_stop_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/trainer/recordings/{recording_id}/url": {
+      "get": {
+        "tags": [
+          "Live Classroom"
+        ],
+        "summary": "Trainer Recording Url",
+        "description": "A 15-minute link to a recording of one of the trainer's own classes.",
+        "operationId": "trainer_recording_url_api_v1_trainer_recordings__recording_id__url_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recording Id"
+            }
+          },
+          {
+            "name": "X-Demo-Role",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-Role"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/trainer/live/sessions": {
       "get": {
         "tags": [
@@ -33504,7 +33689,7 @@
         "properties": {
           "action": {
             "type": "string",
-            "pattern": "^(mute|remove|grant_share|revoke_share)$",
+            "pattern": "^(mute|remove|grant_share|revoke_share|readmit)$",
             "title": "Action"
           }
         },

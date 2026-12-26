@@ -83,35 +83,93 @@ class LocalStorage(Storage):
 
 
 class S3Storage(Storage):
-    """Placeholder for an S3-compatible bucket (E2E object storage, Cloudflare R2, AWS S3).
+    """Any S3-compatible bucket (AWS S3, Oracle Object Storage's S3 API, Cloudflare R2, MinIO in development).
 
-    Not implemented yet, on purpose: the pilot keeps files on local disk. To add it, implement the
-    five methods with boto3 (put_object, get_object, head_object, delete_object, ContentLength),
-    read S3_BUCKET / S3_ENDPOINT_URL / S3_ACCESS_KEY / S3_SECRET_KEY from settings, add boto3 to
-    requirements.txt, and copy the existing files across before switching STORAGE_ADAPTER=s3.
-    Production refuses STORAGE_ADAPTER=s3 until then (core/production.py)."""
+    Used for live-class recordings only (`get_recording_storage()`, plan v1.2 PR 6): the recorder uploads
+    straight to the bucket and the API signs short playback links, so a one-hour video never passes through
+    the API. STORAGE_ADAPTER stays local for every other file (certificates, reports): `get_storage()` still
+    refuses s3 until those files are moved across."""
 
-    def __init__(self, *_, **__):
-        raise NotImplementedError("S3 storage is not implemented yet; keep STORAGE_ADAPTER=local")
+    def __init__(self, *, endpoint: str, bucket: str, region: str, access_key: str, secret_key: str, client=None):
+        if not bucket:
+            raise ValueError("S3 bucket is not set")
+        self.bucket = bucket
+        if client is None:
+            import boto3
+            from botocore.config import Config
+            client = boto3.client("s3", endpoint_url=endpoint or None, region_name=region or None,
+                                  aws_access_key_id=access_key, aws_secret_access_key=secret_key,
+                                  config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                                                connect_timeout=5, read_timeout=30, retries={"max_attempts": 3}))
+        self.client = client
 
-    def put(self, key, data, content_type=None):  # pragma: no cover
-        raise NotImplementedError
+    @staticmethod
+    def _missing(e) -> bool:
+        code = str(getattr(e, "response", {}).get("Error", {}).get("Code", ""))
+        return code in ("404", "NoSuchKey", "NotFound")
 
-    def get(self, key):  # pragma: no cover
-        raise NotImplementedError
+    def put(self, key: str, data: bytes, content_type: Optional[str] = None) -> str:
+        self.client.put_object(Bucket=self.bucket, Key=_check_key(key), Body=data,
+                               ContentType=content_type or self.content_type(key))
+        return key
 
-    def exists(self, key):  # pragma: no cover
-        raise NotImplementedError
+    def get(self, key: str) -> bytes:
+        from botocore.exceptions import ClientError
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=_check_key(key))["Body"].read()
+        except ClientError as e:
+            if self._missing(e):
+                raise FileNotFoundError(key)
+            raise
 
-    def delete(self, key):  # pragma: no cover
-        raise NotImplementedError
+    def exists(self, key: str) -> bool:
+        from botocore.exceptions import ClientError
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=_check_key(key))
+            return True
+        except ClientError as e:
+            if self._missing(e):
+                return False
+            raise
 
-    def size(self, key):  # pragma: no cover
-        raise NotImplementedError
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=_check_key(key))     # no error when already gone
+
+    def size(self, key: str) -> int:
+        from botocore.exceptions import ClientError
+        try:
+            return int(self.client.head_object(Bucket=self.bucket, Key=_check_key(key))["ContentLength"])
+        except ClientError as e:
+            if self._missing(e):
+                raise FileNotFoundError(key)
+            raise
+
+    def signed_url(self, key: str, expires_seconds: int = 900) -> str:
+        """A GET link the browser can seek in (Range requests go to the bucket). Signed offline: no call."""
+        return self.client.generate_presigned_url("get_object", Params={"Bucket": self.bucket, "Key": _check_key(key)},
+                                                  ExpiresIn=int(expires_seconds))
+
+
+_recording_factory = None
+
+
+def get_recording_storage() -> S3Storage:
+    """The recordings bucket (RECORDING_S3_*). Tests swap it with set_recording_storage_factory()."""
+    if _recording_factory:
+        return _recording_factory()
+    from core.config import settings
+    return S3Storage(endpoint=settings.RECORDING_S3_ENDPOINT, bucket=settings.RECORDING_S3_BUCKET,
+                     region=settings.RECORDING_S3_REGION, access_key=settings.RECORDING_S3_ACCESS_KEY,
+                     secret_key=settings.RECORDING_S3_SECRET_KEY)
+
+
+def set_recording_storage_factory(factory) -> None:
+    global _recording_factory
+    _recording_factory = factory
 
 
 def get_storage() -> Storage:
     if os.getenv("STORAGE_ADAPTER", "local").lower() == "s3":
-        return S3Storage()
+        raise NotImplementedError("STORAGE_ADAPTER=s3 is not supported yet: keep local (only recordings use a bucket)")
     default = Path(__file__).resolve().parent.parent / "var" / "storage"
     return LocalStorage(os.getenv("STORAGE_DIR", str(default)))

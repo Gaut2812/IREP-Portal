@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Noto_Sans_Tamil } from "next/font/google";
 import "./globals.css";
 import { LanguageProvider } from "@/lib/LanguageContext";
 import { AuthProvider } from "@/lib/AuthContext";
+import { APPEARANCE_BOOT_SCRIPT } from "@/components/trainer/appearance-boot";
 
 // self-hosted at build time; no request to Google from the browser
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -30,7 +31,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${tamil.variable} ${mono.variable}`}>
+    // suppressHydrationWarning: the boot script below may add the trainer's theme attributes before React loads
+    <html lang="en" className={`${inter.variable} ${tamil.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* trainer theme and accent (components/trainer/appearance.ts), applied before first paint */}
+        <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOT_SCRIPT }} />
+      </head>
       <body className="antialiased font-sans">
         <AuthProvider>
           <LanguageProvider>

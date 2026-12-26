@@ -1280,6 +1280,7 @@ class SupportMessage(TenantModel):
 
 class Recording(TenantModel):
     __tablename__ = "recordings"
+    __table_args__ = (UniqueConstraint("egress_id", name="uq_recordings_egress_id"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("sessions.id"), nullable=True, index=True)
@@ -1291,8 +1292,15 @@ class Recording(TenantModel):
     has_transcript: Mapped[bool] = mapped_column(Boolean, default=False)
     has_summary: Mapped[bool] = mapped_column(Boolean, default=False)
     recorded_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="ready")           # processing, ready, over_quota
+    # starting, recording, processing, ready, failed, over_quota, expired (live recordings: services/recording.py)
+    status: Mapped[str] = mapped_column(String(16), default="ready")
     size_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # counts against the MoU storage_gb (L36)
+    egress_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # LiveKit Egress id (unique)
+    storage: Mapped[str] = mapped_column(String(8), default="local", server_default="local")   # local | s3
+    started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    started_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # users.id of the trainer
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    expires_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)   # RECORDING_RETENTION_DAYS (D6)
 
 
 class SessionReminder(TenantModel):
@@ -1331,7 +1339,7 @@ class LiveMeeting(TenantModel):
     external_meeting_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     ended_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
-    is_recording: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_recording: Mapped[bool] = mapped_column(Boolean, default=False)    # only the recorder's status turns it on
     sharing_user_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     shared_file: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     shared_source: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -1349,6 +1357,8 @@ class LiveMeeting(TenantModel):
     unmatched_attendees: Mapped[list] = mapped_column(JSON, default=list)   # Teams names the trainer must confirm
     # LiveKit: users.id of students the trainer allowed to share their screen in this class
     share_grants: Mapped[list] = mapped_column(JSON, default=list)
+    # LiveKit: users.id the trainer removed from this class; join refuses them until "Let back in"
+    removed_user_ids: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class JoinEvent(TenantModel):
@@ -1361,6 +1371,7 @@ class JoinEvent(TenantModel):
     at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, index=True)
     source: Mapped[str] = mapped_column(String(16), default="portal")            # portal, webhook, click, teams, livekit, openvidu
     external_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # provider webhook id (LiveKit retries)
+    participant_sid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # LiveKit connection: join/leave pair per sid
 
     __table_args__ = (UniqueConstraint("external_id", name="uq_join_events_external_id"),)
 

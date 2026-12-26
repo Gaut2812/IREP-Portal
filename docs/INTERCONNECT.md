@@ -248,6 +248,9 @@ Every approval, release and removal writes an audit entry (48, via `services/aud
 | `lab.extend` (trainer adds time; practice or assessment) | yes | yes | student | 50 → 29 |
 | `lab.stop_by_trainer` | yes | yes | student | 50 → 29 |
 | `lab.view` (start, end) / `lab.view_request` | yes | yes | student | 50 → 29 |
+| `live.recording_start` / `live.recording_stop` (trainer presses Record or Stop; LiveKit, plan v1.2 PR 6-7) | yes | no | — | 07 |
+| `live.recording_ready` (recorder finished and the file fits the college's storage, L36) | no | yes | the batch's students | 07 → 08 |
+| `live.recording_failed` (recorder failed or aborted; also "not kept" when over the storage quota) | no | yes | trainer who started it | 07 |
 | `lab.file_transfer` (names and sizes only) | yes | no | — | 29 |
 
 Event names are derived from the flows in the source document. Confirm any new ones in the PR that adds them.

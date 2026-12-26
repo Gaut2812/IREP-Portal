@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     LIVEKIT_WS_URL: str = os.getenv("LIVEKIT_WS_URL", "ws://localhost:7880")        # as students' browsers reach it (wss:// in production)
     LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "devkey")                  # livekit-server --dev defaults
     LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "irep_dev_livekit_secret_not_for_production")
+    # Live-class recording (plan v1.2 PR 6; decisions D4-D6): off unless a person turns it on. The recorder
+    # (LiveKit Egress on the media VM) uploads to an S3-compatible bucket with keys from its own config; the API
+    # only signs 15-minute playback links. Other files (certificates, reports) stay on STORAGE_ADAPTER.
+    LIVE_RECORDING_ENABLED: bool = os.getenv("LIVE_RECORDING_ENABLED", "false").lower() == "true"
+    RECORDING_TEMPLATE_URL: str = os.getenv("RECORDING_TEMPLATE_URL", "")   # D4 layout: trainer + screen only (PR 7)
+    RECORDING_RETENTION_DAYS: int = int(os.getenv("RECORDING_RETENTION_DAYS", "180"))
+    RECORDING_S3_ENDPOINT: str = os.getenv("RECORDING_S3_ENDPOINT", "")       # e.g. http://localhost:9000 (MinIO)
+    RECORDING_S3_BUCKET: str = os.getenv("RECORDING_S3_BUCKET", "")
+    RECORDING_S3_REGION: str = os.getenv("RECORDING_S3_REGION", "us-east-1")
+    RECORDING_S3_ACCESS_KEY: str = os.getenv("RECORDING_S3_ACCESS_KEY", "")
+    RECORDING_S3_SECRET_KEY: str = os.getenv("RECORDING_S3_SECRET_KEY", "")
     # Microsoft Teams via Graph (LIVE_CLASS_ADAPTER=teams): app-only client credentials.
     # The tenant admin must grant Calendars.ReadWrite, OnlineMeetings.Read.All and
     # OnlineMeetingArtifact.Read.All and set an application access policy (Master Plan).
@@ -76,6 +87,9 @@ class Settings(BaseSettings):
     LAB_APPROVAL_DAYS: int = int(os.getenv("LAB_APPROVAL_DAYS", "30"))                      # Cyber Range access lasts this long
     # Labs v1.5 contract (/api/v1/labs): the only practice limit, and a maintenance notice for the lab pages
     LAB_WEEKLY_PRACTICE_MIN: int = int(os.getenv("LAB_WEEKLY_PRACTICE_MIN", "240"))
+    # Host capacity (demo on one OCI A1: 2 labs, 1 of them Docker & K8s). Live labs on the whole host; 0 = no limit.
+    LAB_MAX_RUNNING: int = int(os.getenv("LAB_MAX_RUNNING", "0"))
+    LAB_MAX_RUNNING_DOCKER: int = int(os.getenv("LAB_MAX_RUNNING_DOCKER", "0"))
     LABS_MAINTENANCE_UNTIL: str = os.getenv("LABS_MAINTENANCE_UNTIL", "")        # ISO time; empty or past = no notice
     LABS_MAINTENANCE_MESSAGE: str = os.getenv("LABS_MAINTENANCE_MESSAGE", "Labs are under maintenance.")
     LAB_METER_URL: str = os.getenv("LAB_METER_URL", "")                                    # cAdvisor on the lab node (S13); empty = off
@@ -160,6 +174,9 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")  # Valkey speaks the Redis protocol
     # Cache for "is this account still active?" (core/active_users.py). Empty: ask the database.
     USER_STATE_CACHE_URL: str = os.getenv("USER_STATE_CACHE_URL", "")
+    # WebSocket fan-out (services/realtime.py): inprocess (one API process) | valkey (production; pub/sub on REALTIME_URL)
+    REALTIME_ADAPTER: str = os.getenv("REALTIME_ADAPTER", "inprocess")
+    REALTIME_URL: str = os.getenv("REALTIME_URL", "")
     # Virus scan of every upload (services/antivirus.py): clamd in production, fake (EICAR only) in development
     AV_ADAPTER: str = os.getenv("AV_ADAPTER", "fake")
     BILLING_GST_PCT: float = float(os.getenv("BILLING_GST_PCT", "18"))     # S16 invoices

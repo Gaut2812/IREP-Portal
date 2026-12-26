@@ -92,6 +92,8 @@ def problems(settings) -> List[str]:
     # files and background work
     if settings.STORAGE_ADAPTER.lower() != "local":
         out.append("STORAGE_ADAPTER must be local for now (the S3 adapter is an interface only, see services/storage.py).")
+    from services import workspace_provider  # Late, because it reads the settings of this module's caller.
+    out += workspace_provider.problems()
     if settings.OUTBOX_RUNNER != "celery":
         out.append("OUTBOX_RUNNER must be celery (the worker container drains the outbox).")
     return out

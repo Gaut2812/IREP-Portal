@@ -112,7 +112,16 @@ def test_cancel_reopens_slot():
     assert client.delete(f"/api/v1/student/bookings/{bid}", headers=PRIYA).status_code == 404
 
 
-def test_scores_appear_only_after_trainer_submits():
+def test_scores_appear_only_after_trainer_submits(monkeypatch):
+    from services import readiness
+    refresh = readiness.refresh_readiness
+    refreshed = []
+
+    def track(db, student):
+        refreshed.append((student.id, refresh(db, student)))
+        return refreshed[-1][1]
+
+    monkeypatch.setattr(readiness, "refresh_readiness", track)
     client.post("/api/v1/student/interview-slots/slot_demo_ai/book", headers=PRIYA)
     db = SessionLocal()
     try:
@@ -123,6 +132,11 @@ def test_scores_appear_only_after_trainer_submits():
         db.close()
     d = client.get("/api/v1/student/interviews", headers=PRIYA).json()
     assert d["latest_interview"]["round_number"] == 2 and len(d["trend"]) == 2
+    booking = d["my_bookings"][0]
+    assert booking["status"] == "Booked" and booking["duration_min"] == 40 and not booking["can_join"]
+    report = f"/api/v1/student/interviews/{iv_id}/report"
+    assert client.get(report, headers=PRIYA).status_code == 404
+    assert client.post(f"/api/v1/interviews/{iv_id}/room", headers=PRIYA).status_code == 409
     bad = client.post(f"/api/v1/trainer/interviews/{iv_id}/submit", json={"scores": {"problem_solving": 5}, "feedback_en": "Short"}, headers=ARUN)
     assert bad.status_code == 422
     assert client.post(f"/api/v1/trainer/interviews/{iv_id}/submit", json={"scores": SCORES, "feedback_en": "Great progress"}, headers=PRIYA).status_code == 403
@@ -134,6 +148,14 @@ def test_scores_appear_only_after_trainer_submits():
     assert d["latest_interview"]["round_number"] == 3 and d["latest_interview"]["overall"] == 4.3
     assert [c["label"] for c in d["latest_interview"]["chips"]] == ["Hire-ready for service roles", "Hire-ready for product roles"]
     assert len(d["trend"]) == 3
+    assert refreshed == [("std_priya_01", True)]
+    assert d["summary"] == {"latest": 4.3, "improvement": 0.5, "completed": 3, "upcoming": 0}
+    assert d["history"][0]["status"] == "Evaluated"
+    assert client.get(report, headers=PRIYA).json() == d["latest_interview"]
+    assert client.get(report, headers=_sneha()).status_code == 404
+    assert client.get(report, headers=ARUN).status_code == 403
+    notices = client.get("/api/v1/notifications", headers=PRIYA).json()["items"]
+    assert any(n["title"] == "Interview #3 feedback is ready" for n in notices)
     assert client.post(f"/api/v1/trainer/interviews/{iv_id}/submit", json={"scores": SCORES, "feedback_en": "again please"}, headers=ARUN).status_code == 409
 
 
@@ -165,3 +187,57 @@ def test_student_booking_notification_uses_english():
         assert booked_ta["body"] == booked_en["body"]
     finally:
         client.delete(f"/api/v1/student/bookings/{bid}", headers=PRIYA)
+
+def test_history_counts_submissions_in_evaluation_order_and_hides_drafts():
+    from models.schema import Student
+    from services.interviews import build_student_interviews
+    now = datetime.datetime.now()
+    with SessionLocal() as db:
+        student = db.get(Student, "std_priya_01")
+        first = db.get(Interview, "iv_priya_1")
+        first.submitted_at = datetime.datetime.utcnow()
+        for seq, status in enumerate(("scheduled", "completed", "no_show", "cancelled")):
+            db.add(Interview(id=f"iv_history_{seq}", college_id=student.college_id, student_id=student.id,
+                             round_number=seq + 3, status=status, overall_score=5, feedback_en="Draft",
+                             scheduled_at=now + datetime.timedelta(days=1 if seq == 0 else -1),
+                             slot_id="past_booking" if seq == 1 else None))
+        db.flush()
+        data = build_student_interviews(db, student, now=now)
+        assert data["summary"] == {"completed": 3, "upcoming": 1, "latest": 3.0, "improvement": -0.8}
+        assert data["my_bookings"][0]["status"] == "Scheduled"
+        assert not data["my_bookings"][0]["can_join"]
+        past = [r for r in data["history"] if r["id"].startswith("iv_history_")]
+        assert {r["status"] for r in past} == {"Evaluation Pending", "No-show", "Cancelled"}
+        assert all(r["overall"] is None and not r["has_report"] for r in past)
+        assert "Draft" not in str(data)
+        first.submitted_at = None
+        db.flush()
+        assert build_student_interviews(db, student)["summary"]["improvement"] is None
+        db.get(Interview, "iv_priya_2").submitted_at = None
+        db.flush()
+        empty = build_student_interviews(db, student)
+        assert empty["summary"]["latest"] is None and not empty["trend"] and empty["latest_interview"] is None
+
+
+def test_overlaps_are_blocked_across_round_types_and_adjacent_times_are_allowed():
+    from fastapi import HTTPException
+    from models.schema import Student
+    from services.interviews import book_slot, build_student_interviews, check_schedule
+    with SessionLocal() as db:
+        student = db.get(Student, "std_priya_01")
+        first = db.get(InterviewSlot, "slot_demo_tech")
+        second = db.get(InterviewSlot, "slot_demo_hr")
+        book_slot(db, student, first.id)
+        second.starts_at = first.starts_at + datetime.timedelta(minutes=first.duration_min - 1)
+        db.flush()
+        view = build_student_interviews(db, student)
+        assert "overlaps" in next(s for s in view["available_slots"] if s["id"] == second.id)["blocked_reason"]
+        with pytest.raises(HTTPException) as booking:
+            book_slot(db, student, second.id)
+        assert booking.value.status_code == 409
+        with pytest.raises(HTTPException) as publishing:
+            check_schedule(db, first.trainer_id, second.starts_at, 30, publishing=True)
+        assert publishing.value.status_code == 409
+        second.starts_at = first.starts_at + datetime.timedelta(minutes=first.duration_min)
+        db.flush()
+        assert book_slot(db, student, second.id).student_id == student.id

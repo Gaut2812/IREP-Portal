@@ -1,0 +1,9 @@
+[Unit]
+Description=IREP preview relay
+After=network.target
+[Service]
+DynamicUser=yes
+ExecStart=/usr/local/bin/irep-agent
+Restart=always
+[Install]
+WantedBy=multi-user.target

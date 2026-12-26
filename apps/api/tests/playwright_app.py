@@ -27,7 +27,7 @@ os.environ.update(DATABASE_URL=f"sqlite:///{target.as_posix()}", JUDGE0_ADAPTER=
 
 from main import app
 from core.database import SessionLocal
-from models.schema import SessionItem
+from models.schema import LabSession, SessionItem
 from routers import student, study_buddy
 from services.judge0_service import Judge0HttpAdapter, MockJudge0Adapter
 from services.study_buddy import FakeBuddyAdapter
@@ -35,6 +35,12 @@ from services.study_buddy import FakeBuddyAdapter
 # A check-in window independent of seed time, class clashes and previous specs.
 with SessionLocal() as db:
     now = datetime.datetime.now()
+    # Keep the running Screen 29 fixture current in this private test copy when the seed is old.
+    notebook = db.get(LabSession, "ls_demo_priya_notebook")
+    if notebook and notebook.status == "running" and notebook.provider == "fake":
+        notebook.started_at = now - datetime.timedelta(minutes=38)
+        notebook.last_active_at = now
+        notebook.expires_at = notebook.started_at + datetime.timedelta(minutes=120)
     db.add(SessionItem(id="pw_attendance", title="Playwright check-in workshop", batch_id="bat_aids_s5_aids",
                        college_id="col_demo_001", session_type="In-lab", scheduled_start=now,
                        scheduled_end=now + datetime.timedelta(hours=1), duration_min=60))
@@ -64,3 +70,15 @@ def execution_fixture():
 student.get_execution_engine = execution_fixture
 study_buddy.provider_configured = contract.get
 study_buddy.get_adapter = FakeBuddyAdapter
+
+# Opt-in only on this isolated, disposable test server. The portal still
+# creates the room, handles signed attendance callbacks and finalizes it.
+if os.environ.get("IREP_PLAYWRIGHT_INTERVIEW_ADAPTER") == "fixture":
+    from core.config import settings
+    from services import openvidu
+    from tests.test_openvidu import FakeMeet
+
+    settings.LIVE_CLASS_ADAPTER = "openvidu"
+    settings.OPENVIDU_MEET_API_KEY = "interview-browser-fixture"
+    settings.OPENVIDU_MEET_PUBLIC_URL = "http://meet.invalid"
+    openvidu.request = FakeMeet()

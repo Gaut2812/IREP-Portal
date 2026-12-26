@@ -37,7 +37,8 @@ class FakeMeet:
         parts = path.strip("/").split("/")
         if method == "POST" and parts == ["rooms"]:
             rid = f"irep-class-{uuid.uuid4().hex[:8]}"
-            self.rooms[rid] = {"members": {}, "anonymous": True, "name": payload["roomName"]}
+            anonymous = any(value["enabled"] for value in payload["access"]["anonymous"].values())
+            self.rooms[rid] = {"members": {}, "anonymous": anonymous, "name": payload["roomName"]}
             return {"roomId": rid, "roomName": payload["roomName"],
                     "access": {"anonymous": {"moderator": {"enabled": True, "url": f"http://meet/room/{rid}?secret=MOD"},
                                              "speaker": {"enabled": True, "url": f"http://meet/room/{rid}?secret=SPK"}}}}
@@ -48,6 +49,9 @@ class FakeMeet:
             if missing_ok:
                 return None
             raise openvidu.OpenViduError("OpenVidu Meet answered 404")
+        if method == "PUT" and parts[2:] == ["status"]:
+            room["status"] = payload["status"]
+            return {}
         if method == "PUT" and parts[2:] == ["access"]:
             room["anonymous"] = any(v["enabled"] for v in payload["access"]["anonymous"].values())
             return {}
@@ -56,6 +60,11 @@ class FakeMeet:
             room["members"][mid] = {"memberId": mid, "name": payload["name"], "baseRole": payload["baseRole"], "type": "identified_guest",
                                     "accessUrl": f"http://localhost:9080/meet/room/{parts[1]}?secret={mid}"}
             return room["members"][mid]
+        if method == "DELETE" and parts[2:3] == ["members"]:
+            removed = room["members"].pop(parts[3], None)
+            if removed is None and not missing_ok:
+                raise openvidu.OpenViduError("404")
+            return None
         if method == "GET" and parts[2:3] == ["members"]:
             m = room["members"].get(parts[3])
             return m if m else (None if missing_ok else (_ for _ in ()).throw(openvidu.OpenViduError("404")))
@@ -230,3 +239,15 @@ def test_production_refuses_the_local_default_key(monkeypatch):
     monkeypatch.setattr(settings, "OPENVIDU_MEET_PUBLIC_URL", "http://meet.local")
     found = " ".join(problems(settings))
     assert "OPENVIDU_MEET_API_KEY" in found and "https://" in found
+
+def test_private_interview_cleanup_closes_room_and_removes_both_members(monkeypatch):
+    from types import SimpleNamespace
+
+    meet = FakeMeet()
+    monkeypatch.setattr(openvidu, "request", meet)
+    meet.rooms["private"] = {"members": {"trainer": {}, "student": {}}}
+    event = SimpleNamespace(payload={"room": "private", "members": ["student", "trainer"]})
+    openvidu._end_meeting(None, event)
+    openvidu._end_meeting(None, event)
+    assert meet.rooms["private"]["status"] == "closed"
+    assert meet.rooms["private"]["members"] == {}

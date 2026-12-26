@@ -222,6 +222,9 @@ def user_presence(db: Session, session: SessionItem, user_id: str, now: datetime
 def finalize_session(db: Session, session: SessionItem, meeting: Optional[LiveMeeting], now: datetime.datetime) -> Dict[str, int]:
     """Meeting ended: compute presence for every student in the batch and upsert
     attendance (Present at >= 75% of scheduled time). Manual overrides win."""
+    if session.interview_id:
+        from services.interview_rooms import finish
+        return finish(db, session, meeting, now)
     from core.security import PLATFORM_TENANT
     from services.training_scope import batch_students
     if session.college_id == PLATFORM_TENANT:
@@ -269,7 +272,7 @@ def ensure_meeting(db: Session, session: SessionItem) -> LiveMeeting:
         adapter = get_live_adapter()
         m = LiveMeeting(id=f"lm_{session.id}"[:64], college_id=session.college_id, session_id=session.id,
                         provider=adapter.name, external_meeting_id=adapter.create_meeting(session), flow_steps=[],
-                        unmatched_attendees=[])
+                        unmatched_attendees=[], is_recording=adapter.name == "fake")
         db.add(m)
         db.flush()
         if adapter.name == "teams":

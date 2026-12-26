@@ -17,7 +17,7 @@ interface Overview {
   ward: { id: string; name: string; semester: number; branch: string; track: string; details: string; batch: string; college: string };
   kpis: {
     readiness_score: number | null; readiness_delta: number; readiness_band: string; readiness_band_label: string;
-    attendance_pct: number; attendance_note: string; attendance_good: boolean; sessions_attended: number; sessions_total: number;
+    attendance_pct: number | null; attendance_note: string; attendance_good: boolean; sessions_attended: number; sessions_total: number;
     problems_solved: number; certifications: number; cert_note: string;
   };
   monthly_card: {
@@ -243,7 +243,7 @@ export default function ParentViewPage() {
               <div className="grid grid-cols-2 gap-3 md:gap-4" data-testid="parent-kpis">
                 <div className={card}>
                   <div className="text-label font-medium text-muted">{t("parent_view.attendance")}</div>
-                  <div className="mt-2 flex flex-wrap items-baseline gap-2"><span className="text-kpi font-semibold text-ink tabular">{k.attendance_pct}%</span><span className={k.attendance_good ? "chip-green" : "chip-amber"}>{k.attendance_note}</span></div>
+                  <div className="mt-2 flex flex-wrap items-baseline gap-2"><span className="text-kpi font-semibold text-ink tabular">{k.attendance_pct == null ? "—" : k.attendance_pct + "%"}</span>{k.attendance_pct != null && <span className={k.attendance_good ? "chip-green" : "chip-amber"}>{k.attendance_note}</span>}</div>
                   <div className="mt-1.5 text-label text-muted">{fill(t("parent_view.sessions"), { a: k.sessions_attended, b: k.sessions_total })}</div>
                 </div>
                 <div className={card}>

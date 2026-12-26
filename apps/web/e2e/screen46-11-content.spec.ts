@@ -30,7 +30,7 @@ test.describe("Screens 46 and 11: content library (/admin/content) and my course
     await student.goto("/student/courses");
     const card = student.getByTestId("course-card").filter({ hasText: title });
     await expect(card).toContainText("0/1");
-    await card.click();
+    await card.getByRole("link", { name: title, exact: true }).click();
     await student.getByRole("button", { name: /Structure a five-minute demo/ }).click();
     await expect(student.getByTestId("lesson-body")).toContainText("Problem, approach");
     await student.getByTestId("lesson-complete").click();
@@ -57,7 +57,7 @@ test.describe("Screens 46 and 11: content library (/admin/content) and my course
     await page.goto("/student/courses");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { level: 1, name: "My courses" })).toBeVisible();
-    await page.getByTestId("course-card").filter({ hasText: "Generative AI foundations" }).click();
+    await page.getByRole("link", { name: "Generative AI foundations", exact: true }).click();
     await expect(page.getByRole("button", { name: /What a language model does/i })).toBeVisible();
   });
 

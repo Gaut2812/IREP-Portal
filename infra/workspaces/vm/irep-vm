@@ -1,0 +1,70 @@
+#!/usr/local/bin/python -I
+"""Run one student's virtual machine with QEMU, as an ordinary user in a locked-down container.
+
+The machine boots from a private copy-on-write disk in the home volume. /workspace is the project volume, shared with
+the guest, so files, ZIP downloads and submissions work as in every other lab. The student is root in the guest only.
+"""
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE = Path("/home/lab/.vm")
+DISK, BASE = STATE / "disk.qcow2", Path("/vm/base.qcow2")
+QMP, KEY = "/tmp/qmp", Path("/tmp/key")
+PORTS = [8888, 18999] + [10000 + p for p in (80, 3000, 5173, 5000, 8000, 8080, 8501, 9001, 9090, 30080)]
+
+
+def main():
+    STATE.mkdir(parents=True, exist_ok=True)
+    version = Path("/vm/id").read_text().strip()
+    used = STATE / "base"
+    if DISK.exists() and (not used.exists() or used.read_text() != version):
+        # A disk only works with the image it was made from. Project files are not on it.
+        print("System image updated. The virtual machine starts with a new system disk.", flush=True)
+        DISK.unlink()
+    if not DISK.exists():
+        subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(BASE), str(DISK), "24G"], check=True)
+        used.write_text(version)
+    KEY.unlink(missing_ok=True)
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "irep", "-f", str(KEY)], check=True)
+    public = Path(f"{KEY}.pub").read_text().split()[1]
+    forwards = "".join(f",hostfwd=tcp:0.0.0.0:{p}-:{p}" for p in PORTS) + ",hostfwd=tcp:127.0.0.1:2222-:22"
+    # cache=unsafe: the guest does not wait until the host's drive has written each flush. On a slow drive loading the
+    # Kubernetes images took minutes. Only a crash of the host itself can damage this disk. Project files are not on it.
+    vm = subprocess.Popen([
+        "qemu-system-x86_64", "-nodefaults", "-no-user-config", "-display", "none", "-machine", "q35,accel=kvm,vmport=off",
+        "-cpu", "host", "-smp", os.environ["VM_CPUS"], "-m", os.environ["VM_MB"],
+        "-kernel", "/vm/vmlinuz", "-append", "root=/dev/vda rw console=ttyS0 quiet systemd.show_status=false net.ifnames=0 irep.key=" + public,
+        "-drive", f"file={DISK},if=none,id=disk,format=qcow2,discard=unmap,detect-zeroes=unmap,cache=unsafe", "-device", "virtio-blk-pci,drive=disk",
+        "-netdev", "user,id=net,hostname=irep-lab" + forwards, "-device", "virtio-net-pci,netdev=net",
+        "-virtfs", "local,path=/workspace,mount_tag=workspace,security_model=mapped-xattr,multidevs=remap",
+        "-device", "virtio-balloon-pci,free-page-reporting=on", "-device", "virtio-rng-pci",
+        "-serial", "stdio", "-qmp", f"unix:{QMP},server=on,wait=off",
+        "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
+    ], stdin=subprocess.DEVNULL)
+
+    def shutdown(*_):
+        """Let the guest write its disk and stop its services before the container ends."""
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(3)
+                s.connect(QMP)
+                s.recv(4096)
+                for command in ("qmp_capabilities", "system_powerdown"):
+                    s.sendall(json.dumps({"execute": command}).encode() + b"\n")
+                    s.recv(4096)
+        except OSError:
+            vm.terminate()
+
+    signal.signal(signal.SIGTERM, shutdown)
+    while (code := vm.poll()) is None:
+        time.sleep(0.2)
+    sys.exit(code)
+
+
+main()

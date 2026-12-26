@@ -13,8 +13,10 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import PLATFORM_TENANT, TokenPayload, require_role
 from core.tenant import get_student_for_user
-from models.schema import Course, Lesson, LessonProgress, NotificationTemplate, Student
+from models.schema import Batch, Course, Lesson, LessonProgress, NotificationTemplate, Student
 from services.audit import record_audit
+from services.cohort_naming import group_names
+from services.training_scope import batch_students
 from services.courses import feed_skill_bar, visible_courses
 from services.readiness import refresh_readiness
 from services.notifications import notify_users
@@ -355,29 +357,27 @@ def _pick(en: Optional[str], ta: Optional[str], lang: str) -> Optional[str]:
 def my_courses(lang: str = "en", current_user: TokenPayload = Depends(STUDENT), db: Session = Depends(get_db)):
     st = get_student_for_user(current_user, db)
     courses = visible_courses(db, st)
-    totals = dict(db.execute(select(Lesson.course_id, func.count(Lesson.id)).where(Lesson.course_id.in_([c.id for c in courses] or ["_"]))
-                             .group_by(Lesson.course_id)).all())
-    done = dict(db.execute(select(Lesson.course_id, func.count(LessonProgress.id)).join(Lesson, Lesson.id == LessonProgress.lesson_id)
-                           .where(LessonProgress.student_id == st.id).group_by(Lesson.course_id)).all())
-    nxt = _next_lessons(db, st, [c.id for c in courses])
+    outlines = {}
+    lessons = db.execute(select(Lesson, LessonProgress.id).outerjoin(LessonProgress, (
+        (LessonProgress.lesson_id == Lesson.id) & (LessonProgress.student_id == st.id)
+    )).where(Lesson.course_id.in_([c.id for c in courses])).order_by(Lesson.position, Lesson.id))
+    for lesson, progress in lessons:
+        outlines.setdefault(lesson.course_id, []).append({
+            "id": lesson.id, "title": _pick(lesson.title_en, lesson.title_ta, lang),
+            "position": lesson.position, "completed": progress is not None,
+        })
+    done = {cid: sum(lesson["completed"] for lesson in outline) for cid, outline in outlines.items()}
     last = _last_course(db, st, [c.id for c in courses])
-    return {"semester": st.semester, "track": st.track, "continue_course_id": last, "courses": [{
+    group = db.scalar(batch_students().with_only_columns(Student.batch_id).where(Student.id == st.id))
+    names = group_names(db, Batch.id == group) if group else {}
+    return {"group": names.get(group), "semester": st.semester, "track": st.track, "continue_course_id": last, "courses": [{
         "id": c.id, "title": _pick(c.title_en, c.title_ta, lang), "track": c.track, "skill_key": c.skill_key,
         "description": _pick(c.description_en, c.description_ta, lang), "thumbnail_url": _signed(c.thumbnail_key),
-        "lessons": totals.get(c.id, 0), "completed": done.get(c.id, 0),
-        "next_lesson": ({"id": nxt[c.id].id, "position": nxt[c.id].position, "title": _pick(nxt[c.id].title_en, nxt[c.id].title_ta, lang)}
-                        if c.id in nxt else None),
-        "pct": round(100 * done.get(c.id, 0) / totals[c.id]) if totals.get(c.id) else 0} for c in courses]}
-
-
-def _next_lessons(db: Session, st: Student, course_ids: list) -> dict:
-    """Per course, the first lesson not done yet: where "Continue" takes the student."""
-    done = set(db.execute(select(LessonProgress.lesson_id).where(LessonProgress.student_id == st.id)).scalars())
-    out = {}
-    for l in db.execute(select(Lesson).where(Lesson.course_id.in_(course_ids or ["_"])).order_by(Lesson.position, Lesson.id)).scalars():
-        if l.id not in done and l.course_id not in out:
-            out[l.course_id] = l
-    return out
+        "outline": outlines.get(c.id, []), "lessons": len(outlines.get(c.id, [])),
+        "completed": done.get(c.id, 0),
+        "next_lesson": next((lesson for lesson in outlines.get(c.id, []) if not lesson["completed"]), None),
+        "pct": round(100 * done[c.id] / len(outlines[c.id])) if c.id in outlines else 0,
+    } for c in courses]}
 
 
 def _last_course(db: Session, st: Student, course_ids: list) -> Optional[str]:

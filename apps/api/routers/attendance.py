@@ -21,7 +21,7 @@ from core.config import settings
 from core.database import get_db
 from core.security import TokenPayload, require_role
 from core.tenant import get_student_for_user, get_trainer_for_user
-from services.training_scope import batch_students, student_batch_content, trainer_session_scope
+from services.training_scope import lock_decision, batch_students, student_batch_content, trainer_session_scope
 from models.schema import Batch, SessionAttendance, SessionItem, Student, User
 from services.audit import record_audit
 
@@ -45,7 +45,8 @@ class CheckinIn(BaseModel):
 # ---- helpers ----
 def _trainer_session(db: Session, user: TokenPayload, session_id: str):
     trainer = get_trainer_for_user(user, db)
-    s = db.scalar(select(SessionItem).where(SessionItem.id == session_id, trainer_session_scope(trainer)))
+    s = db.scalar(select(SessionItem).where(SessionItem.id == session_id, SessionItem.status != "Cancelled",
+                                            SessionItem.interview_id.is_(None), trainer_session_scope(trainer)))
     if s is None:
         raise HTTPException(status_code=404, detail="Session not found in your batches")
     return trainer, s
@@ -66,12 +67,13 @@ def _checkin_open(s: SessionItem, now: datetime.datetime) -> bool:
 
 
 def _counts(db: Session, s: SessionItem) -> dict:
-    total = db.execute(select(func.count(Student.id)).where(Student.batch_id == s.batch_id)).scalar_one() if s.batch_id else 0
+    members = batch_students().with_only_columns(Student.id).where(Student.batch_id == s.batch_id)
+    total = db.scalar(select(func.count()).select_from(members.subquery()))
     rows = dict(db.execute(select(SessionAttendance.status, func.count(SessionAttendance.id))
-                           .where(SessionAttendance.session_id == s.id).group_by(SessionAttendance.status)).all())
+                           .where(SessionAttendance.session_id == s.id, SessionAttendance.student_id.in_(members)).group_by(SessionAttendance.status)).all())
     present = rows.get("Present", 0)
     absent = rows.get("Absent", 0) + rows.get("Partial", 0)
-    return {"students": total, "present": present, "absent": absent, "unmarked": max(0, total - present - absent)}
+    return {"students": total, "present": present, "absent": absent, "unmarked": max(0, total - present - absent - rows.get("Excused", 0))}
 
 
 # ---- trainer ----
@@ -80,10 +82,11 @@ def recent_sessions(days: int = Query(14, ge=1, le=90), current_user: TokenPaylo
     trainer = get_trainer_for_user(current_user, db)
     now = datetime.datetime.now()
     rows = db.execute(select(SessionItem).where(
-        trainer_session_scope(trainer), SessionItem.status != "Cancelled",
+        trainer_session_scope(trainer), SessionItem.status != "Cancelled", SessionItem.interview_id.is_(None),
         SessionItem.scheduled_start >= now - datetime.timedelta(days=days), SessionItem.scheduled_start <= now + datetime.timedelta(days=1))
         .order_by(SessionItem.scheduled_start.desc())).scalars().all()
-    batches = dict(db.execute(select(Batch.id, Batch.short_name).where(Batch.id.in_({s.batch_id for s in rows}))).all())
+    from services.cohort_naming import group_label
+    batches = {b.id: group_label(b) for b in db.scalars(select(Batch).where(Batch.id.in_({s.batch_id for s in rows})))}
     return {"sessions": [{"id": s.id, "title": s.title, "batch": batches.get(s.batch_id), "start": s.scheduled_start.isoformat(),
                           "end": s.scheduled_end.isoformat(), "session_type": s.session_type, "checkin_open": _checkin_open(s, now),
                           "past": s.scheduled_end <= now, **_counts(db, s)} for s in rows]}
@@ -107,9 +110,14 @@ def session_roster(session_id: str, current_user: TokenPayload = Depends(TRAINER
 @router.post("/trainer/attendance/{session_id}/override")
 def override(session_id: str, req: OverrideIn, current_user: TokenPayload = Depends(TRAINER), db: Session = Depends(get_db)):
     trainer, s = _trainer_session(db, current_user, session_id)
+    if len(req.reason.strip()) < 5:
+        raise HTTPException(422, "Enter a reason of at least five characters.")
     st = db.scalar(batch_students().where(Student.id == req.student_id, Student.batch_id == s.batch_id))
     if st is None:
         raise HTTPException(status_code=404, detail="Student not found in this session's batch")
+    lock_decision(db, s)
+    if s.status == "Cancelled" or s.interview_id:
+        raise HTTPException(409, "Attendance is closed for this session.")
     row = db.execute(select(SessionAttendance).where(SessionAttendance.session_id == s.id, SessionAttendance.student_id == st.id)).scalar_one_or_none()
     before = row.status if row else None
     if row is None:
@@ -147,6 +155,9 @@ def student_checkin(req: CheckinIn, current_user: TokenPayload = Depends(STUDENT
     s = next((c for c in candidates if any(hmac.compare_digest(code, _code(c.id, w)) for w in windows)), None)
     if s is None:
         raise HTTPException(status_code=422, detail="That code is not valid for your class right now. Ask your trainer for the current code.")
+    lock_decision(db, s)
+    if s.status == "Cancelled" or s.interview_id:
+        raise HTTPException(409, "Attendance is closed for this session.")
     row = db.execute(select(SessionAttendance).where(SessionAttendance.session_id == s.id, SessionAttendance.student_id == st.id)).scalar_one_or_none()
     if row and row.source == "manual":
         return {"session_id": s.id, "title": s.title, "status": row.status, "checked_in": False,

@@ -7,17 +7,23 @@ import { fetchBlob } from "@/lib/api";
 
 const EVENT = "irep:profile-photo";
 let cache: { userId: string; url: string | null } | null = null;
-let pending: Promise<string | null> | null = null;
+let pending: { userId: string; request: Promise<string | null> } | null = null;
 
 function load(userId: string): Promise<string | null> {
   if (cache?.userId === userId) return Promise.resolve(cache.url);
-  if (!pending) {
-    pending = fetchBlob("/student/profile/photo")
-      .then((b) => URL.createObjectURL(b))
-      .catch(() => null)
-      .then((url) => { cache = { userId, url }; pending = null; return url; });
-  }
-  return pending;
+  if (pending?.userId === userId) return pending.request;
+  const request = fetchBlob("/student/profile/photo?optional=true")
+    .then((blob) => {
+      if (pending?.request !== request) return null;
+      if (cache?.url) URL.revokeObjectURL(cache.url);
+      const url = blob.size ? URL.createObjectURL(blob) : null;
+      cache = { userId, url };
+      return url;
+    })
+    .catch(() => null)
+    .finally(() => { if (pending?.request === request) pending = null; });
+  pending = { userId, request };
+  return request;
 }
 
 export function refreshProfilePhoto() {
@@ -37,5 +43,5 @@ export function useProfilePhoto(userId: string | undefined, enabled: boolean): s
     window.addEventListener(EVENT, get);
     return () => { live = false; window.removeEventListener(EVENT, get); };
   }, [userId, enabled]);
-  return url;
+  return enabled && cache?.userId === userId ? url : null;
 }

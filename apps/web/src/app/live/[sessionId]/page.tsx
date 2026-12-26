@@ -24,6 +24,7 @@ type LkJoin = { ws_url: string; token: string; room: string };
 
 interface LiveState extends Partial<Controls> {
   session_id: string; title: string; subtext: string; trainer: string; role: "student" | "trainer"; provider: string;
+  is_interview?: boolean; recording_consent_required?: boolean;
   meeting: { state: "not_started" | "live" | "ended"; started_at: string | null; ended_at: string | null; is_recording: boolean };
   timer: { elapsed_sec: number; duration_sec: number; label: string };
   schedule: { starts_at: string; ends_at: string; join_window_open: boolean };
@@ -63,6 +64,7 @@ export default function LiveClassroomPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
+  const [consent, setConsent] = useState(false);
   const [joinUrl, setJoinUrl] = useState<string | null>(null);
   const [joinProvider, setJoinProvider] = useState<string | null>(null);
   const [lk, setLk] = useState<LkJoin | null>(null);
@@ -127,7 +129,8 @@ export default function LiveClassroomPage() {
   const join = useCallback(async () => {
     setBusy(true);
     try {
-      const res = await fetchApi<{ join_url: string | null; provider?: string; livekit?: LkJoin }>(`/sessions/${sessionId}/join`, { method: "POST" });
+      const res = await fetchApi<{ join_url: string | null; provider?: string; livekit?: LkJoin }>(
+        `/sessions/${sessionId}/join${consent ? "?recording_consent=true" : ""}`, { method: "POST" });
       setJoined(true);
       setJoinUrl(res.join_url);
       setJoinProvider(res.provider ?? null);
@@ -140,12 +143,12 @@ export default function LiveClassroomPage() {
     } finally {
       setBusy(false);
     }
-  }, [sessionId, load, t]);
+  }, [sessionId, load, t, consent]);
 
   // students drop straight into a live room when they arrive from "Join"
   useEffect(() => {
-    if (!st || autoJoinTried.current || joined) return;
-    if (st.role === "student" && st.meeting.state === "live" && st.can_join) {
+    if (!st || st.recording_consent_required || autoJoinTried.current || joined) return;
+    if (st.can_join && (st.is_interview || (st.role === "student" && st.meeting.state === "live"))) {
       autoJoinTried.current = true;
       join();
     }
@@ -166,7 +169,7 @@ export default function LiveClassroomPage() {
 
   const leave = async () => {
     try { await fetchApi(`/sessions/${sessionId}/leave`, { method: "POST" }); } catch { /* ignore */ }
-    router.push(st?.role === "trainer" ? "/trainer" : "/student/live");
+    router.push(st?.is_interview ? `/${st.role}/interviews` : st?.role === "trainer" ? "/trainer" : "/student/live");
   };
 
 
@@ -184,6 +187,10 @@ export default function LiveClassroomPage() {
         method: "POST",
       });
 
+      if (st?.is_interview) {
+        router.push("/trainer/interviews");
+        return;
+      }
       if (res.attendance.pending) {
         setToast(t("live_class.ended_attendance_pending"));
       } else {
@@ -285,6 +292,55 @@ export default function LiveClassroomPage() {
   const isTrainer = st.role === "trainer";
   const a = st.attendance;
   const startsAt = new Date(st.schedule.starts_at).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const consentField = st.recording_consent_required && <label className="flex items-center gap-2 text-xs text-line">
+    <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+    I consent to this session being recorded and shared with authorized participants.
+  </label>;
+
+  if (st.is_interview) {
+    const ended = st.meeting.state === "ended";
+    const connected = !!(joinUrl || lk);
+    return shell(<>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-soft bg-[#141A29] px-4 py-3">
+        <div className="flex items-center gap-3"><BrandMark className="h-6 w-6" /><h1 className="text-sm font-semibold">Mock Interview</h1></div>
+        <div className="flex items-center gap-3 text-xs text-line">
+          {st.meeting.is_recording && <span className="rounded-full bg-red-950 px-2 py-1 text-red-300">Recording</span>}
+          <span>{ended ? "Ended" : `${st.participant_count} of 2 connected`}</span>
+          <span className="font-mono">{fmt(elapsed)} / {fmt(st.timer.duration_sec)}</span>
+        </div>
+      </header>
+      {ended || !connected ? <div className="flex flex-1 items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-4 rounded-card border border-ink-soft bg-[#141A29] p-6">
+          <h2 className="font-semibold">{ended ? "Interview ended" : "Private interview room"}</h2>
+          <p className="text-xs text-line">Trainer {st.trainer} · {startsAt}</p>
+          {!ended && <>
+            {consentField}
+            <button type="button" disabled={busy || !st.can_join || (!!st.recording_consent_required && !consent)}
+              onClick={join} className="rounded-tile bg-brand px-4 py-2 text-xs font-semibold disabled:opacity-50">
+              {isTrainer ? "Start Interview" : "Join Interview"}
+            </button>
+          </>}
+          <Link href={`/${st.role}/interviews`} className="block text-xs text-line hover:underline">Back to Mock Interviews</Link>
+        </div>
+      </div> : <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex min-h-[500px] flex-1 gap-3">
+          {lk ? <>
+            <LiveKitStage wsUrl={lk.ws_url} token={lk.token} isTrainer={isTrainer} canShare={true}
+              shareGrants={st.share_grants ?? []} t={t} onModerate={moderate} onToast={setToast} onDisconnected={onLkGone} />
+            {st.chat && <aside className="w-72 overflow-y-auto"><LivePanels sessionId={sessionId} isTrainer={isTrainer} t={t} onChange={load}
+              onToast={setToast} c={{ chat: st.chat, pinned: st.pinned || [], hands: [], my_hand: false, reactions: [],
+                reaction_choices: [], spotlight: null, all_participants: st.all_participants || [], participant_count: st.participant_count }} /></aside>}
+          </> : <OpenViduStage roomUrl={joinUrl ?? ""} title="Mock Interview" waitingText="Connecting to the interview…" />}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="rounded-tile border border-ink-soft px-4 py-2 text-xs font-semibold" onClick={leave}>Leave Interview</button>
+          {isTrainer && <button type="button" className="rounded-tile bg-danger px-4 py-2 text-xs font-semibold" disabled={busy}
+            onClick={() => { if (window.confirm("End this interview for both participants?")) void endClass(); }}>End Interview</button>}
+        </div>
+      </div>}
+      {toast && <p role="status" className="fixed bottom-5 left-5 rounded-tile bg-[#141A29] p-3 text-xs">{toast}</p>}
+    </>);
+  }
 
   // Lobby / ended screens
   if (st.meeting.state === "ended" || (!joined && !(isTrainer && live))) {
@@ -304,12 +360,13 @@ export default function LiveClassroomPage() {
             <>
               <div className="text-sm font-semibold">{t("live_class.lobby_title")}</div>
               <p className="text-xs text-line-strong">{live ? "" : isTrainer ? "" : st.can_join ? "" : `${t("live_class.lobby_not_started")} ${fill(t("live_class.lobby_opens"), { t: startsAt })}`}</p>
+              {consentField}
               {isTrainer ? (
-                <button onClick={join} disabled={busy} className="w-full py-3 bg-teal hover:bg-teal-hover text-white font-semibold text-sm rounded-card disabled:opacity-50 flex items-center justify-center gap-2" data-testid="start-class">
+                <button onClick={join} disabled={busy || (!!st.recording_consent_required && !consent)} className="w-full py-3 bg-teal hover:bg-teal-hover text-white font-semibold text-sm rounded-card disabled:opacity-50 flex items-center justify-center gap-2" data-testid="start-class">
                   <Radio className="w-4 h-4" /> {t("live_class.start_class")}
                 </button>
               ) : (
-                <button onClick={join} disabled={busy || !st.can_join} className="w-full py-3 bg-teal hover:bg-teal-hover text-white font-semibold text-sm rounded-card disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2" data-testid="join-now">
+                <button onClick={join} disabled={busy || !st.can_join || (!!st.recording_consent_required && !consent)} className="w-full py-3 bg-teal hover:bg-teal-hover text-white font-semibold text-sm rounded-card disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2" data-testid="join-now">
                   <Radio className="w-4 h-4" /> {t("live_class.join_now")}
                 </button>
               )}
@@ -376,7 +433,8 @@ export default function LiveClassroomPage() {
             ) : st.provider === "openvidu" ? (
               <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center" data-testid="ov-connect-panel">
                 <p className="text-sm text-line font-semibold">{t("live_class.lk_not_connected")}</p>
-                <button onClick={join} disabled={busy || !st.can_join} data-testid="ov-connect"
+                {consentField}
+                <button onClick={join} disabled={busy || !st.can_join || (!!st.recording_consent_required && !consent)} data-testid="ov-connect"
                   className="px-4 py-2.5 bg-teal hover:bg-teal-hover text-white text-xs font-semibold rounded-card disabled:opacity-40">
                   {t("live_class.lk_connect")}
                 </button>

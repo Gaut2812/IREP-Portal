@@ -61,24 +61,30 @@ def streaks(active: Set[datetime.date], today: datetime.date) -> tuple:
     return current, best
 
 
+def solved_count(db: Session, student: Student) -> int:
+    return db.scalar(select(func.count(func.distinct(CodingSubmission.problem_id))).where(
+        CodingSubmission.student_id == student.id, CodingSubmission.status == "Accepted"))
+
+
 def solved_recently(db: Session, student: Student, days: int = 30) -> int:
     since = datetime.datetime.utcnow() - datetime.timedelta(days=days)
-    return db.execute(select(func.count(func.distinct(CodingSubmission.problem_id))).where(
-        CodingSubmission.student_id == student.id, CodingSubmission.status == "Accepted", CodingSubmission.created_at >= since)).scalar_one()
+    first_solves = (select(CodingSubmission.problem_id).where(
+        CodingSubmission.student_id == student.id, CodingSubmission.status == "Accepted")
+        .group_by(CodingSubmission.problem_id).having(func.min(CodingSubmission.created_at) >= since))
+    return db.scalar(select(func.count()).select_from(first_solves.subquery()))
 
 
-def best_streak(db: Session, student: Student) -> int:
-    today = datetime.date.today()
-    _, best = streaks(set(activity_days(db, student, today - datetime.timedelta(days=365))), today)
-    return max(best, student.streak_days or 0)
+def practice_streaks(db: Session, student: Student) -> tuple[int, int]:
+    today = datetime.datetime.utcnow().date()
+    return streaks(set(activity_days(db, student, datetime.date(1970, 1, 1))), today)
 
 
 def build_details(db: Session, student: Student, lang: str = "en") -> dict:
     lg = "ta" if lang == "ta" else "en"
-    today = datetime.date.today()
+    today = datetime.datetime.utcnow().date()
 
     # problems solved, by topic (distinct problems with an accepted submission)
-    rows = db.execute(select(CodingProblem.topic, CodingProblem.title, func.max(CodingSubmission.created_at))
+    rows = db.execute(select(CodingProblem.topic, CodingProblem.title, func.min(CodingSubmission.created_at))
                       .join(CodingSubmission, CodingSubmission.problem_id == CodingProblem.id)
                       .where(CodingSubmission.student_id == student.id, CodingSubmission.status == "Accepted")
                       .group_by(CodingProblem.id, CodingProblem.topic, CodingProblem.title)).all()
@@ -90,7 +96,7 @@ def build_details(db: Session, student: Student, lang: str = "en") -> dict:
     # activity heat map and streaks
     since = today - datetime.timedelta(days=HEATMAP_DAYS - 1)
     days = activity_days(db, student, since)
-    current, best = streaks(set(activity_days(db, student, today - datetime.timedelta(days=365))), today)
+    current, best = practice_streaks(db, student)
 
     # badges: earned first, then locked with how to earn them
     earned = dict(db.execute(select(StudentBadge.badge_id, StudentBadge.earned_on).where(StudentBadge.student_id == student.id)).all())
@@ -99,15 +105,14 @@ def build_details(db: Session, student: Student, lang: str = "en") -> dict:
     skills = db.execute(select(SkillScore).where(SkillScore.student_id == student.id).order_by(SkillScore.sort_order)).scalars().all()
     return {
         "problems": {
-            "total": student.problems_solved, "in_lab": len(rows), "this_month": solved_recently(db, student),
+            "total": len(rows), "in_lab": len(rows), "this_month": solved_recently(db, student),
             "by_topic": [{"topic": t, "solved": n} for t, n in sorted(by_topic.items(), key=lambda x: -x[1])],
             "recent": [{"title": title, "solved_on": at.date().isoformat()} for _, title, at in recent],
         },
         "activity": {
             "days": [{"date": (since + datetime.timedelta(days=i)).isoformat(), "count": days.get(since + datetime.timedelta(days=i), 0)}
                      for i in range(HEATMAP_DAYS)],
-            # the recorded streak also counts practice from before these records; show whichever is longer
-            "current": max(current, student.streak_days or 0), "best": max(best, student.streak_days or 0),
+            "current": current, "best": best,
         },
         "badges": [{"id": b.id, "name": (b.name_ta if lg == "ta" and b.name_ta else b.name_en),
                     "description": (b.description_ta if lg == "ta" and b.description_ta else b.description_en),

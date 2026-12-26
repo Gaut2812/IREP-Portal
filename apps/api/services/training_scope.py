@@ -4,8 +4,8 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from core.security import PLATFORM_TENANT
-from models.schema import Batch, BatchTrainer, ProgramBatch, SessionItem, Student, Trainer, User
+from core.security import PLATFORM_TENANT, TokenPayload
+from models.schema import Batch, BatchTrainer, ProgramBatch, SessionItem, Student, Trainer, User, PullRequest, SprintTask
 
 
 def assigned_batches(trainer: Trainer):
@@ -72,7 +72,7 @@ def student_batch_content(model, student: Student, *, allow_unassigned: bool = F
                       and_(model.college_id == PLATFORM_TENANT, model.batch_id.in_(batch))))
     if allow_unassigned:
         access = or_(access, and_(model.batch_id.is_(None), model.college_id == student.college_id))
-    return access
+    return and_(access, SessionItem.interview_id.is_(None)) if model is SessionItem else access
 
 
 def trainer_session_scope(trainer: Trainer):
@@ -122,3 +122,41 @@ def trainer_flag_scope(trainer: Trainer, *, include_mentor: bool = False):
         assigned = or_(assigned, and_(AtRiskFlag.college_id == trainer.college_id,
                                       AtRiskFlag.mentor_user_id == trainer.user_id))
     return and_(current, assigned)
+
+
+def review_scope(db: Session, user: TokenPayload, pr: PullRequest) -> bool:
+    from services.sprint_board import team_for_user
+    from core.tenant import get_trainer_for_user
+    from models.schema import TeamMember
+    if pr.college_id != user.college_id:
+        return False
+    if pr.task_id:
+        task = db.execute(select(SprintTask).filter_by(id=pr.task_id, college_id=user.college_id)).scalar_one_or_none()
+        if not task:
+            return False
+        if task.team_id:
+            try:
+                team_for_user(db, task.team_id, user)
+                return bool(db.scalar(select(TeamMember.id).filter_by(
+                    team_id=task.team_id, college_id=pr.college_id, student_id=pr.author_id)))
+            except HTTPException as exc:
+                if exc.status_code in (403, 404):
+                    return False
+                raise
+    trainer = get_trainer_for_user(user, db)
+    batches = assigned_batches(trainer).with_only_columns(Batch.id)
+    return db.execute(batch_students().with_only_columns(Student.id).where(
+        Student.id == pr.author_id, Student.college_id == user.college_id,
+        Student.batch_id.in_(batches))).first() is not None
+
+
+def trainer_learners(trainer: Trainer):
+    """Only active learners whose current assignment belongs to this trainer."""
+    return batch_students().where(Student.batch_id.in_(assigned_batches(trainer).with_only_columns(Batch.id)))
+
+
+def lock_decision(db, row):
+    """Serialize competing state transitions and re-read status before side effects."""
+    model = type(row)
+    db.execute(update(model).where(model.id == row.id).values(id=model.id, updated_at=model.updated_at))
+    db.refresh(row)

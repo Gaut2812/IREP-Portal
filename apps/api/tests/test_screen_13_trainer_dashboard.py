@@ -14,7 +14,7 @@ from sqlalchemy import select, func
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import Batch, BatchTrainer, Student, PullRequest, AtRiskFlag, FlagAction, Notification, RulesConfig
+from models.schema import Batch, BatchTrainer, Student, PullRequest, AtRiskFlag, FlagAction, Notification, ReadinessSnapshot, RulesConfig
 from services.at_risk import run_rules, in_quiet_hours
 
 client = TestClient(app)
@@ -48,11 +48,15 @@ def test_dashboard_numbers_match_source_tables():
         ).scalar_one()
         assert d["kpis"]["at_risk_students"]["value"] == flagged
         averages = dict(db.execute(
-            select(Batch.short_name, func.avg(Student.readiness_score)).join(Student, Student.batch_id == Batch.id)
-            .where(Batch.id.in_(batch_ids)).group_by(Batch.short_name)
+            select(roster.c.batch_id, func.avg(roster.c.readiness_score))
+            .where(func.lower(roster.c.readiness_band) != "not evaluated",
+                   select(ReadinessSnapshot.id).where(ReadinessSnapshot.student_id == roster.c.id,
+                                                      ReadinessSnapshot.college_id == roster.c.college_id).exists())
+            .group_by(roster.c.batch_id)
         ).all())
         for row in d["batch_readiness"]:
-            assert row["score"] == round(averages[row["batch"]])
+            score = averages.get(row["batch_id"])
+            assert row["score"] == (round(score) if score is not None else None)
         assert {r["batch_id"] for r in d["batch_readiness"]} == set(batch_ids)
     finally:
         db.close()
@@ -90,7 +94,8 @@ def test_rule_engine_flags_karthik_for_attendance_and_score():
         ).scalars().all()
         reasons = {f.reason_key for f in flags}
         assert {"low_score", "low_attendance"} <= reasons
-        # idempotent: running the rules again opens nothing new
+        # Bring the seeded flags up to date with actual register evidence, then verify idempotency.
+        run_rules(db, "col_demo_001")
         assert run_rules(db, "col_demo_001") == 0
         db.rollback()
     finally:

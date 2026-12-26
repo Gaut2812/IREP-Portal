@@ -12,9 +12,20 @@
 | L33 | 11 → 12 | Course progress feeds the dashboard skill bars | active |
 | L37 | 46 → 22, 24, 44 | Notification templates (S6); problem and question bank (S9, see docs/screens/22-assessments.md) | active |
 
+## Trainer Courses
+
+At `/trainer/courses`, choose an assigned learning group. The optional `batch` and `tab` query parameters retain the selection. The existing `/trainer/courses/library` route opens Content Library directly.
+
+- **Program Syllabus** uses the program's module and topic definitions. When several groups share a program, trainers confirm that an edit or reorder affects all of them. The API checks the program ID and group count before writing. Order numbers must be unique within the parent. The arrows exchange adjacent positions.
+- **Teaching completion** counts each topic once for the selected group. A linked class needs a recorded meeting end or an Attended status. Scheduling a class or reaching its end time alone leaves the topic incomplete. Cancelled classes and interviews are excluded.
+- **Class Recordings** uses OpenVidu when class recording is enabled. A trainer can preview a ready recording and publish it to the group's My Courses page. Withdrawing a recording removes student access and retains viewing progress. Groups without a program can still manage existing academic replays. The provider integration has no manual file upload endpoint.
+- **Content Library** uses the existing trainer course and lesson records. Trainers can associate a draft with a program topic, preview it, download lesson text and publish it to the assigned group. Only the owner can edit or delete their drafts. Published material is read-only.
+
+Migration `0057_curriculum` adds the optional `course_topics` link and unique ordering indexes. It renumbers only lists containing invalid or duplicate positions, retaining IDs and sorting ties by ID. The API tests are in `tests/test_curriculum_workspace.py` and browser coverage is in `e2e/trainer-syllabus.spec.ts`.
+
 ## Ownership and tenancy
 
-- Library content is IREP's. Courses, lessons and templates live in the **platform tenant** (`irep_platform`), and only `irep_admin` writes them.
+- The admin content library belongs to IREP. Courses, lessons and templates live in the **platform tenant** (`irep_platform`), and only `irep_admin` writes them.
 - Students in every college read **published** courses for their semester and track. This is the one place a query reads outside the caller's college, and it's read-only for published content.
 - Progress (`lesson_progress`) belongs to the student's own college, like any student data.
 

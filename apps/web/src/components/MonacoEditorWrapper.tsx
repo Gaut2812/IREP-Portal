@@ -44,7 +44,7 @@ export const MonacoEditorWrapper: React.FC<MonacoEditorWrapperProps> = ({
   const monacoLang = MONACO_LANG_MAP[language] || "python";
 
   return (
-    <div className="w-full h-full min-h-[350px]">
+    <div className="w-full h-full min-w-0 min-h-0">
       <Editor
         height="100%"
         width="100%"

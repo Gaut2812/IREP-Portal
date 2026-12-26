@@ -72,14 +72,27 @@ def ensure_room(db: Session, session: SessionItem, meeting: LiveMeeting) -> str:
     """Create the OpenVidu room on the first join, with the shared anonymous links off."""
     if meeting.external_meeting_id and not meeting.external_meeting_id.startswith(PENDING):
         return meeting.external_meeting_id
-    room = request("POST", "/rooms", {
+    recording = {"enabled": bool(session.record_class)}
+    if session.record_class:
+        recording["autoStart"] = "when_second_participant_joins" if session.interview_id else "when_moderator_joins"
+    config = {
         "roomName": _room_name(session.title),
-        "autoDeletionPolicy": {"withMeeting": "force", "withRecordings": "force"},
-        "config": {"recording": {"enabled": False}},        # recordings are not wired to screen 08 yet
-    })
+        "config": {"recording": recording},
+        "access": {"anonymous": {
+            "moderator": {"enabled": False}, "speaker": {"enabled": False}, "recording": {"enabled": False}}},
+    }
+    if session.interview_id:
+        config["config"]["maxParticipants"] = 2
+    if session.record_class or session.interview_id:
+        permissions = {
+            "recordingList": False, "recordingPlay": False, "recordingDownload": False,
+            "recordingDelete": False, "roomShareAccessLinks": False,
+        }
+        config["roles"] = {role: {"permissions": permissions} for role in ("moderator", "speaker")}
+    if not session.record_class:
+        config["autoDeletionPolicy"] = {"withMeeting": "force", "withRecordings": "force"}
+    room = request("POST", "/rooms", config)
     room_id = room["roomId"]
-    request("PUT", f"/rooms/{room_id}/access", {"access": {"anonymous": {
-        "moderator": {"enabled": False}, "speaker": {"enabled": False}, "recording": {"enabled": False}}}})
     meeting.external_meeting_id = room_id
     db.flush()
     return room_id
@@ -131,7 +144,7 @@ def handle_webhook(db: Session, payload: dict) -> dict:
 
     event = payload.get("event") or ""
     data = payload.get("data") or {}
-    room_id = data.get("roomId") or ""
+    room_id = data.get("roomId") or (data.get("recording") or {}).get("roomId") or ""
     m = db.execute(select(LiveMeeting).where(LiveMeeting.external_meeting_id == room_id,
                                              LiveMeeting.provider == PROVIDER)).scalar_one_or_none() if room_id else None
     if m is None:
@@ -140,6 +153,10 @@ def handle_webhook(db: Session, payload: dict) -> dict:
                                              SessionItem.college_id == m.college_id)).scalar_one_or_none()
     if s is None:
         return {"session_id": None, "event": event, "applied": False}
+
+    from services.provider_recordings import RECORDING_EVENTS, apply_event
+    if event in RECORDING_EVENTS:
+        return {"session_id": s.id, "event": event, "applied": apply_event(db, s, m, event, payload)}
 
     if event in ("participantJoined", "participantLeft"):
         p = data.get("participant") or {}
@@ -174,6 +191,8 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         if not m.ended_at:
             m.ended_at = at
         if not m.finalized:
+            from services.provider_recordings import mark_processing
+            mark_processing(db, s)
             summary = finalize_session(db, s, m, at)
             record_audit(db, None, "live.meeting_ended", "session", s.id, summary, college_id=s.college_id)
         return {"session_id": s.id, "event": event, "applied": True}
@@ -183,8 +202,15 @@ def handle_webhook(db: Session, payload: dict) -> dict:
 
 # ---- ending the class (outbox, rule 3) ----
 def queue_end_meeting(db: Session, session: SessionItem, meeting: LiveMeeting) -> None:
+    from services.provider_recordings import mark_processing
+    mark_processing(db, session)
     if meeting.external_meeting_id and not meeting.external_meeting_id.startswith(PENDING):
-        emit(db, "openvidu.end_meeting", {"room": meeting.external_meeting_id}, college_id=session.college_id,
+        members = list(db.scalars(select(LiveMeetingMember.provider_member_id).where(
+            LiveMeetingMember.meeting_id == meeting.id))) if session.interview_id else []
+        payload = {"room": meeting.external_meeting_id}
+        if members:
+            payload["members"] = members
+        emit(db, "openvidu.end_meeting", payload, college_id=session.college_id,
              entity_type="session", entity_id=session.id)
 
 
@@ -192,3 +218,7 @@ def queue_end_meeting(db: Session, session: SessionItem, meeting: LiveMeeting) -
 def _end_meeting(db: Session, event) -> None:
     """Idempotent: disconnects everyone; a meeting that is already over (404) is done."""
     request("DELETE", f"/meetings/{event.payload['room']}", missing_ok=True)
+    if event.payload.get("members"):
+        request("PUT", f"/rooms/{event.payload['room']}/status", {"status": "closed"}, missing_ok=True)
+    for member_id in event.payload.get("members", []):
+        request("DELETE", f"/rooms/{event.payload['room']}/members/{member_id}", missing_ok=True)

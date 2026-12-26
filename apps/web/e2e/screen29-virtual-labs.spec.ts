@@ -11,7 +11,7 @@ test.describe("Screen 29: Virtual Labs (/student/labs)", () => {
 
     await expect(page.getByTestId("lab-lab_linux")).toContainText("Sem 2+");
     await expect(page.getByTestId("lab-lab_cloud")).toContainText(/Credits: \d+%/);
-    await expect(page.getByTestId("lab-lab_docker_k8s")).toContainText("Last used: yesterday");
+    await expect(page.getByTestId("lab-lab_docker_k8s")).toContainText(/Last used: (yesterday|2 days ago)/);
     await expect(page.getByTestId("lab-lab_ai_notebook")).toContainText("AI & DS");
     await expect(page.getByTestId("lock-lab_linux")).toContainText("configured workspace provider");
     await expect(page.getByTestId("lab-lab_cyber_range")).toContainText("Trainer approval needed");

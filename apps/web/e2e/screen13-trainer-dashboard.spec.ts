@@ -18,8 +18,8 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
     await expect(kpis).toContainText(String(expected.kpis.pending_code_reviews.value));
     await expect(kpis).toContainText(`Parents notified: ${expected.kpis.at_risk_students.parents_notified}`);
 
-    await expect(page.getByText("Batch readiness score")).toBeVisible();
-    await expect(page.getByTestId("batch-readiness-chart")).toContainText("CSE-A");
+    await expect(page.getByText("Learning Group Readiness Score")).toBeVisible();
+    await expect(page.getByTestId("batch-readiness-chart")).toContainText(expected.batch_readiness[0].batch);
 
     const schedule = page.getByTestId("today-schedule");
     await expect(schedule).toContainText("System design basics");
@@ -59,18 +59,30 @@ test.describe("Screen 13: Trainer Dashboard (/trainer)", () => {
     await expect(page.getByTestId("assess-tab-tests")).toHaveAttribute("aria-selected", "true");
   });
 
-  test("the weekly DSA widget opens the trainer's view of a problem, not the student's", async ({ page }) => {
+  test("learning group links open the assigned roster and keep the selected group on reload", async ({ page }) => {
     await loginAs(page, "trainer");
     await page.goto("/trainer");
-    const open = page.getByTestId("trainer-dsa-widget").getByRole("link").first();
-    await expect(open).toHaveAttribute("href", /^\/trainer\/assessments\?problem=/);
+    await expect(page.getByTestId("trainer-dsa-widget")).toHaveCount(0);
+    const group = page.getByTestId("batch-readiness-chart").getByRole("link").first();
+    const href = await group.getAttribute("href");
+    await group.click();
+    await expect(page).toHaveURL(new RegExp(`${href?.replace("?", "\\?")}$`));
+    const selected = page.getByTestId("batch-cards").locator("[aria-pressed=true]");
+    await expect(selected).toHaveCount(1);
+    const groupName = await selected.textContent();
+    await expect(page.getByTestId("roster-table")).toBeVisible();
+    await page.reload();
+    await expect(selected).toHaveText(groupName || "");
+    await page.goto("/trainer");
+    await page.getByTestId("active-batches-link").click();
+    await expect(page.getByRole("heading", { name: "My Learning Groups" })).toBeVisible();
   });
 
   test("trainer dashboard scrolls internally without scrolling the document", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 800 });
     await loginAs(page, "trainer");
     await page.goto("/trainer");
-    await expect(page.getByTestId("trainer-dsa-widget")).toBeVisible();
+    await expect(page.getByTestId("trainer-kpis")).toBeVisible();
     const content = page.getByTestId("app-scroll");
     await expect.poll(() => content.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
     const bar = page.getByTestId("top-bar");

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Container entry point. $1 is "code" (OpenVSCode) or "lab" (JupyterLab).
+set -u
+mkdir -p "$HOME/.cache" "$HOME/.openvscode-server/extensions" "$HOME/.openvscode-server/data/Machine" "$TMPDIR" /tmp/irep-debugpy
+find "$TMPDIR" -mindepth 1 -delete 2>/dev/null
+cd /workspace
+# Older projects linked to the read-only image modules, which made "npm install" impossible.
+if [ -L node_modules ] && [ "$(readlink node_modules)" = /opt/web/node_modules ]; then rm node_modules; fi
+# Each project owns a virtual environment inside its volume, so installed packages persist.
+[ -e .venv ] || { cp -a /opt/venv-template .venv.new && mv .venv.new .venv; }
+[ -e "$HOME/.openvscode-server/extensions/extensions.json" ] || echo '[]' > "$HOME/.openvscode-server/extensions/extensions.json"
+cp /opt/irep/settings.json "$HOME/.openvscode-server/data/Machine/settings.json"
+(while :; do irep-relay; sleep 1; done) >/dev/null 2>&1 &
+if [ "${1:-code}" = lab ]; then
+  exec /workspace/.venv/bin/python -m jupyterlab --no-browser --ip=0.0.0.0 --port=8888 \
+    --ServerApp.root_dir=/workspace --ServerApp.allow_remote_access=True --ServerApp.port_retries=0
+fi
+exec openvscode-server --host 0.0.0.0 --port 8888 --without-connection-token --telemetry-level off --disable-workspace-trust

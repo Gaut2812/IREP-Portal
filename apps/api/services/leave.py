@@ -7,6 +7,7 @@ from typing import Dict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from services.training_scope import student_batch_content
 from models.schema import LeaveRequest, SessionAttendance, SessionItem, Student
 
 
@@ -23,7 +24,7 @@ def apply_approved_leave(db: Session, leave: LeaveRequest, now: datetime.datetim
     start = datetime.datetime.combine(leave.start_date, datetime.time.min)
     end = datetime.datetime.combine(leave.end_date + datetime.timedelta(days=1), datetime.time.min)
     sessions = db.execute(select(SessionItem).where(
-        SessionItem.batch_id == st.batch_id, SessionItem.college_id == st.college_id, SessionItem.status != "Cancelled",
+        student_batch_content(SessionItem, st), SessionItem.status != "Cancelled",
         SessionItem.scheduled_start >= start, SessionItem.scheduled_start < end, SessionItem.scheduled_end <= now)).scalars().all()
     excused = kept = 0
     for s in sessions:
@@ -33,7 +34,7 @@ def apply_approved_leave(db: Session, leave: LeaveRequest, now: datetime.datetim
             kept += 1
             continue
         if row is None:
-            row = SessionAttendance(id=("att_" + s.id + "_" + st.id)[:64], college_id=s.college_id, session_id=s.id,
+            row = SessionAttendance(id=("att_" + s.id + "_" + st.id)[:64], college_id=st.college_id, session_id=s.id,
                                     student_id=st.id, minutes_present=0)
             db.add(row)
         row.status, row.source, row.marked_at = "Excused", "leave", now

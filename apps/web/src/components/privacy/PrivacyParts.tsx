@@ -1,7 +1,7 @@
 "use client";
 
 /** S16 DPDP: the consent rows (with the notice for each purpose) and the self-service data requests,
- *  shared by /parent/consent and /student/privacy. */
+ *  shared by /parent/consent and /student/settings. */
 import React, { useCallback, useEffect, useState } from "react";
 import { useLanguage } from "@/lib/LanguageContext";
 import { ApiError, fetchApi, fetchBlob } from "@/lib/api";

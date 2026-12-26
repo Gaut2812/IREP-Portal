@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import settings
 import core.active_users  # noqa: F401  (clears the "still active?" cache when an account changes)
-from routers import auth, student, trainer, college, parent, live, notifications, admin_jobs, media, projects, interviews, discussions, messages_hub, admin_colleges, audit_consent, college_structure, college_settings, trainer_batches, schedule, attendance, leave_approvals, content_library, events, monthly_cards, support, assessments, labs, study_buddy, certificates, usage, college_messages, surveys, super_admin, drives, placement_readiness, billing, profile
+from routers import auth, student, trainer, college, parent, live, notifications, admin_jobs, media, projects, interviews, discussions, messages_hub, admin_colleges, audit_consent, college_structure, college_settings, trainer_batches, schedule, attendance, leave_approvals, content_library, events, monthly_cards, support, assessments, labs, study_buddy, certificates, usage, college_messages, surveys, super_admin, drives, placement_readiness, billing, profile, syllabus
 
 class _RedactSecrets(logging.Filter):
     """Access logs never show bearer tokens or link signatures (WebSockets pass ?token=, media links ?sig=)."""
@@ -60,8 +60,11 @@ app = FastAPI(
 # CORS middleware for Next.js frontend
 app.add_middleware(
     CORSMiddleware,
-    # development: any origin; production: only the portal itself
-    allow_origins=[settings.PUBLIC_BASE_URL] if settings.ENVIRONMENT.lower() == "production" else ["*"],
+    allow_origins=(
+        [settings.PUBLIC_BASE_URL] if settings.ENVIRONMENT.lower() == "production"
+        else [settings.IREP_PORTAL_ORIGIN] if settings.IREP_PORTAL_ORIGIN
+        else ["*"]
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -69,13 +72,15 @@ app.add_middleware(
 )
 
 # Register routers under /api/v1
-from routers import student_onboarding, recruitment, trainer_courses, training_administration
+from routers import code_reviews, portfolio, student_onboarding, recruitment, trainer_courses, training_administration
 app.include_router(training_administration.router, prefix=settings.API_V1_PREFIX)
 app.include_router(trainer_courses.router, prefix=settings.API_V1_PREFIX)
 app.include_router(recruitment.router, prefix=settings.API_V1_PREFIX)
 app.include_router(student_onboarding.router, prefix=settings.API_V1_PREFIX)
 app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
+app.include_router(portfolio.router, prefix=settings.API_V1_PREFIX)
 app.include_router(student.router, prefix=settings.API_V1_PREFIX)
+app.include_router(code_reviews.router, prefix=settings.API_V1_PREFIX)
 app.include_router(trainer.router, prefix=settings.API_V1_PREFIX)
 app.include_router(college.router, prefix=settings.API_V1_PREFIX)
 app.include_router(parent.router, prefix=settings.API_V1_PREFIX)
@@ -85,6 +90,7 @@ app.include_router(admin_jobs.router, prefix=settings.API_V1_PREFIX)
 app.include_router(media.router)
 app.include_router(projects.router, prefix=settings.API_V1_PREFIX)
 app.include_router(interviews.router, prefix=settings.API_V1_PREFIX)
+app.include_router(syllabus.router, prefix=settings.API_V1_PREFIX)
 app.include_router(discussions.router, prefix=settings.API_V1_PREFIX)
 app.include_router(messages_hub.router, prefix=settings.API_V1_PREFIX)
 app.include_router(admin_colleges.router, prefix=settings.API_V1_PREFIX)
@@ -121,6 +127,27 @@ app.include_router(profile.router, prefix=settings.API_V1_PREFIX)
 
 # Fake lab-agent presets (labs plan v1.6 §5.4): development and test only, never in the API schema
 from core.security import DEMO_AUTH_ENVIRONMENTS  # noqa: E402
+from services import workspace_provider  # noqa: E402
+
+# Virtual Labs with real workspaces: always in development, elsewhere only when WORKSPACES_ENABLED says so
+if workspace_provider.enabled():
+    from fastapi.responses import JSONResponse
+    from routers import virtual_labs  # noqa: E402
+
+    @app.middleware("http")
+    async def block_lab_origins(request, call_next):
+        """Pages that a student's program serves must never call the portal's API with the visitor's browser."""
+        for header in ("origin", "referer"):
+            try:
+                blocked = workspace_provider.is_lab_address(request.headers.get(header, ""))
+            except ValueError:
+                return JSONResponse({"detail": "Invalid origin"}, status_code=403)
+            if blocked:
+                return JSONResponse({"detail": "Workspace origin blocked"}, status_code=403)
+        return await call_next(request)
+
+    app.include_router(virtual_labs.router, prefix=settings.API_V1_PREFIX + "/virtual-labs")
+
 if (settings.ENVIRONMENT or "").strip().lower() in DEMO_AUTH_ENVIRONMENTS:
     from routers import dev_labs  # noqa: E402
     app.include_router(dev_labs.router, prefix=settings.API_V1_PREFIX, include_in_schema=False)

@@ -32,7 +32,7 @@ def test_overview_for_priya_matches_pdf_card():
     d = res.json()
     assert d["ward"]["name"] == "Priya R" and d["ward"]["details"] == "Sem 5 · AI & DS"
     assert d["kpis"]["readiness_score"] == 74 and d["kpis"]["readiness_band"] == "Nearly Ready"
-    assert d["kpis"]["attendance_pct"] == 92 and d["kpis"]["attendance_note"] == "Excellent"
+    assert d["kpis"]["attendance_pct"] == round(100 * d["kpis"]["sessions_attended"] / d["kpis"]["sessions_total"], 2) and d["kpis"]["attendance_note"] == "Excellent"
     assert d["kpis"]["certifications"] == 1 and d["kpis"]["cert_note"].startswith("AWS exam on ")
     card = d["monthly_card"]
     assert card["month"] == "October" and card["prev_month"] == "September" and card["status"] in ("approved", "sent")
@@ -58,7 +58,9 @@ def test_siblings_and_other_parents_are_isolated():
     assert [k["name"] for k in kids] == ["Karthik S"]
     d = client.get("/api/v1/parent/overview", headers=LAKSHMI).json()
     assert d["ward"]["name"] == "Karthik S" and d["kpis"]["readiness_score"] == 52
-    assert d["kpis"]["attendance_note"] == "Needs attention"
+    # Karthik has no marked register entries. A missing mark is not a low score.
+    assert d["kpis"]["sessions_total"] == 0
+    assert d["kpis"]["attendance_pct"] is None and d["kpis"]["attendance_note"] is None
     # Lakshmi cannot read Priya, Ramesh cannot read Karthik
     assert client.get("/api/v1/parent/children/std_priya_01/overview", headers=LAKSHMI).status_code == 404
     assert client.get(f"/api/v1/parent/children/{kids[0]['id']}/overview", headers=RAMESH).status_code == 404

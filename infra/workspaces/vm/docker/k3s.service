@@ -1,0 +1,16 @@
+[Unit]
+Description=Kubernetes (k3s, one node, uses the images you build with Docker)
+Requires=docker.service
+After=docker.service network.target
+[Service]
+Type=notify
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=5s
+ExecStartPre=/bin/bash -c 'docker image inspect rancher/mirrored-pause:3.6 >/dev/null 2>&1 || docker load -q -i /opt/irep/k3s-images.tar.zst'
+ExecStart=/usr/local/bin/k3s server --docker --disable traefik --write-kubeconfig-mode 644
+[Install]
+WantedBy=multi-user.target

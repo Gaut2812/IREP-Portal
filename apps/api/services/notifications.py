@@ -131,9 +131,27 @@ def _deliver_queued_notification(db: Session, event) -> None:
     if n is None or n.delivery_status != "queued":
         return
     user = db.get(User, n.user_id)
-    if user is None:
+    if user is None or not user.is_active:
         n.delivery_status = "failed"
         return
+    # Consent can be withdrawn while a parent alert is waiting in the outbox.
+    if (n.link or "").startswith("/parent/reports?card_id="):
+        from models.schema import MonthlyCard, ParentStudent
+        from services.consent import is_granted
+        card = db.get(MonthlyCard, n.link.split("=", 1)[1])
+        if not card or not is_granted(db, card.student_id, "parent_data_processing") or not db.scalar(
+                select(ParentStudent.id).filter_by(student_id=card.student_id, parent_user_id=user.id,
+                                                   college_id=card.college_id)):
+            n.delivery_status = "suppressed"
+            return
+    if (n.link or "").startswith("/parent/messages?flag_id="):
+        from models.schema import AtRiskFlag, ParentStudent
+        from services.at_risk import can_notify
+        flag = db.get(AtRiskFlag, n.link.split("=", 1)[1])
+        if not flag or not can_notify(db, flag) or not db.scalar(select(ParentStudent.id).filter_by(
+                student_id=flag.student_id, parent_user_id=user.id, college_id=flag.college_id)):
+            n.delivery_status = "suppressed"
+            return
     # the user's language when a translation exists; raises on gateway errors -> retried
     ta = (user.language_pref or "en") == "ta"
     title = n.title_ta if ta and n.title_ta else n.title_en

@@ -1,0 +1,167 @@
+#!/usr/local/bin/python -I
+"""Run one workspace file for real, attached to the caller's terminal.
+
+Used by the editor's Run button and available in every terminal:
+    irep-run path/to/file [arguments...]
+"""
+import hashlib
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path("/workspace")
+C_LIKE = {".c": "gcc", ".cpp": "g++", ".cc": "g++", ".cxx": "g++"}
+SUPPORTED = "Python, JavaScript, TypeScript, C, C++, Java, HTML, SQL (SQLite) and Shell"
+MAIN = re.compile(r"\bmain\s*\(")
+
+
+def say(text, color="2"):
+    print(f"\x1b[{color}m{text}\x1b[0m", file=sys.stderr, flush=True)
+
+
+def need(tool):
+    if not shutil.which(tool):
+        say(f"Missing runtime: '{tool}' is not installed in this workspace image.", "31")
+        raise SystemExit(127)
+    return tool
+
+
+def build_dir(file):
+    out = Path.home() / ".cache/irep-run" / hashlib.sha256(str(file).encode()).hexdigest()[:16]
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    return out
+
+
+def compile_step(cmd):
+    code = subprocess.run(cmd).returncode
+    if code:
+        say(f"[compilation failed with code {code}]", "31")
+        raise SystemExit(code)
+
+
+def python_command(file, env):
+    exe = os.environ.get("IREP_PYTHON") or "python"
+    if not shutil.which(exe):
+        say(f"Selected interpreter '{exe}' does not exist. Choose another with 'Python: Select Interpreter'.", "31")
+        raise SystemExit(127)
+    paths = [str(ROOT), str(file.parent)] + [p for p in [env.get("PYTHONPATH")] if p]
+    env["PYTHONPATH"] = ":".join(dict.fromkeys(paths))
+    # A file inside a package runs as a module so that relative imports work.
+    top = file.parent
+    while (top / "__init__.py").exists() and top != ROOT:
+        top = top.parent
+    if top != file.parent and all(p.isidentifier() for p in file.relative_to(top).with_suffix("").parts):
+        env["PYTHONPATH"] = f"{top}:{env['PYTHONPATH']}"
+        return [exe, "-u", "-m", ".".join(file.relative_to(top).with_suffix("").parts)]
+    return [exe, "-u", str(file)]
+
+
+def java_command(file):
+    need("javac")
+    source = file.read_text(errors="replace")
+    package = re.search(r"^\s*package\s+([\w.]+)\s*;", source, re.M)
+    base = file.parent
+    if package:
+        parts = package[1].split(".")
+        if list(file.parent.parts[-len(parts):]) == parts:
+            base = file.parents[len(parts)]
+    names = re.findall(r"\b(?:class|record|enum|interface)\s+(\w+)", source)
+    name = file.stem if file.stem in names or not names else names[0]
+    out = build_dir(file)
+    compile_step(["javac", "-encoding", "UTF-8", "-d", str(out), "-sourcepath", str(base), str(file)])
+    return ["java", "-XX:+UseSerialGC", "-cp", f"{out}:{base}", (package[1] + "." if package else "") + name]
+
+
+def c_command(file):
+    compiler = need(C_LIKE[file.suffix.lower()])
+    # Helper files next to the program are linked in, other programs are not.
+    helpers = [f for f in sorted(file.parent.iterdir())
+               if f != file and f.suffix.lower() == file.suffix.lower() and not MAIN.search(f.read_text(errors="replace"))]
+    target = build_dir(file) / file.stem
+    compile_step([compiler, "-g", "-Wall", "-o", str(target), str(file), *map(str, helpers), "-lm", "-pthread"])
+    return [str(target)]
+
+
+def command(file, env):
+    kind = file.suffix.lower()
+    if kind == ".py":
+        return python_command(file, env), None
+    if kind in (".js", ".mjs", ".cjs"):
+        return [need("node"), str(file)], None
+    if kind in (".ts", ".mts", ".cts"):
+        return [need("tsx"), str(file)], None
+    if kind == ".java":
+        return java_command(file), None
+    if kind in C_LIKE:
+        return c_command(file), None
+    if kind in (".sh", ".bash"):
+        return [need("bash"), str(file)], None
+    if kind == ".sql":
+        say("SQLite database: /workspace/database.sqlite")
+        return [need("sqlite3"), "-bail", "-header", "-column", str(ROOT / "database.sqlite")], file.open("rb")
+    if kind in (".html", ".htm"):
+        port = os.environ.get("PORT", "3000")
+        say(f"Serving {file.parent} on port {port}. Click Preview in the IREP bar to open it. Stop with Ctrl+C.", "36")
+        return ["/usr/local/bin/python", "-m", "http.server", port, "--bind", "127.0.0.1", "-d", str(file.parent)], None
+    say(f"No runtime is configured for '{file.name}'. Run supports {SUPPORTED}.", "31")
+    raise SystemExit(127)
+
+
+def oom_kills():
+    try:
+        return int(re.search(r"^oom_kill (\d+)", Path("/sys/fs/cgroup/memory.events").read_text(), re.M)[1])
+    except (OSError, TypeError):
+        return 0
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--args"]:  # The editor passes arguments as one shell-style string.
+        args = args[2:] + shlex.split(args[1])
+    if not args:
+        say("Usage: irep-run FILE [ARGUMENTS...]")
+        raise SystemExit(2)
+    file = Path(args[0]).resolve()
+    if not file.is_file():
+        say(f"File not found: {args[0]}", "31")
+        raise SystemExit(2)
+    env = dict(os.environ)
+    cmd, stdin = command(file, env)
+    before, start = oom_kills(), time.monotonic()
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the program, we report its result.
+    child = subprocess.Popen(cmd + args[1:], stdin=stdin, env=env,
+                             preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    def terminate(*_):
+        """Stop button or closed terminal: end the program and everything it started."""
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        group = os.getpgrp() == os.getpid()
+        (os.killpg(0, signal.SIGTERM) if group else child.terminate())
+        try:
+            child.wait(1.5)
+        except subprocess.TimeoutExpired:
+            pass
+        (os.killpg(0, signal.SIGKILL) if group else child.kill())
+
+    signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGHUP, terminate)
+    code = child.wait()
+    took = f"{time.monotonic() - start:.2f} s"
+    if code < 0:
+        name = signal.Signals(-code).name
+        why = " (memory limit reached)" if oom_kills() > before else ""
+        say(f"\n[{file.name} stopped by {name}{why} after {took}]", "33")
+        raise SystemExit(128 - code)
+    say(f"\n[{file.name} exited with code {code} in {took}]", "31" if code else "32")
+    raise SystemExit(code)
+
+
+main()

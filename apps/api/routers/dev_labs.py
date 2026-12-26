@@ -7,6 +7,7 @@ own preset; staff and trainers may set one for a student of their college (Playw
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from core.config import settings
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,10 +16,14 @@ from core.database import get_db
 from core.security import TokenPayload, get_current_user
 from core.tenant import get_student_for_user
 from models.schema import Student
+from routers import virtual_labs
 from services.lab_agent import LabsUnavailable, get_lab_agent
 from services.lab_agent_fake.presets import PRESETS
 
 router = APIRouter(prefix="/dev/labs", tags=["Dev: labs"])
+
+
+router.include_router(virtual_labs.router)  # The path from before /virtual-labs. Development tools use it.
 
 
 class PresetIn(BaseModel):

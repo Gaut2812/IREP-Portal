@@ -1,0 +1,14 @@
+#!/bin/bash
+# The student's own PostgreSQL and MariaDB, on loopback only. Their data is in the home volume.
+export PATH=$PATH:/usr/sbin
+bin=$(echo /usr/lib/postgresql/*/bin)
+[ -e ~/postgres/PG_VERSION ] || { rm -rf ~/postgres.new; $bin/initdb -D ~/postgres.new -U student -A trust -E UTF8 --locale=C.UTF-8 && mv ~/postgres.new ~/postgres; }
+[ -d ~/mysql/mysql ] || { rm -rf ~/mysql.new; mariadb-install-db --no-defaults --datadir="$HOME/mysql.new" --auth-root-authentication-method=normal --skip-test-db && mv ~/mysql.new ~/mysql; }
+rm -f ~/postgres/postmaster.pid
+stopping=
+trap 'stopping=1; pkill -INT -x postgres; pkill -TERM -x mariadbd' TERM
+(until [ -e /tmp/stop ]; do $bin/postgres -D ~/postgres -k /tmp -c listen_addresses=127.0.0.1 -c shared_buffers=64MB -c max_connections=30; sleep 1; done) &
+(until [ -e /tmp/stop ]; do mariadbd --no-defaults --datadir="$HOME/mysql" --socket=/tmp/mysql.sock --bind-address=127.0.0.1 --innodb-buffer-pool-size=64M --performance-schema=off --max-connections=30; sleep 1; done) &
+while [ -z "$stopping" ]; do wait -n; sleep 0.2; done
+touch /tmp/stop
+for _ in $(seq 40); do pgrep -x 'postgres|mariadbd' >/dev/null || exit 0; sleep 0.2; done

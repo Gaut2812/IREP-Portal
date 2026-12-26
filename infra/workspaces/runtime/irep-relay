@@ -1,0 +1,42 @@
+#!/usr/local/bin/python -I
+"""Let the preview gateway reach apps that listen on loopback only (the default for Flask, Vite, uvicorn).
+
+Port P inside the workspace is offered to the private network as P + 10000. Only the gateway is on that network.
+"""
+import asyncio
+
+PORTS = (3000, 5173, 5000, 8000, 8080, 8501)
+
+
+async def copy(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    finally:
+        writer.close()
+
+
+def handler(port):
+    async def handle(reader, writer):
+        for host in ("127.0.0.1", "::1"):
+            try:
+                up_reader, up_writer = await asyncio.open_connection(host, port)
+                break
+            except OSError:
+                continue
+        else:
+            writer.close()
+            return
+        await asyncio.gather(copy(reader, up_writer), copy(up_reader, writer))
+    return handle
+
+
+async def main():
+    servers = [await asyncio.start_server(handler(p), "0.0.0.0", p + 10000) for p in PORTS]
+    await asyncio.gather(*(s.serve_forever() for s in servers))
+
+
+asyncio.run(main())

@@ -58,7 +58,13 @@ def test_catalog_matches_pdf5_state():
     assert [l["name"] for l in d["labs"]] == ["Linux Sandbox", "Docker & Kubernetes Lab", "Cloud Sandbox", "AI Notebook Lab", "Cyber Range", "Full-Stack Workspace",
                                                  "SQL Playground", "Python Playground"]   # PDF 5 order, then the browser labs
     assert [c["label"] for c in _lab(d, "lab_cloud")["chips"]] == ["Sem 5+", "Credits: 68%"]
-    assert _lab(d, "lab_docker_k8s")["footer"] == "Last used: yesterday"
+    # The fixture starts 26 hours ago, which spans two calendar days just after midnight.
+    with SessionLocal() as db:
+        started = db.get(LabSession, "ls_demo_priya_docker").started_at
+        days = (datetime.date.today() - started.date()).days
+        assert days in (1, 2)
+        expected = "yesterday" if days == 1 else "2 days ago"
+        assert _lab(d, "lab_docker_k8s")["footer"] == f"Last used: {expected}"
     assert [c["label"] for c in _lab(d, "lab_ai_notebook")["chips"]] == ["AI & DS", "Unavailable"]
     cyber = _lab(d, "lab_cyber_range")
     assert cyber["action"] == "request" and cyber["footer"] == "Trainer approval needed"

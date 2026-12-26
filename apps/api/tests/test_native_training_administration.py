@@ -7,14 +7,20 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from core.database import Base
+from core.config import settings
 from core.security import PLATFORM_TENANT, TokenPayload
-from models.schema import AtRiskFlag, FlagAction, Batch, BatchTrainer, Branch, College, Notification, Student, StudentApplication, Trainer, User
-from routers import admin_colleges, assessments, content_library, discussions, live, placement_readiness, projects, schedule
+from models.schema import (AtRiskFlag, FlagAction, Batch, BatchTrainer, Branch, College, InterviewBooking, LiveMeeting,
+                           LiveMeetingMember, Notification, Recording, RecordingView, SessionAttendance, SessionItem, Student,
+                           StudentApplication, Trainer, User)
+from routers import portfolio, admin_colleges, assessments, content_library, discussions, interviews, live, placement_readiness, projects, schedule, syllabus
 from routers import student as student_routes
 from routers import student_onboarding, trainer_batches, trainer_courses, training_administration, trainer as trainer_routes
 from services.courses import visible_courses
+from services.portfolio import portfolio as portfolio_for
 from services.live_sessions import build_student_live
 from services.readiness import refresh_readiness
+from services import openvidu
+from tests.test_openvidu import FakeMeet
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -22,7 +28,8 @@ def token_test_users():
     yield
 
 
-def test_cross_college_onboarding_courses_and_discussions():
+@pytest.mark.link("L16")
+def test_cross_college_onboarding_courses_and_discussions(monkeypatch):
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -95,6 +102,11 @@ def test_cross_college_onboarding_courses_and_discussions():
         assert error.value.status_code == 404
 
         target = students[1]
+        target.readiness_score, target.readiness_band = 0, "Needs Support"
+        db.commit()
+        group = next(row for row in trainer_batches.my_batches(trainer, db)["batches"] if row["id"] == batch_id)
+        assert group["avg_readiness"] is None
+        assert all(row["readiness_score"] is None for row in trainer_batches.roster(batch_id, trainer, db)["students"])
         learner = TokenPayload(sub=target.user_id, college_id=target.college_id, role="student")
         assessment_id = assessments.create_test(assessments.TestIn(
             title="Shared cohort assessment", duration_min=10, questions=[assessments.QuestionIn(
@@ -141,10 +153,20 @@ def test_cross_college_onboarding_courses_and_discussions():
         assert len(discussions.get_messages(group_id, current_user=trainer, db=db)["messages"]) == 2
         assert db.scalar(select(func.count(Notification.id)).where(Notification.user_id == learner.sub,
                                                                   Notification.kind == "message")) == 1
+        module_id = syllabus.add_module(batch_id, syllabus.EntryIn(title="Problem solving", position=1), trainer, db)["id"]
+        topic_id = syllabus.add_topic(batch_id, module_id, syllabus.EntryIn(title="Define the inputs", position=1), trainer, db)["id"]
+        assert syllabus.student_syllabus(learner, db)["syllabus"]["modules"][0]["topics"][0]["id"] == topic_id
+        with pytest.raises(HTTPException) as denied:
+            syllabus.trainer_syllabus(batch_id, outsider, db)
+        assert denied.value.status_code == 404
+        monkeypatch.setattr(settings, "LIVE_CLASS_ADAPTER", "openvidu")
+        monkeypatch.setattr(settings, "OPENVIDU_CLASS_RECORDING", True)
+        meet = FakeMeet()
+        monkeypatch.setattr(openvidu, "request", meet)
         start = (datetime.datetime.now() + datetime.timedelta(days=1)).replace(hour=9, minute=0)
         proposal = schedule.ProposalIn(
             kind="new", batch_id=batch_id, title="Engineering workshop", start=start,
-            end=start + datetime.timedelta(hours=1), reason="Scheduled workshop",
+            end=start + datetime.timedelta(hours=1), reason="Scheduled workshop", syllabus_topic_id=topic_id,
         )
         session_id = schedule.propose(proposal, trainer, db)["session_id"]
         assert live._session_for_user(session_id, learner, db).title == "Engineering workshop"
@@ -159,6 +181,84 @@ def test_cross_college_onboarding_courses_and_discussions():
         with pytest.raises(HTTPException) as error:
             discussions.get_messages(group_id, current_user=outsider, db=db)
         assert error.value.status_code == 404
+        assert db.get(SessionItem, session_id).syllabus_topic_id == topic_id
+        with pytest.raises(HTTPException) as consent:
+            live.join_session(session_id, trainer, db)
+        assert consent.value.status_code == 422
+        live.join_session(session_id, trainer, db, recording_consent=True)
+        meeting = db.scalar(select(LiveMeeting).where(LiveMeeting.session_id == session_id))
+        metadata = {"roomId": meeting.external_meeting_id, "recording": {"recordingId": "verified-recording-01", "status": "active"}}
+        openvidu.handle_webhook(db, {"event": "recordingStarted", "data": metadata})
+        db.commit()
+        recording = db.scalar(select(Recording).where(Recording.session_id == session_id))
+        assert recording.status == "recording"
+        publish = syllabus.RecordingIn(title="Workshop replay", description="Worked examples", publish=True)
+        with pytest.raises(HTTPException) as processing:
+            syllabus.manage_recording(recording.id, publish, trainer, db)
+        assert processing.value.status_code == 409
+        db.rollback()
+        metadata["recording"].update(status="complete", duration=60)
+        openvidu.handle_webhook(db, {"event": "recordingEnded", "data": metadata})
+        db.commit()
+        with pytest.raises(HTTPException) as unpublished:
+            student_routes.get_recording_url(recording.id, learner, db)
+        assert unpublished.value.status_code == 404
+        def replays():
+            modules = syllabus.student_syllabus(learner, db)["syllabus"]["modules"]
+            return modules[0]["topics"][0]["sessions"][0]["recordings"]
+
+        assert replays() == []
+        assert syllabus.manage_recording(recording.id, publish, trainer, db)["published"]
+        replay = student_routes.get_recording_url(recording.id, learner, db)
+        assert replay["url"].startswith("/protected-recording/")
+        assert replays()[0]["published_at"].endswith("Z") and replays()[0]["duration_seconds"] == 60
+        assert not replays()[0]["completed"]
+        student_routes.update_recording_progress(recording.id, student_routes.RecordingProgressIn(position_seconds=24),
+                                                 learner, db)
+        assert replays()[0]["position_seconds"] == 24
+        student_routes.update_recording_progress(recording.id, student_routes.RecordingProgressIn(position_seconds=60, ended=True),
+                                                 learner, db)
+        view = db.scalar(select(RecordingView).where(RecordingView.recording_id == recording.id))
+        assert view.completed and view.watched_seconds == 60
+        assert db.scalar(select(SessionAttendance).where(SessionAttendance.session_id == session_id)) is None
+        assert recording.id in str(build_student_live(db, target))
+
+        starts_at = datetime.datetime.now() + datetime.timedelta(minutes=4)
+        slot = interviews.create_slot(interviews.SlotCreate(
+            starts_at=starts_at, batch_id=batch_id, student_id=target.id), trainer, db)["slot_id"]
+        other = TokenPayload(sub=students[0].user_id, college_id=students[0].college_id, role="student")
+        assert not interviews.get_my_interviews(current_user=other, db=db)["available_slots"]
+        booked = interviews.book(slot, learner, db)
+        iv_id = db.get(InterviewBooking, booked["booking_id"]).interview_id
+        assert db.scalar(select(Notification.id).where(Notification.user_id == learner.sub,
+                                                       Notification.link == "/student/interviews"))
+        with pytest.raises(HTTPException) as waiting:
+            interviews.interview_room(iv_id, learner, db)
+        assert waiting.value.status_code == 409
+        db.rollback()
+        private_id = interviews.interview_room(iv_id, trainer, db)["session_id"]
+        for unauthorized in (other, outsider):
+            with pytest.raises(HTTPException) as denied:
+                live.get_live_state(private_id, unauthorized, db)
+            assert denied.value.status_code == 404
+        trainer_join = live.join_session(private_id, trainer, db)
+        assert interviews.interview_room(iv_id, learner, db)["session_id"] == private_id
+        learner_join = live.join_session(private_id, learner, db)
+        assert trainer_join["join_url"] != learner_join["join_url"]
+        private_meeting = db.scalar(select(LiveMeeting).where(LiveMeeting.session_id == private_id))
+        member = db.scalar(select(LiveMeetingMember).where(
+            LiveMeetingMember.meeting_id == private_meeting.id, LiveMeetingMember.user_id == learner.sub))
+        openvidu.handle_webhook(db, {"event": "participantJoined", "data": {
+            "roomId": private_meeting.external_meeting_id,
+            "participant": {"participantIdentity": member.provider_member_id},
+        }})
+        db.commit()
+        assert live.end_session(private_id, trainer, db)["attendance"]["present"] == 1
+        assert db.scalar(select(SessionAttendance).where(SessionAttendance.session_id == private_id)) is None
+        criteria = interviews.trainer_interviews(current_user=trainer, db=db)["rubric"]["criteria"]
+        interviews.submit_scores(iv_id, interviews.SubmitScores(
+            scores={criterion["key"]: 4 for criterion in criteria}, feedback_en="Clear and structured response."), trainer, db)
+        assert interviews.get_my_interviews(current_user=learner, db=db)["latest_interview"]["id"] == iv_id
         flag = AtRiskFlag(id="cross_college_support", college_id=target.college_id, student_id=target.id,
                           batch_id=batch_id, reason_key="low_attendance", reason_text="Attendance 60%",
                           suggested_action="extra_saturday")
@@ -185,6 +285,9 @@ def test_cross_college_onboarding_courses_and_discussions():
             live._session_for_user(session_id, learner, db)
         assert error.value.status_code == 404
         assert assessments.student_tests(learner, db)["tests"] == []
+        with pytest.raises(HTTPException) as denied:
+            student_routes.get_recording_url(recording.id, learner, db)
+        assert denied.value.status_code == 404
     engine.dispose()
 
 
@@ -242,6 +345,20 @@ def test_directory_can_open_without_mou_and_assessment_has_a_single_attempt():
         team = projects.create_project(projects.ProjectIn(
             name="Fictional project team", project_title="Prototype a service", member_ids=["st"]
         ), teacher, db)
+
+        def assigned():
+            entries = portfolio_for(db, db.get(Student, "st"))["projects"]
+            matching = [p for p in entries if p["team_id"] == team["id"]]
+            assert len(matching) == 1
+            return matching[0]
+
+        project_id = assigned()["id"]
+        assert assigned()["id"] == project_id
+        evidence = portfolio.Submission(evidence="Implemented the prototype and tested it.")
+        with pytest.raises(HTTPException) as error:
+            portfolio.submit_project(project_id, evidence, learner, db)
+        assert error.value.status_code == 409
+        db.rollback()
         task_id = projects.add_task(team["id"], projects.TaskIn(
             title="Write a prototype", due_on=datetime.date.today(), assignee_student_id="st"
         ), teacher, db)["task_id"]
@@ -260,4 +377,15 @@ def test_directory_can_open_without_mou_and_assessment_has_a_single_attempt():
         task = next(column for column in board["columns"] if column["key"] == "done")["tasks"][0]
         assert task["due_on"] == datetime.date.today().isoformat()
         assert task["work_submissions"][0]["feedback"] == "The prototype meets the requirements."
+        portfolio.submit_project(project_id, evidence, learner, db)
+        assert assigned()["review_state"] == "pending"
+        review = portfolio.review_queue(teacher, db)["reviews"][0]
+        assert review["project"]["tasks"][0]["submissions"][0]["note"] == "Implemented the prototype."
+        portfolio.review_project(project_id, portfolio.Review(
+            submission_id=review["submission_id"], score=91, decision="approved", feedback="Well tested."
+        ), teacher, db)
+        assert assigned()["score_percent"] == 91 and assigned()["trainer_verified"]
+        with pytest.raises(HTTPException) as error:
+            portfolio.delete_portfolio_project(project_id, learner, db)
+        assert error.value.status_code == 403
     engine.dispose()

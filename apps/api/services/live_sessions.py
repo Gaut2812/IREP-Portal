@@ -11,7 +11,7 @@ import random
 import uuid
 from typing import List, Optional
 
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func, delete, or_
 from sqlalchemy.orm import Session
 
 from core.config import settings
@@ -191,6 +191,8 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
     ).scalars().all())
     recs = db.scalars(select(Recording).where(
         student_batch_content(Recording, student, allow_unassigned=True), Recording.status == "ready",
+        or_(Recording.provider_recording_id.is_(None),
+            (Recording.batch_id.is_not(None) & Recording.published_at.is_not(None))),
     )).all()
     rec_by_session = {r.session_id: r for r in recs if r.session_id}
     views = {v.recording_id: v for v in db.execute(select(RecordingView).filter_by(student_id=student.id)).scalars().all()}
@@ -258,8 +260,11 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
         }
 
     # attendance summary across the semester (all sessions with attendance rows)
-    past_rows = [(s, att[s.id]) for s in sessions if s.id in att]
-    present = [s for s, a in past_rows if a.status == "Present"]
+    from services.readiness import attendance_counts
+    attended, marked = attendance_counts(db, student)
+    overall = round(100 * attended / marked, 2) if marked else None
+    past_rows = [(s, att[s.id]) for s in sessions
+                 if s.status != "Cancelled" and s.id in att and att[s.id].status in ("Present", "Partial", "Absent")]
     weekday = [(s, a) for s, a in past_rows if s.scheduled_start.weekday() < 5]
     saturday = [(s, a) for s, a in past_rows if s.scheduled_start.weekday() == 5]
     pct = lambda rows: int(round(100 * sum(1 for _, a in rows if a.status == "Present") / len(rows))) if rows else None
@@ -280,9 +285,9 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
         "week_label": f"Week {week[0].week_no}" if week and week[0].week_no else "",
         "week_sessions": [row(s) for s in week],
         "attendance_summary": {
-            "overall_pct": pct(past_rows) if past_rows else student.attendance_pct,
-            "profile_pct": student.attendance_pct,
-            "sessions_attended": len(present), "sessions_total": len(past_rows),
+            "overall_pct": overall,
+            "profile_pct": overall,
+            "sessions_attended": attended, "sessions_total": marked,
             "weekday_pct": pct(weekday), "saturday_pct": pct(saturday),
             "recordings_watched_for_missed": len(watched_missed), "missed_with_recording": len(missed_with_rec),
             "threshold_pct": 75,

@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 
 from core.config import settings
 from core.security import TokenPayload, normalize_role
-from core.tenant import get_student_for_user, get_trainer_for_user, get_trainer_batch_ids
+from core.tenant import get_student_for_user, get_trainer_for_user
 from models.schema import (
-    Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User, AuditLog,
+    Team, TeamMember, Sprint, SprintTask, ChangeRequest, Standup, BuildRun, PullRequest, Student, User, AuditLog, Trainer,
 )
 
 COLUMNS = ["todo", "in_progress", "code_review", "done"]
@@ -20,25 +20,36 @@ COLUMN_LABEL = {"todo": "To Do", "in_progress": "In Progress", "code_review": "C
 
 
 def team_for_user(db: Session, team_id: str, user: TokenPayload) -> Team:
-    """Members see their team; trainers see teams that include a student from
-    one of their batches. Everyone else gets 404."""
-    team = db.execute(select(Team).filter_by(id=team_id, college_id=user.college_id)).scalar_one_or_none()
+    """Team membership plus current trainer assignment controls program projects."""
+    from services.training_scope import trainer_learners
+
+    team = db.get(Team, team_id)
     if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+        raise HTTPException(404, "Team not found")
     role = normalize_role(user.role)
-    member_ids = db.execute(select(TeamMember.student_id).filter_by(team_id=team.id)).scalars().all()
+    members = set(db.scalars(select(TeamMember.student_id).filter_by(team_id=team.id, college_id=team.college_id)))
     if role == "student":
         st = get_student_for_user(user, db)
-        if st.id not in member_ids:
-            raise HTTPException(status_code=404, detail="Team not found")
+        if st.id not in members or (team.batch_id and team.batch_id != st.batch_id):
+            raise HTTPException(404, "Team not found")
+        if team.trainer_id:
+            owner = db.get(Trainer, team.trainer_id)
+            if not owner or owner.college_id != team.college_id or not db.scalar(
+                    trainer_learners(owner).with_only_columns(Student.id).where(Student.id == st.id)):
+                raise HTTPException(404, "Team not found")
+        elif team.college_id != st.college_id:
+            raise HTTPException(404, "Team not found")
     elif role == "trainer":
         tr = get_trainer_for_user(user, db)
-        batches = set(get_trainer_batch_ids(tr, db))
-        member_batches = set(db.execute(select(Student.batch_id).where(Student.id.in_(member_ids or ["_"]))).scalars().all())
-        if team.trainer_id != tr.id and not batches & member_batches:
-            raise HTTPException(status_code=404, detail="Team not found")
+        if team.college_id != tr.college_id or team.trainer_id and team.trainer_id != tr.id:
+            raise HTTPException(404, "Team not found")
+        allowed = set(db.scalars(trainer_learners(tr).with_only_columns(Student.id).where(Student.id.in_(members))))
+        if team.batch_id and db.scalar(select(Student.id).where(Student.id.in_(members), Student.batch_id != team.batch_id)):
+            raise HTTPException(404, "Team not found")
+        if (not members and not team.trainer_id) or members != allowed:
+            raise HTTPException(404, "Team not found")
     else:
-        raise HTTPException(status_code=403, detail="Not allowed")
+        raise HTTPException(403, "Not allowed")
     return team
 
 
@@ -60,7 +71,9 @@ def has_verified_merge(db: Session, team: Team, pr: PullRequest) -> bool:
         college_id=team.college_id, action="github.pr_merged",
         entity_type="pull_request", entity_id=pr.id)).scalars()
     return any((event.detail or {}).get("repo") == team.repo_full_name
-               and (event.detail or {}).get("number") == pr.pr_number for event in events)
+               and (event.detail or {}).get("number") == pr.pr_number
+               and (event.detail or {}).get("revision", 1) == pr.revision
+               and (event.detail or {}).get("head") == pr.head_sha for event in events)
 
 
 def require_active_task(db: Session, team: Team, task: SprintTask) -> None:
@@ -74,7 +87,8 @@ def is_team_lead(db: Session, team: Team, student_id: Optional[str]) -> bool:
         team_id=team.id, student_id=student_id, role="lead")).first())
 
 
-def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool, active: bool, has_pr: bool):
+def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool, active: bool, has_pr: bool,
+                     requires_evidence: bool = False):
     # Team lead is a team designation, not a grant of trainer privileges.
     owner = bool(student_id and student_id == task.assignee_student_id)
     manage = trainer
@@ -87,12 +101,11 @@ def task_permissions(task: SprintTask, student_id: Optional[str], trainer: bool,
         elif task.column_name == "in_progress" and (manage or owner):
             if trainer:
                 allowed.append("todo")
-            allowed.append("code_review")
-        elif task.column_name == "code_review" and trainer:
-            allowed.append("in_progress")
-            if not has_pr:
-                allowed.append("done")
-    return {"can_edit": bool(editable), "can_assign": bool(editable and manage),
+            if not has_pr and (not trainer or not (requires_evidence or task.work_submissions)):
+                allowed.append("code_review")
+        elif task.column_name == "code_review" and trainer and not has_pr:
+            allowed.extend(["in_progress", "done"])
+    return {"can_edit": bool(editable), "can_assign": bool(editable and manage and not has_pr),
             "can_estimate": bool(editable and manage and task.column_name == "todo"),
             "allowed_columns": allowed}
 
@@ -101,7 +114,7 @@ def team_members(db: Session, team: Team) -> list:
     """Members with names and initials, leads first (the board's assignee list)."""
     rows = db.execute(select(TeamMember, Student, User.name).join(Student, Student.id == TeamMember.student_id)
                       .join(User, User.id == Student.user_id).where(TeamMember.team_id == team.id)).all()
-    out = [{"student_id": st.id, "name": name, "initials": initials(name), "role": tm.role, "batch": st.batch_name}
+    out = [{"student_id": st.id, "name": name, "initials": initials(name), "role": tm.role, "batch": st.batch_name, "batch_id": st.batch_id}
            for tm, st, name in rows]
     return sorted(out, key=lambda m: (m["role"] != "lead", m["name"]))
 
@@ -130,16 +143,19 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
     columns = {c: [] for c in COLUMNS}
     for t in tasks:
         pr = prs.get(t.id)
+        permissions = task_permissions(t, viewer_student_id, is_trainer, active, bool(pr or t.pr_number),
+                                       requires_evidence=bool(team.project_type))
         columns[t.column_name if t.column_name in columns else "todo"].append({
-            "id": t.id, "title": t.title, "tag": t.tag, "tag_type": t.tag_type,
+            "id": t.id, "title": t.title, "priority": t.priority, "tag": t.tag, "tag_type": t.tag_type,
             "assignee_initials": t.assignee_initials, "assignee_name": t.assignee_name, "story_points": t.story_points,
-            "pr_number": t.pr_number, "pr_status": pr.status if pr else None, "pr_id": pr.id if pr else None, "position": t.position,
+            "pr_number": t.pr_number, "pr_status": pr.status if pr else None, "pr_id": pr.id if pr and (is_trainer or viewer_student_id == pr.author_id) else None,
+            "pr_revision": pr.revision if pr else None, "position": t.position,
             "assignee_student_id": t.assignee_student_id, "created_by_student_id": t.created_by_student_id,
             "due_on": t.due_on.isoformat() if t.due_on else None,
             "work_submissions": [entry for entry in (t.work_submissions or ())
                                  if is_trainer or entry["student_id"] == viewer_student_id],
             "can_delete": bool(active and t.id not in change_tasks and can_delete_task(t, bool(pr or t.pr_number), viewer_student_id, is_trainer)),
-            **task_permissions(t, viewer_student_id, is_trainer, active, bool(pr or t.pr_number)),
+            **permissions,
         })
     total = sum(t.story_points for t in tasks)
     done = sum(t.story_points for t in tasks if t.column_name == "done")
@@ -160,14 +176,14 @@ def build_board(db: Session, team: Team, now: Optional[datetime.datetime] = None
 
     return {
         "team": {"id": team.id, "name": team.name, "project_title": team.project_title, "client": team.client_name, "repo": team.repo_full_name,
-                 "members": member_count, "description": team.description,
+                 "members": member_count, "requires_evidence": bool(team.project_type), "description": team.description,
                  "goals": [g.strip(" -•\t") for g in (team.goals or "").splitlines() if g.strip(" -•\t")]},
         "member_list": team_members(db, team),
         "can_manage": is_trainer,
         "can_plan": is_trainer,
         "viewer_student_id": viewer_student_id,
         "standup_submitted": bool(viewer_student_id and active and db.execute(select(Standup.id).filter_by(sprint_id=sprint.id, student_id=viewer_student_id, standup_date=now.date())).first()),
-        "sprint": {"id": sprint.id, "number": sprint.number, "total": sprint.total_sprints, "ends_week": sprint.ends_week, "goal": sprint.goal, "status": sprint.status} if sprint else None,
+        "sprint": {"id": sprint.id, "name": sprint.name, "ends_on": sprint.ends_on, "number": sprint.number, "total": sprint.total_sprints, "ends_week": sprint.ends_week, "goal": sprint.goal, "status": sprint.status} if sprint else None,
         "change_request": {"id": cr.id, "code": cr.code, "title": cr.title, "description": cr.description, "status": cr.status, "task_id": cr.task_id} if cr else None,
         "columns": [{"key": c, "label": COLUMN_LABEL[c], "tasks": columns[c]} for c in COLUMNS],
         "metrics": {

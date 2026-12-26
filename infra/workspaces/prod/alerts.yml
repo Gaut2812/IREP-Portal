@@ -1,0 +1,9 @@
+groups:
+  - name: irep-labs
+    rules:
+      - {alert: LabManagerDown, expr: 'up{job="irep-labs"} == 0', for: 1m, labels: {severity: critical}, annotations: {summary: "Students cannot start or open labs. Running programs go on; see docs/deploy/LABS.md, Troubles."}}
+      - {alert: LabMemoryLow, expr: irep_lab_memory_free_mib < 1024, for: 5m, labels: {severity: warning}, annotations: {summary: "Less than 1 GB is left for new workspaces."}}
+      - {alert: LabDiskLow, expr: irep_lab_disk_free_mib < 30720, for: 10m, labels: {severity: critical}, annotations: {summary: "Less than 30 GB of disk is free. New workspaces stop at the reserve."}}
+      - {alert: LabQueue, expr: irep_lab_queue > 5, for: 10m, labels: {severity: warning}, annotations: {summary: "More than 5 students wait for a place."}}
+      - {alert: LabStartsFail, expr: irep_lab_failed_starts_day > 5, labels: {severity: warning}, annotations: {summary: "More than 5 workspaces failed to start in a day."}}
+      - {alert: LabFiguresOld, expr: irep_lab_stale_samples > 0, for: 5m, labels: {severity: warning}, annotations: {summary: "The manager could not measure a workspace for over a minute."}}

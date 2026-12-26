@@ -1,5 +1,6 @@
 """Every upload is virus-scanned before it is saved (services/antivirus.py). Infected files are
 quarantined, audited and refused in English and Tamil; when the scanner is down nothing is saved."""
+import base64
 import datetime
 import os
 import socket
@@ -28,7 +29,7 @@ from services.storage import get_storage
 
 client = TestClient(app)
 REPO = Path(__file__).resolve().parents[3]
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
 
 def _h(sub, role):

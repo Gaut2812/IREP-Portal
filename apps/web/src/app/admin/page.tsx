@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { Card } from "@/components/ui";
@@ -9,10 +10,10 @@ import { fetchApi } from "@/lib/api";
 
 const metrics = [
   ["colleges", "Colleges", "/admin/colleges"],
-  ["students", "Students", "/admin/training"],
-  ["trainers", "Trainers", "/admin/training"],
-  ["programs", "Training programs", "/admin/training"],
-  ["program_batches", "Program batches", "/admin/training"],
+  ["students", "Students", "/admin/training/students"],
+  ["trainers", "Trainers", "/admin/training/trainers"],
+  ["programs", "Training programs", "/admin/training/programs"],
+  ["program_batches", "Program batches", "/admin/training/batches"],
   ["pending_applications", "Pending student applications", "/admin/student-applications"],
   ["pending_employers", "Pending employer reviews", "/admin/employers"],
 ] as const;
@@ -32,9 +33,11 @@ function Overview() {
   if (!summary) return <p role="status">Loading administration totals…</p>;
   return <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     {metrics.map(([key, label, href]) => (
-      <Link key={key} href={href} className="focus-visible:outline-brand">
-        <Card className="h-full hover:border-brand">
-          <h2 className="text-body font-semibold">{label}</h2>
+      <Link key={key} href={href} className="group rounded-card focus-visible:outline-brand">
+        <Card className="h-full transition hover:border-brand hover:shadow-md group-focus-visible:border-brand">
+          <h2 className="flex items-center justify-between gap-2 text-body font-semibold">{label}
+            <ArrowUpRight size={18} aria-hidden className="text-brand transition-transform motion-safe:group-hover:translate-x-0.5" />
+          </h2>
           <p className="mt-2 text-2xl font-semibold text-brand">{summary[key]}</p>
         </Card>
       </Link>

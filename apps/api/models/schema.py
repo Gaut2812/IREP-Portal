@@ -1,6 +1,6 @@
 import datetime
 from typing import Optional, List
-from sqlalchemy import String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, Index, false, text
+from sqlalchemy import LargeBinary, String, Integer, Float, Boolean, Text, DateTime, Date, ForeignKey, JSON, UniqueConstraint, CheckConstraint, Index, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from core.database import Base, TenantModel
 
@@ -119,9 +119,15 @@ class SessionItem(TenantModel):
     # Labs track S13: a read-only spectate link the trainer posts for this class (e.g. a JupyterHub share)
     spectate_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     spectate_label: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    syllabus_topic_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("syllabus_topics.id", name="fk_session_syllabus_topic"), index=True)
+    interview_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("interviews.id", name="fk_session_interview"), unique=True, index=True)
+    record_class: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 class SessionAttendance(TenantModel):
     __tablename__ = "session_attendance"
+    __table_args__ = (Index("uq_attendance_student_session", "student_id", "session_id", unique=True),)
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("sessions.id"))
@@ -160,6 +166,8 @@ class CodingProblem(TenantModel):
     # function: a LeetCode-style method; the judge adds a driver (services/code_harness.py), tests run in Python.
     # stdio: a program that reads stdin and prints the answer, in any language.
     io_mode: Mapped[str] = mapped_column(String(16), default="stdio", server_default="stdio")
+    supported_languages: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    starts_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     due_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     source_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # bank item it was imported from
@@ -211,6 +219,7 @@ class CodingSubmission(TenantModel):
     tests_passed: Mapped[int] = mapped_column(Integer, default=0)
     tests_total: Mapped[int] = mapped_column(Integer, default=0)
     hints_used: Mapped[int] = mapped_column(Integer, default=0)
+    trainer_feedback: Mapped[Optional[str]] = mapped_column(Text)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
@@ -266,6 +275,8 @@ class PracticeTest(TenantModel):
     published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     source_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # bank item it was imported from
     single_attempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    starts_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    marks_per_question: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 class PracticeQuestion(TenantModel):
     __tablename__ = "practice_questions"
@@ -276,6 +287,7 @@ class PracticeQuestion(TenantModel):
     section_name: Mapped[str] = mapped_column(String(64), default="Quantitative")
     topic: Mapped[str] = mapped_column(String(64), default="Time & Work")
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    difficulty: Mapped[Optional[str]] = mapped_column(String(16))
     option_a: Mapped[str] = mapped_column(String(255))
     option_b: Mapped[str] = mapped_column(String(255))
     option_c: Mapped[str] = mapped_column(String(255))
@@ -298,6 +310,8 @@ class TestAttempt(TenantModel):
     total_questions: Mapped[int] = mapped_column(Integer, default=30)
     accuracy_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     time_taken_sec: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    trainer_feedback: Mapped[Optional[str]] = mapped_column(Text)
+    feedback_by: Mapped[Optional[str]] = mapped_column(String(255))
     # A lost connection pauses the clock: the server credits the gap since the last heartbeat (capped), see
     # routers/student.py _credit_pause. paused_seconds is the total credited so far.
     last_seen_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
@@ -389,6 +403,7 @@ class SprintTask(TenantModel):
     assignee_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_by_student_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # None: the trainer or the seed
     due_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    priority: Mapped[str] = mapped_column(String(12), default="medium", server_default="medium")
     work_submissions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 # Screen 36: Mock Interviews
@@ -431,6 +446,9 @@ class DiscussionGroup(TenantModel):
 
 class GroupMessage(TenantModel):
     __tablename__ = "group_messages"
+    reply_to_id: Mapped[Optional[str]] = mapped_column(String(64))
+    attachment_name: Mapped[Optional[str]] = mapped_column(String(160))
+    attachment_data: Mapped[Optional[bytes]] = mapped_column(LargeBinary, deferred=True)
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     group_id: Mapped[str] = mapped_column(String(64), ForeignKey("discussion_groups.id"))
@@ -468,6 +486,10 @@ class TrainerDirectThread(TenantModel):
 
 class DirectMessage(TenantModel):
     __tablename__ = "direct_messages"
+    reply_to_id: Mapped[Optional[str]] = mapped_column(String(64))
+    attachment_name: Mapped[Optional[str]] = mapped_column(String(160))
+    attachment_data: Mapped[Optional[bytes]] = mapped_column(LargeBinary, deferred=True)
+    code_snippet: Mapped[Optional[str]] = mapped_column(Text)
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     thread_id: Mapped[str] = mapped_column(String(64), ForeignKey("trainer_direct_threads.id"))
@@ -557,6 +579,11 @@ class ParentMonthlyRecord(TenantModel):
 # Screen 32: Student Portfolio Projects
 class StudentProject(TenantModel):
     __tablename__ = "student_projects"
+    __table_args__ = (Index("uq_portfolio_team", "student_id", "source_team_id", unique=True),)
+    source_team_id: Mapped[Optional[str]] = mapped_column(String(64))
+    portfolio_details: Mapped[Optional[dict]] = mapped_column(JSON)
+    review_log: Mapped[Optional[list]] = mapped_column(JSON)
+    review_state: Mapped[Optional[str]] = mapped_column(String(20))
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"))
@@ -567,16 +594,39 @@ class StudentProject(TenantModel):
     parent_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     role_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     team_size: Mapped[int] = mapped_column(Integer, default=1)
-    team_name: Mapped[str] = mapped_column(String(64), default="Team Phoenix")
+    team_name: Mapped[str] = mapped_column(String(64), default="")
     tech_stack: Mapped[str] = mapped_column(Text, default="[]") # JSON list of strings
     github_url: Mapped[str] = mapped_column(String(255), nullable=False)
     live_demo_url: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="deployed") # deployed, completed, in_progress, review
     is_featured: Mapped[bool] = mapped_column(Boolean, default=False)
-    trainer_verified: Mapped[bool] = mapped_column(Boolean, default=True)
-    trainer_name: Mapped[str] = mapped_column(String(128), default="Arun Kumar")
+    trainer_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    trainer_name: Mapped[str] = mapped_column(String(128), default="")
     trainer_feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    score_percent: Mapped[int] = mapped_column(Integer, default=92)
+    score_percent: Mapped[int] = mapped_column(Integer, default=0)
+
+
+
+class PortfolioProfile(TenantModel):
+    __tablename__ = "portfolio_profiles"
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), primary_key=True)
+    bio: Mapped[Optional[str]] = mapped_column(Text)
+    github: Mapped[Optional[str]] = mapped_column(String(255))
+    linkedin: Mapped[Optional[str]] = mapped_column(String(255))
+    skills: Mapped[Optional[list]] = mapped_column(JSON)
+    share_token: Mapped[Optional[str]] = mapped_column(String(64), unique=True)
+    share_consent_id: Mapped[Optional[str]] = mapped_column(String(64))
+    shared_projects: Mapped[Optional[list]] = mapped_column(JSON)
+
+
+class PortfolioImage(TenantModel):
+    __tablename__ = "portfolio_images"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("student_projects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    mime: Mapped[str] = mapped_column(String(32))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
 
 # Screen 32: Verified Skills & Badges
 class StudentSkill(TenantModel):
@@ -588,7 +638,7 @@ class StudentSkill(TenantModel):
     category: Mapped[str] = mapped_column(String(32), default="Core CS")
     level: Mapped[str] = mapped_column(String(32), default="Gold") # Gold, Silver, Advanced, Proficient
     problems_solved: Mapped[int] = mapped_column(Integer, default=0)
-    verified_by: Mapped[str] = mapped_column(String(128), default="Arun Kumar")
+    verified_by: Mapped[str] = mapped_column(String(128), default="")
 
 # Screen 33: Parent Project Demo Day Event
 class ProjectDemoEvent(TenantModel):
@@ -605,6 +655,13 @@ class ProjectDemoEvent(TenantModel):
 # Screen 31: Trainer Code Reviews (Pull Requests)
 class PullRequest(TenantModel):
     __tablename__ = "pull_requests"
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    origin: Mapped[Optional[str]] = mapped_column(String(16))
+    submitted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
+    head_sha: Mapped[Optional[str]] = mapped_column(String(64))
+    check_results: Mapped[Optional[dict]] = mapped_column(JSON)
+    review_log: Mapped[Optional[list]] = mapped_column(JSON)
+    drafts: Mapped[Optional[dict]] = mapped_column(JSON)
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     pr_number: Mapped[str] = mapped_column(String(32), nullable=False) # e.g. "#39", "#41"
@@ -620,19 +677,21 @@ class PullRequest(TenantModel):
     target_branch: Mapped[str] = mapped_column(String(64), default="main")
     status: Mapped[str] = mapped_column(String(32), default="pending") # pending, approved, changes_requested
     story_points: Mapped[int] = mapped_column(Integer, default=3)
-    automated_checks_passed: Mapped[bool] = mapped_column(Boolean, default=True)
-    automated_checks_summary: Mapped[str] = mapped_column(String(255), default="14/14 tests passing · Lint clean")
-    diff_summary: Mapped[str] = mapped_column(String(128), default="+142 -28 across 2 files")
+    automated_checks_passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    automated_checks_summary: Mapped[str] = mapped_column(String(255), default="")
+    diff_summary: Mapped[str] = mapped_column(String(128), default="")
     review_feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    code_quality_score: Mapped[Optional[int]] = mapped_column(Integer, default=5)
-    test_coverage_score: Mapped[Optional[int]] = mapped_column(Integer, default=5)
-    modularity_score: Mapped[Optional[int]] = mapped_column(Integer, default=4)
+    code_quality_score: Mapped[Optional[int]] = mapped_column(Integer)
+    test_coverage_score: Mapped[Optional[int]] = mapped_column(Integer)
+    modularity_score: Mapped[Optional[int]] = mapped_column(Integer)
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     reviewed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=datetime.datetime.utcnow)
 
 class PullRequestFile(TenantModel):
     __tablename__ = "pull_request_files"
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    source_text: Mapped[Optional[str]] = mapped_column(Text)
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     pr_id: Mapped[str] = mapped_column(String(64), ForeignKey("pull_requests.id"))
@@ -644,6 +703,8 @@ class PullRequestFile(TenantModel):
 
 class PullRequestComment(TenantModel):
     __tablename__ = "pull_request_comments"
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    side: Mapped[Optional[str]] = mapped_column(String(8))
     
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     pr_id: Mapped[str] = mapped_column(String(64), ForeignKey("pull_requests.id"))
@@ -702,6 +763,9 @@ class TrainingProgram(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True)
     track: Mapped[str] = mapped_column(String(64))
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    start_date: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    end_date: Mapped[Optional[datetime.date]] = mapped_column(Date)
 
 
 class ProgramBatch(Base):
@@ -711,6 +775,28 @@ class ProgramBatch(Base):
     batch_id: Mapped[str] = mapped_column(ForeignKey("batches.id"), primary_key=True)
     program_id: Mapped[str] = mapped_column(ForeignKey("training_programs.id"), index=True)
     capacity: Mapped[int] = mapped_column(Integer)
+    start_date: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    end_date: Mapped[Optional[datetime.date]] = mapped_column(Date)
+
+
+class SyllabusModule(Base):
+    __tablename__ = "syllabus_modules"
+    __table_args__ = (Index("uq_syllabus_module_order", "program_id", "position", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    program_id: Mapped[str] = mapped_column(ForeignKey("training_programs.id"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class SyllabusTopic(Base):
+    __tablename__ = "syllabus_topics"
+    __table_args__ = (Index("uq_syllabus_topic_order", "module_id", "position", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    module_id: Mapped[str] = mapped_column(ForeignKey("syllabus_modules.id"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    position: Mapped[int] = mapped_column(Integer)
 
 
 class Certificate(TenantModel):
@@ -724,6 +810,8 @@ class Certificate(TenantModel):
     status: Mapped[str] = mapped_column(String(32), default="earned", index=True)  # earned, scheduled, pending_proof, rejected, revoked
     issued_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True, index=True)
     exam_date: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
+    expires_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    review_log: Mapped[Optional[list]] = mapped_column(JSON)
     verify_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     proof_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     # S11 (26 ↔ 43, L10): external proof, verified only after trainer approval (release rule 5.1.4)
@@ -805,6 +893,14 @@ class Course(TenantModel):
     author_trainer_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trainers.id", name="fk_course_trainer"), nullable=True,index=True)
 
 
+class CourseTopic(Base):
+    """Optional link from a group-owned library resource to a program topic."""
+    __tablename__ = "course_topics"
+
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True)
+    topic_id: Mapped[str] = mapped_column(ForeignKey("syllabus_topics.id"))
+
+
 class Lesson(TenantModel):
     __tablename__ = "lessons"
 
@@ -842,6 +938,26 @@ class NotificationTemplate(TenantModel):
     body_ta: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
+class ScheduleChange(TenantModel):
+    """An individual request for a change to a dated, assigned item."""
+    __tablename__ = "schedule_changes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), index=True)
+    batch_id: Mapped[str] = mapped_column(String(64))
+    trainer_id: Mapped[str] = mapped_column(ForeignKey("trainers.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    target_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(512))
+    original_at: Mapped[datetime.datetime] = mapped_column(DateTime)
+    requested_for: Mapped[datetime.datetime] = mapped_column(DateTime)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    decision_note: Mapped[Optional[str]] = mapped_column(Text)
+    decided_by: Mapped[Optional[str]] = mapped_column(String(64))
+    decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
+
+
 class LeaveRequest(TenantModel):
     """Screens 10 -> 43 (link L09): a parent's leave request; changes attendance only when a trainer approves it."""
     __tablename__ = "leave_requests"
@@ -849,6 +965,7 @@ class LeaveRequest(TenantModel):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_leave_student"), index=True)
     requested_by: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", name="fk_leave_requested_by"))
+    session_id: Mapped[Optional[str]] = mapped_column(String(64))
     start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
     end_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
@@ -867,6 +984,8 @@ class ScheduleChangeRequest(TenantModel):
     batch_id: Mapped[str] = mapped_column(String(64), ForeignKey("batches.id"), index=True)
     session_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("sessions.id"), nullable=True)
     proposed_title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    syllabus_topic_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("syllabus_topics.id", name="fk_schedule_syllabus_topic"))
     proposed_start: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     proposed_end: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     proposed_room: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -1293,6 +1412,10 @@ class Recording(TenantModel):
     recorded_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="ready")           # processing, ready, over_quota
     size_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # counts against the MoU storage_gb (L36)
+    provider_recording_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, index=True)
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    duration_seconds: Mapped[Optional[int]] = mapped_column(Integer)
+    published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
 
 
 class SessionReminder(TenantModel):
@@ -1490,6 +1613,7 @@ class LabApproval(TenantModel):
     lab_id: Mapped[str] = mapped_column(String(64), ForeignKey("virtual_labs.id"), index=True)
     student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id"), index=True)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending, approved, denied
+    student_reason: Mapped[Optional[str]] = mapped_column(Text)
     aup_accepted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     decided_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -1665,8 +1789,24 @@ class UsageLedger(TenantModel):
 # Screen 30: sprint board (teams, sprints, change requests, stand-ups, builds)
 # ---------------------------------------------------------------------------
 
+class ProjectDraft(TenantModel):
+    __tablename__ = "project_drafts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    trainer_id: Mapped[str] = mapped_column(String(64), ForeignKey("trainers.id"), index=True)
+    plan: Mapped[dict] = mapped_column(JSON)
+
+
 class Team(TenantModel):
     __tablename__ = "teams"
+
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64))
+    domain: Mapped[Optional[str]] = mapped_column(String(100))
+    tech_stack: Mapped[Optional[str]] = mapped_column(String(500))
+    project_type: Mapped[Optional[str]] = mapped_column(String(12))
+    starts_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    deadline: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    approved_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -1691,6 +1831,11 @@ class TeamMember(TenantModel):
 
 class Sprint(TenantModel):
     __tablename__ = "sprints"
+
+    name: Mapped[Optional[str]] = mapped_column(String(128))
+    starts_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    ends_on: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    milestones: Mapped[Optional[str]] = mapped_column(Text)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     team_id: Mapped[str] = mapped_column(String(64), ForeignKey("teams.id"), index=True)
@@ -1767,6 +1912,9 @@ class InterviewSlot(TenantModel):
     starts_at: Mapped[datetime.datetime] = mapped_column(DateTime, index=True)
     duration_min: Mapped[int] = mapped_column(Integer, default=40)
     status: Mapped[str] = mapped_column(String(16), default="open")              # open, booked, cancelled
+    eligible_student_id: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("students.id", name="fk_slot_eligible_student"))
+    allow_recording: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Screen 38 (L17): set when a mock drive's interview round created this slot
     drive_round_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("drive_rounds.id", name="fk_slot_drive_round"),
                                                           nullable=True, index=True)
@@ -1801,6 +1949,8 @@ class Interview(TenantModel):
     recording_key: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     recording_started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     submitted_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    reminder_sent_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
+    recording_consent_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
 
 
 class InterviewRubricScore(TenantModel):
@@ -2043,6 +2193,7 @@ class StudentApplication(TenantModel):
     reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id"), nullable=True)
     review_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     student_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("students.id"), unique=True, nullable=True)
+    program_id: Mapped[Optional[str]] = mapped_column(ForeignKey("training_programs.id", name="fk_application_program"))
 
 
 class EmployerProfile(TenantModel):
@@ -2065,6 +2216,7 @@ class RecruitmentProfile(TenantModel):
     candidate_id: Mapped[str] = mapped_column(String(64), unique=True)
     skills: Mapped[str] = mapped_column(Text, nullable=False)
     share_readiness: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    share_certificates: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     shared_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
     revoked_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -2173,3 +2325,127 @@ class LabMilestoneProgress(TenantModel):
     hints_revealed: Mapped[dict] = mapped_column(JSON, default=dict)                  # {task_id: count}
     last_checked_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class LabEnvironmentRule(TenantModel):
+    """Which lab environments a training program or one batch may open. Without a rule every environment is open."""
+    __tablename__ = "lab_environment_rules"
+    __table_args__ = (UniqueConstraint("scope", "scope_id", name="uq_lab_environment_rules_scope"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)                    # program | batch (batch wins)
+    scope_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    environments: Mapped[list] = mapped_column(JSON, default=list)                    # keys of services/lab_environments.py
+    updated_by: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class LabPractical(TenantModel):
+    """A trainer's practical assignment for one batch, done in a student workspace."""
+    __tablename__ = "lab_practicals"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    batch_id: Mapped[str] = mapped_column(String(64), ForeignKey("batches.id", name="fk_lab_practicals_batch"), index=True)
+    trainer_user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", name="fk_lab_practicals_trainer"), index=True)
+    due: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    brief: Mapped[dict] = mapped_column(JSON, default=dict)                           # title, lab, tech, runtime, instructions...
+    checks: Mapped[list] = mapped_column(JSON, default=list)                          # [{name, command, expected}], trainers only
+    files_key: Mapped[str] = mapped_column(String(255), nullable=False)               # starter files in storage
+    status: Mapped[str] = mapped_column(String(16), default="open", server_default="open")      # open | closed | archived
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    revisions: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)            # earlier texts: [{revision, at, by, due, brief, checks}]
+    student_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)          # only these students; None = the whole batch
+    limits: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)               # {cpu, ram, minutes} for its workspaces
+
+
+class LabPracticalWork(TenantModel):
+    """Version 0 marks the start, every submission adds a version."""
+    __tablename__ = "lab_practical_work"
+    __table_args__ = (UniqueConstraint("practical_id", "student_id", "version", name="uq_lab_practical_work_version"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    practical_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_practicals.id", name="fk_lab_practical_work_practical"), index=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_practical_work_student"), index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)                        # project, name, description, outcomes
+    results: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)              # what the checks printed; None = not run
+    files_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    marks: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    feedback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    reviewed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    revision: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)           # of the assignment, when it was submitted
+
+
+class LabCodeProject(TenantModel):
+    """A student's coding or SQL practice project. The browser keeps a copy, this row is the original."""
+    __tablename__ = "lab_code_projects"
+    __table_args__ = (UniqueConstraint("student_id", "project", name="uq_lab_code_projects_project"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_code_projects_student"), index=True)
+    project: Mapped[str] = mapped_column(String(100), nullable=False)                 # id chosen by the browser
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)                            # name, lab, mode, tech, archived...
+    files: Mapped[list] = mapped_column(JSON, default=list)                           # [{path, text, folder?}]
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    version: Mapped[int] = mapped_column(Integer, default=1)                          # a save must name the version it started from
+
+
+class LabProblem(TenantModel):
+    """A coding problem. Platform problems have no batch. Hidden tests never leave the server."""
+    __tablename__ = "lab_problems"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("batches.id", name="fk_lab_problems_batch"), nullable=True, index=True)
+    author_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("users.id", name="fk_lab_problems_author"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(128), nullable=False)
+    difficulty: Mapped[str] = mapped_column(String(16), nullable=False)               # Easy | Medium | Hard
+    topics: Mapped[list] = mapped_column(JSON, default=list)
+    body: Mapped[dict] = mapped_column(JSON, default=dict)                            # description, input, output, constraints, starters
+    samples: Mapped[list] = mapped_column(JSON, default=list)                         # [{stdin, expected, note?}], shown to students
+    hidden: Mapped[list] = mapped_column(JSON, default=list)                          # [{stdin, expected}], trainers only
+    languages: Mapped[list] = mapped_column(JSON, default=list)
+    time_ms: Mapped[int] = mapped_column(Integer, default=2000)
+    memory_mb: Mapped[int] = mapped_column(Integer, default=256)
+    status: Mapped[str] = mapped_column(String(16), default="published")              # draft | published | archived
+
+
+class LabProblemAttempt(TenantModel):
+    """One submission of a solution, with its verdict."""
+    __tablename__ = "lab_problem_attempts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_problem_attempts_student"), index=True)
+    problem_id: Mapped[str] = mapped_column(String(64), ForeignKey("lab_problems.id", name="fk_lab_problem_attempts_problem"), index=True)
+    language: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    verdict: Mapped[str] = mapped_column(String(32), nullable=False)
+    passed: Mapped[int] = mapped_column(Integer, default=0)
+    total: Mapped[int] = mapped_column(Integer, default=0)
+    time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)            # the slowest test
+    memory_kb: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    results: Mapped[list] = mapped_column(JSON, default=list)                         # what the student may see of each test
+
+
+class LabCloudRequest(TenantModel):
+    """Time-limited use of a company cloud account. Nothing is created before an administrator approves."""
+    __tablename__ = "lab_cloud_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    student_id: Mapped[str] = mapped_column(String(64), ForeignKey("students.id", name="fk_lab_cloud_requests_student"), index=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    template: Mapped[str] = mapped_column(String(32), nullable=False)
+    region: Mapped[str] = mapped_column(String(32), nullable=False)
+    hours: Mapped[int] = mapped_column(Integer, nullable=False)
+    budget_paise: Mapped[int] = mapped_column(Integer, nullable=False)                # reserved against the monthly limit
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)   # pending, denied, active, cleaning, cleaned
+    note: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    requested_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False)
+    decided_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    decided_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    keys_until: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)   # last issued credentials end here
+    cleaned_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    cleanup: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)              # last sweep: removed, left, error

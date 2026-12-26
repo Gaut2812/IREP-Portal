@@ -10,15 +10,18 @@ import uuid
 from typing import List, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select, func
+from sqlalchemy import and_, or_, select, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.schema import (
     Interview, InterviewSlot, InterviewBooking, InterviewRubricScore, InterviewComment, RubricConfig,
-    Student, Trainer, User, BatchTrainer,
+    Student, Trainer, User, Batch, Recording, SessionItem, LiveMeeting,
 )
 from services.live_sessions import sign_url
+from services.training_scope import active_batch_trainers, batch_students
+from services.interview_rooms import JOIN_LEAD, interview_end, join_window, lifecycle, meeting_for, queue_booking_events
+from core.security import PLATFORM_TENANT
 
 DEFAULT_CRITERIA = [
     {"key": "problem_solving", "label_en": "Problem solving", "label_ta": "சிக்கல் தீர்த்தல்"},
@@ -87,77 +90,179 @@ def _slot_label(when: datetime.datetime) -> dict:
 
 
 def student_trainer_ids(db: Session, student: Student) -> List[str]:
-    return list(db.execute(select(BatchTrainer.trainer_id).filter_by(batch_id=student.batch_id)).scalars().all())
+    batch = db.get(Batch, student.batch_id) if student.batch_id else None
+    if not batch or not db.scalar(batch_students().with_only_columns(Student.id).where(Student.id == student.id)):
+        return []
+    return list(db.scalars(active_batch_trainers(batch).with_only_columns(Trainer.id)))
+
+
+def eligible_slots(db, student):
+    return select(InterviewSlot).where(
+        InterviewSlot.trainer_id.in_(student_trainer_ids(db, student)),
+        or_(and_(InterviewSlot.batch_id.is_(None), InterviewSlot.college_id == student.college_id),
+            and_(InterviewSlot.batch_id == student.batch_id,
+                 InterviewSlot.college_id.in_([student.college_id, PLATFORM_TENANT]))),
+        or_(InterviewSlot.eligible_student_id.is_(None), InterviewSlot.eligible_student_id == student.id),
+    )
+
+
+def interview_recording(db, interview, *, ready_only=True):
+    recordings = select(Recording).join(SessionItem, SessionItem.id == Recording.session_id).where(
+        SessionItem.interview_id == interview.id, Recording.provider_recording_id.is_not(None))
+    if ready_only:
+        recordings = recordings.where(Recording.status == "ready")
+    return db.scalar(recordings.order_by(Recording.created_at.desc()).limit(1))
+
+
+def booking_summary(db, interview, now):
+    meeting = meeting_for(db, interview)
+    state = lifecycle(interview, meeting, now)
+    return {"interview_id": interview.id, "status": state,
+            "can_join": state == "In Progress" and join_window(interview, now)}
+
+
+def next_interview(db, student, now):
+    interview = db.scalar(select(Interview).join(InterviewBooking, InterviewBooking.interview_id == Interview.id).where(
+        Interview.student_id == student.id, Interview.status.in_(["scheduled", "in_progress"]),
+        Interview.scheduled_at > now - datetime.timedelta(hours=3)).order_by(Interview.scheduled_at).limit(1))
+    if not interview or interview_end(interview) <= now:
+        return None
+    return {**booking_summary(db, interview, now), "starts_at": interview.scheduled_at.isoformat(),
+            "type": ROUND_LABEL[interview.round_type]["en"]}
+
+
+def evaluation(db, latest, interviewer, cfg, lang="en"):
+    """Serialize a submitted evaluation, leaving unscored criteria out of the report."""
+    if not latest.submitted_at:
+        raise HTTPException(404, "Evaluation not found")
+    scores = {s.criterion_key: s.score for s in db.execute(select(InterviewRubricScore).filter_by(interview_id=latest.id)).scalars().all()}
+    comments = db.execute(select(InterviewComment).filter_by(interview_id=latest.id).order_by(InterviewComment.at_seconds)).scalars().all()
+    rl = ROUND_LABEL.get(latest.round_type, ROUND_LABEL["technical"])[lang if lang in ("en", "ta") else "en"]
+    return {
+        "id": latest.id, "round_number": latest.round_number, "round_type": latest.round_type,
+        "title": f"Mock Interview #{latest.round_number} – {rl}" if lang != "ta" else f"மாதிரி நேர்காணல் #{latest.round_number} – {rl}",
+        "starts_at": latest.scheduled_at.isoformat(), "type_label": rl,
+        "date": latest.scheduled_at.strftime("%b %d").replace(" 0", " "), "duration_min": latest.duration_min,
+        "interviewer": interviewer,
+        "overall": latest.overall_score, "max": cfg.max_score, "chips": verdict_chips(latest.overall_score, cfg, lang) if latest.overall_score is not None else [],
+        "rubric": [{"key": c["key"], "label": c["label_ta"] if lang == "ta" else c["label_en"], "score": scores[c["key"]], "max": cfg.max_score} for c in cfg.criteria if c["key"] in scores],
+        "feedback": (latest.feedback_ta if lang == "ta" and latest.feedback_ta else latest.feedback_en),
+        "has_recording": bool((latest.recording_key and not meeting_for(db, latest))
+                              or (latest.recording_consent_at and interview_recording(db, latest))),
+        "comments": [{"id": c.id, "at_seconds": c.at_seconds, "label": f"{c.at_seconds // 60}:{c.at_seconds % 60:02d}", "text": c.text, "author": c.author_name} for c in comments],
+    }
+
+
+def overlaps(start, duration, other_start, other_duration):
+    # The video join/exit grace period is not part of the scheduled appointment.
+    return (start < other_start + datetime.timedelta(minutes=other_duration)
+            and other_start < start + datetime.timedelta(minutes=duration))
+
+
+def check_schedule(db, trainer_id, start, minutes, *, student_id=None, exclude_slot=None, publishing=False):
+    """Call while holding the trainer and, when applicable, student locks."""
+    if publishing:
+        offered = db.scalars(select(InterviewSlot).where(
+            InterviewSlot.trainer_id == trainer_id, InterviewSlot.status == "open",
+            InterviewSlot.starts_at < start + datetime.timedelta(minutes=minutes),
+            InterviewSlot.starts_at >= start - datetime.timedelta(days=1)))
+        if any(s.id != exclude_slot and overlaps(start, minutes, s.starts_at, s.duration_min) for s in offered):
+            raise HTTPException(409, "You already have an interview slot at this time")
+    participants = Interview.trainer_id == trainer_id
+    if student_id:
+        participants = or_(participants, Interview.student_id == student_id)
+    scheduled = db.scalars(select(Interview).where(
+        participants, Interview.status.in_(("scheduled", "in_progress")), Interview.submitted_at.is_(None),
+        Interview.scheduled_at >= start - datetime.timedelta(days=1),
+        Interview.scheduled_at < start + datetime.timedelta(minutes=minutes)))
+    for other in scheduled:
+        if exclude_slot and other.slot_id == exclude_slot:
+            continue
+        if overlaps(start, minutes, other.scheduled_at, other.duration_min):
+            raise HTTPException(409, "This time overlaps another interview")
 
 
 def build_student_interviews(db: Session, student: Student, lang: str = "en", now: Optional[datetime.datetime] = None) -> dict:
     now = now or datetime.datetime.now()
-    cfg = rubric_config(db, student.college_id)
-    submitted = db.execute(
-        select(Interview).where(Interview.student_id == student.id, Interview.submitted_at.is_not(None))
-        .order_by(Interview.round_number)
-    ).scalars().all()
-    latest = submitted[-1] if submitted else None
-    trainer_names = {t.id: n for t, n in db.execute(select(Trainer, User.name).join(User, User.id == Trainer.user_id)).all()}
-
-    latest_payload = None
-    if latest:
-        scores = {s.criterion_key: s.score for s in db.execute(select(InterviewRubricScore).filter_by(interview_id=latest.id)).scalars().all()}
-        comments = db.execute(select(InterviewComment).filter_by(interview_id=latest.id).order_by(InterviewComment.at_seconds)).scalars().all()
-        rl = ROUND_LABEL.get(latest.round_type, ROUND_LABEL["technical"])[lang if lang in ("en", "ta") else "en"]
-        latest_payload = {
-            "id": latest.id, "round_number": latest.round_number, "round_type": latest.round_type,
-            "title": f"Mock Interview #{latest.round_number} – {rl}" if lang != "ta" else f"மாதிரி நேர்காணல் #{latest.round_number} – {rl}",
-            "date": latest.scheduled_at.strftime("%b %d").replace(" 0", " "), "duration_min": latest.duration_min,
-            "interviewer": trainer_names.get(latest.trainer_id, "Trainer"),
-            "overall": latest.overall_score, "max": cfg.max_score, "chips": verdict_chips(latest.overall_score or 0, cfg, lang),
-            "rubric": [{"key": c["key"], "label": c["label_ta"] if lang == "ta" else c["label_en"], "score": scores.get(c["key"], 0), "max": cfg.max_score} for c in cfg.criteria],
-            "feedback": (latest.feedback_ta if lang == "ta" and latest.feedback_ta else latest.feedback_en),
-            "has_recording": bool(latest.recording_key),
-            "comments": [{"id": c.id, "at_seconds": c.at_seconds, "label": f"{c.at_seconds // 60}:{c.at_seconds % 60:02d}", "text": c.text, "author": c.author_name} for c in comments],
-        }
-
-    trainers = student_trainer_ids(db, student)
-    # every open slot of my trainers in the next 5 weeks (the calendar); booked slots are not "open". The old
-    # first-8-then-drop-booked query could hide free slots behind booked ones.
-    slots = db.execute(
-        select(InterviewSlot).where(InterviewSlot.college_id == student.college_id, InterviewSlot.trainer_id.in_(trainers or ["_"]),
-                                    InterviewSlot.status == "open", InterviewSlot.starts_at > now,
-                                    InterviewSlot.starts_at <= now + datetime.timedelta(days=SLOT_WINDOW_DAYS))
-        .order_by(InterviewSlot.starts_at).limit(120)
-    ).scalars().all()
-    mine = db.execute(
-        select(InterviewBooking, InterviewSlot).join(InterviewSlot, InterviewSlot.id == InterviewBooking.slot_id)
-        .where(InterviewBooking.student_id == student.id, InterviewSlot.starts_at > now).order_by(InterviewSlot.starts_at)
-    ).all()
-
-    held = {s.round_type for _, s in mine}          # one upcoming round of each type at a time (book_slot enforces it)
     lg = lang if lang in ("en", "ta") else "en"
+    cfg = rubric_config(db, student.college_id)
+    rows = db.execute(select(Interview, InterviewBooking, LiveMeeting)
+        .outerjoin(InterviewBooking, and_(InterviewBooking.interview_id == Interview.id,
+            InterviewBooking.student_id == Interview.student_id, InterviewBooking.slot_id == Interview.slot_id))
+        .outerjoin(SessionItem, SessionItem.interview_id == Interview.id)
+        .outerjoin(LiveMeeting, LiveMeeting.session_id == SessionItem.id)
+        .where(Interview.student_id == student.id, Interview.college_id == student.college_id)
+        .order_by(Interview.scheduled_at.desc(), Interview.id.desc())).all()
+    slots = db.scalars(eligible_slots(db, student).where(
+        InterviewSlot.status == "open", InterviewSlot.starts_at > now,
+        InterviewSlot.starts_at <= now + datetime.timedelta(days=SLOT_WINDOW_DAYS)
+    ).order_by(InterviewSlot.starts_at, InterviewSlot.id)).all()
+    trainer_ids = {i.trainer_id for i, _, _ in rows} | {slot.trainer_id for slot in slots}
+    names = dict(db.execute(select(Trainer.id, User.name).join(User, User.id == Trainer.user_id)
+                            .where(Trainer.id.in_(trainer_ids))).all())
+    submitted = sorted((i for i, _, _ in rows if i.submitted_at and i.overall_score is not None),
+                       key=lambda i: (i.submitted_at, i.scheduled_at, i.id))
+    latest = submitted[-1] if submitted else None
+    upcoming, history = [], []
+    for interview, booking, meeting in rows:
+        state = lifecycle(interview, meeting, now)
+        label = ROUND_LABEL.get(interview.round_type, ROUND_LABEL["technical"])[lg]
+        item = {
+            "id": interview.id, "interview_id": interview.id, "slot_id": interview.slot_id,
+            "title": f"Mock Interview #{interview.round_number}", "round_type": interview.round_type,
+            "type_label": label, "trainer": names.get(interview.trainer_id, "Not assigned"),
+            "starts_at": interview.scheduled_at.isoformat(), **_slot_label(interview.scheduled_at),
+            "duration_min": interview.duration_min, "status": state,
+            "overall": interview.overall_score if interview.submitted_at else None,
+            "has_report": bool(interview.submitted_at),
+        }
+        if state in ("Scheduled", "Booked", "In Progress") and interview_end(interview) > now:
+            upcoming.append({**item, "id": booking.id if booking else interview.id,
+                "can_join": bool(booking and state == "In Progress" and join_window(interview, now)),
+                "can_cancel": bool(booking and not meeting and interview.scheduled_at - now >
+                                   datetime.timedelta(hours=CANCEL_CUTOFF_HOURS)),
+                "join_opens_at": (interview.scheduled_at - JOIN_LEAD).isoformat(),
+                "join_closes_at": interview_end(interview).isoformat(),
+                "confirmed": bool(booking),
+            })
+        else:
+            history.append(item)
+    upcoming.reverse()
+    held = {row["round_type"] for row in upcoming}
+    conflicts = db.execute(select(Interview.student_id, Interview.trainer_id, Interview.scheduled_at, Interview.duration_min)
+        .where(or_(Interview.student_id == student.id, Interview.trainer_id.in_(trainer_ids)),
+               Interview.status.in_(("scheduled", "in_progress")), Interview.submitted_at.is_(None),
+               Interview.scheduled_at > now - datetime.timedelta(days=1),
+               Interview.scheduled_at <= now + datetime.timedelta(days=SLOT_WINDOW_DAYS + 1))).all()
 
-    def blocked(s) -> Optional[str]:
+    def blocked(s):
         if s.round_type in held:
             label = ROUND_LABEL.get(s.round_type, ROUND_LABEL["technical"])[lg]
             return f"நீங்கள் ஏற்கனவே ஒரு {label} சுற்றைப் பதிவு செய்துள்ளீர்கள்" if lg == "ta" else f"You already have an upcoming {label} booking"
+        if any((sid == student.id or tid == s.trainer_id) and overlaps(s.starts_at, s.duration_min, start, minutes)
+               for sid, tid, start, minutes in conflicts):
+            return "This time overlaps another interview"
         return None
 
     return {
-        "latest_interview": latest_payload,
-        "trend": [{"round": i.round_number, "label": f"#{i.round_number} · {i.overall_score:.1f}", "score": i.overall_score} for i in submitted],
-        "target": cfg.product_ready_min,
+        "latest_interview": evaluation(db, latest, names.get(latest.trainer_id, "Trainer"), cfg, lg) if latest else None,
+        "trend": [{"round": i.round_number, "label": f"#{i.round_number} · {i.overall_score:.1f}",
+                   "score": i.overall_score, "starts_at": i.scheduled_at.isoformat()} for i in submitted],
+        "target": cfg.product_ready_min, "max_score": cfg.max_score,
+        "summary": {
+            "completed": sum(row["status"] in ("Evaluated", "Evaluation Pending") for row in history),
+            "upcoming": len(upcoming), "latest": latest.overall_score if latest else None,
+            "improvement": round(latest.overall_score - submitted[-2].overall_score, 1) if len(submitted) >= 2 else None,
+        },
+        "history": history, "my_bookings": upcoming,
         "available_slots": [
             {"id": s.id, **_slot_label(s.starts_at), "starts_at": s.starts_at.isoformat(), "round_type": s.round_type,
-             "type_label": ROUND_LABEL.get(s.round_type, ROUND_LABEL["technical"])[lang if lang in ("en", "ta") else "en"],
-             "trainer": trainer_names.get(s.trainer_id, "Trainer"), "duration_min": s.duration_min, "blocked_reason": blocked(s)}
+             "type_label": ROUND_LABEL.get(s.round_type, ROUND_LABEL["technical"])[lg],
+             "trainer": names.get(s.trainer_id, "Trainer"), "duration_min": s.duration_min,
+             "invited": s.eligible_student_id == student.id, "blocked_reason": blocked(s)}
             for s in slots
         ],
-        "window_days": SLOT_WINDOW_DAYS,
-        "my_bookings": [
-            {"id": b.id, "slot_id": s.id, **_slot_label(s.starts_at), "starts_at": s.starts_at.isoformat(), "round_type": s.round_type,
-             "type_label": ROUND_LABEL.get(s.round_type, ROUND_LABEL["technical"])[lang if lang in ("en", "ta") else "en"],
-             "trainer": trainer_names.get(s.trainer_id, "Trainer"),
-             "can_cancel": s.starts_at - now > datetime.timedelta(hours=CANCEL_CUTOFF_HOURS)}
-            for b, s in mine
-        ],
+        "window_days": SLOT_WINDOW_DAYS, "cancel_cutoff_hours": CANCEL_CUTOFF_HOURS,
     }
 
 
@@ -166,17 +271,26 @@ SLOT_WINDOW_DAYS = 35
 
 def book_slot(db: Session, student: Student, slot_id: str, now: Optional[datetime.datetime] = None) -> InterviewBooking:
     now = now or datetime.datetime.now()
-    slot = db.execute(select(InterviewSlot).filter_by(id=slot_id, college_id=student.college_id)).scalar_one_or_none()
-    if not slot or slot.trainer_id not in student_trainer_ids(db, student):
+    trainer_id = db.scalar(eligible_slots(db, student).with_only_columns(InterviewSlot.trainer_id)
+                           .where(InterviewSlot.id == slot_id))
+    if not trainer_id:
+        raise HTTPException(404, "Slot not found")
+    db.execute(update(Trainer).where(Trainer.id == trainer_id).values(id=Trainer.id))
+    db.execute(update(Student).where(Student.id == student.id).values(id=Student.id))
+    db.refresh(student)
+    db.execute(update(InterviewSlot).where(InterviewSlot.id == slot_id).values(id=InterviewSlot.id))
+    slot = db.scalar(eligible_slots(db, student).where(InterviewSlot.id == slot_id))
+    if not slot:
         raise HTTPException(status_code=404, detail="Slot not found")
-    if slot.starts_at <= now or slot.status == "cancelled":
+    if slot.starts_at <= now or slot.status != "open":
         raise HTTPException(status_code=409, detail="This slot is no longer available")
-    same_type = db.execute(
-        select(func.count(InterviewBooking.id)).join(InterviewSlot, InterviewSlot.id == InterviewBooking.slot_id)
-        .where(InterviewBooking.student_id == student.id, InterviewSlot.round_type == slot.round_type, InterviewSlot.starts_at > now)
-    ).scalar_one()
-    if same_type:
-        raise HTTPException(status_code=409, detail="You already have an upcoming round of this type")
+    appointments = db.scalars(select(Interview).where(
+        Interview.student_id == student.id, Interview.round_type == slot.round_type,
+        Interview.submitted_at.is_(None), Interview.status.in_(("scheduled", "in_progress")),
+        Interview.scheduled_at > now - datetime.timedelta(days=1)))
+    if any(interview_end(iv) > now for iv in appointments):
+        raise HTTPException(409, "You already have an upcoming round of this type")
+    check_schedule(db, trainer_id, slot.starts_at, slot.duration_min, student_id=student.id)
     rounds = db.execute(select(func.count(Interview.id)).where(Interview.student_id == student.id, Interview.status != "cancelled")).scalar_one()
     interview = Interview(id=f"iv_{uuid.uuid4().hex[:14]}", college_id=student.college_id, student_id=student.id, trainer_id=slot.trainer_id,
                           slot_id=slot.id, round_number=rounds + 1, round_type=slot.round_type, scheduled_at=slot.starts_at,
@@ -191,11 +305,16 @@ def book_slot(db: Session, student: Student, slot_id: str, now: Optional[datetim
         raise HTTPException(status_code=409, detail="Someone has just booked this slot")
     db.add(interview)
     slot.status = "booked"
+    queue_booking_events(db, interview.id, student, slot.starts_at, slot.duration_min)
     return booking
 
 
 def cancel_booking(db: Session, student: Student, booking_id: str, now: Optional[datetime.datetime] = None) -> None:
     now = now or datetime.datetime.now()
+    slot_id = db.scalar(select(InterviewBooking.slot_id).filter_by(id=booking_id, student_id=student.id))
+    if not slot_id:
+        raise HTTPException(404, "Booking not found")
+    db.execute(update(InterviewSlot).where(InterviewSlot.id == slot_id).values(id=InterviewSlot.id))
     b = db.execute(select(InterviewBooking).filter_by(id=booking_id, student_id=student.id)).scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Booking not found")
@@ -205,6 +324,8 @@ def cancel_booking(db: Session, student: Student, booking_id: str, now: Optional
     if b.interview_id:
         iv = db.execute(select(Interview).filter_by(id=b.interview_id)).scalar_one_or_none()
         if iv:
+            if iv.submitted_at or iv.status != "scheduled" or meeting_for(db, iv):
+                raise HTTPException(409, "This interview can no longer be cancelled")
             iv.status = "cancelled"
     slot.status = "open"
     db.delete(b)

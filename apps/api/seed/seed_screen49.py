@@ -40,4 +40,5 @@ def seed_screen49(db, college_id: str = "col_demo_001") -> None:
         aws.status, aws.voucher_code, aws.issued_on, aws.verify_code = "scheduled", "VCH-AWS-2026-0001", None, None
         aws.proof_key = aws.proof_filename = aws.proof_submitted_at = aws.credential_id = None
         aws.decided_by = aws.decided_at = aws.decision_note = None
+        aws.review_log = aws.expires_on = None
     db.flush()

@@ -30,6 +30,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     getAuthConfig().then(setAuthCfg);
+    if (new URLSearchParams(window.location.search).get("expired") === "1") {
+      setError("Your session expired. Sign in again.");
+    }
     // IREP staff sent back by the API: sign in again with the authenticator code
     if (new URLSearchParams(window.location.search).get("reauth") === "2fa") {
       setReauth2fa(true);

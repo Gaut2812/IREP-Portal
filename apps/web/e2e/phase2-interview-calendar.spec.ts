@@ -16,6 +16,7 @@ test.describe("Mock interview calendar", () => {
     const target = free[0];
 
     await page.goto("/student/interviews");
+    await page.getByTestId("open-booking").click();
     const cal = page.getByTestId("slot-calendar");
     await expect(cal).toBeVisible();
     // the calendar opens on the earliest slot's month; near a month end the target can be in the next one
@@ -30,24 +31,29 @@ test.describe("Mock interview calendar", () => {
     }
 
     await page.getByTestId(`book-${target.id}`).click();
+    await page.getByTestId("confirm-booking").click();
     await expect(page.getByTestId("toast")).toContainText("booked");
     await expect(page.getByTestId(`booking-${target.id}`)).toBeVisible();
     const month = (iso: string) => localDay(iso).slice(0, 7);
     const sameType = data.available_slots.find((s: { id: string; round_type: string; starts_at: string }) =>
       s.id !== target.id && s.round_type === target.round_type && month(s.starts_at) === month(target.starts_at));   // on the month shown
     if (sameType) {
+      await page.getByTestId("open-booking").click();
       await page.getByTestId(`day-${localDay(sameType.starts_at)}`).click();
       await expect(page.getByTestId(`blocked-${sameType.id}`)).toContainText("already have an upcoming");
       await expect(page.getByTestId(`book-${sameType.id}`)).toBeDisabled();
+      await page.keyboard.press("Escape");
     }
     // tidy up: cancel (bookings more than 24 h ahead can be cancelled)
     await page.getByTestId(`cancel-${target.id}`).click();
+    await page.getByTestId("confirm-cancel").click();
     await expect(page.getByTestId(`booking-${target.id}`)).toHaveCount(0);
   });
 
   test("the calendar in English", async ({ page }) => {
     await loginAs(page, "student", { lang: "ta" });
     await page.goto("/student/interviews");
+    await page.getByTestId("open-booking").click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByTestId("slot-calendar")).toContainText("AI-allowed coding");
   });

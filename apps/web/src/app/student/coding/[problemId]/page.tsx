@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, use, useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
+import { useAuth } from "@/lib/AuthContext";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
@@ -51,6 +53,13 @@ import {
 import { TerminalPanel } from "@/components/coding/TerminalPanel";
 import Link from "next/link";
 
+// Account for the shell header and main padding. Both panes own their scroll area.
+const LAB_GRID = [
+  "grid min-w-0 grid-cols-1 grid-rows-[3fr_7fr] gap-3 h-[calc(100dvh-6.25rem)] min-h-[31rem]",
+  "md:min-h-[26rem] md:grid-cols-[minmax(0,7fr)_minmax(0,13fr)] md:grid-rows-1",
+  "lg:h-[calc(100dvh-6.75rem)] lg:gap-5",
+].join(" ");
+
 interface TestCaseResult {
   name: string;
   status: string;
@@ -89,6 +98,9 @@ interface ProblemData {
   io_mode?: "function" | "stdio";
   judged_languages?: string[];
   trainer_notes: string;
+  sample_explanation?: string;
+  trainer_feedback?: string;
+  closed?: boolean;
   trainer_author: string;
   prev_problem?: { id: string; title: string; week_info?: string } | null;
   next_problem?: { id: string; title: string; week_info?: string } | null;
@@ -131,6 +143,8 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
   const resolvedParams = use(params);
   const problemId = resolvedParams.problemId || "prob_connected_components";
   const router = useRouter();
+  const { user } = useAuth();
+  const owner = user?.id;
   const { t } = useLanguage();
   const fill = (k: string, v: Record<string, string | number>) =>
     Object.entries(v).reduce((acc, [kk, vv]) => acc.replace(`{${kk}}`, String(vv)), t(k));
@@ -232,13 +246,14 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
     }
   };
 
-  // Drafts: your code is kept per problem and language in this browser, so a reload or a language switch loses nothing
-  const draftKey = useCallback((lang: string) => `irep_code:${problemId}:${lang}`, [problemId]);
+  // Drafts and linked files are private per account, problem and language in this browser, so a reload or a language switch loses nothing
+  const draftKey = useCallback((lang: string) => `irep_code:${owner}:${problemId}:${lang}`, [owner, problemId]);
   const readDraft = useCallback((lang: string): string | null => {
     try { return localStorage.getItem(draftKey(lang)); } catch { return null; }
   }, [draftKey]);
   const onCodeChange = (val: string) => {
-    setCode(val);
+    // Commit the controlled value before Monaco receives another keystroke.
+    flushSync(() => setCode(val));
     try { localStorage.setItem(draftKey(language), val); } catch { /* storage full or blocked */ }
   };
   const resetCode = () => {
@@ -259,7 +274,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
   };
   // the file linked to this problem and language: remembered across visits (Chrome/Edge), with the text last saved to it
   const [savedText, setSavedText] = useState<string | null>(null);
-  const fileKey = useCallback((lang: string) => `${problemId}:${lang}`, [problemId]);
+  const fileKey = useCallback((lang: string) => `${owner}:${problemId}:${lang}`, [owner, problemId]);
   const linkFile = async (lang: string, handle: FileHandle | null, text: string) => {
     fileHandleRef.current = handle;
     setFileName(handle ? handle.name : null);
@@ -354,6 +369,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
 
   // Fetch problem data
   const loadProblem = useCallback(async () => {
+    if (!owner) return;
     setLoading(true);
     setError(null);
     setNotFound(false);
@@ -361,7 +377,9 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
     try {
       const data = await fetchApi<ProblemData>(`/student/coding/${problemId}`);
       setProblem(data);
-      const lang = languageRef.current;
+      const lang = data.judged_languages?.length && !data.judged_languages.includes(languageRef.current)
+        ? data.judged_languages[0] : languageRef.current;
+      setLanguage(lang);
       setCode(readDraft(lang) ?? (data.starter_codes?.[lang] || data.starter_code || ""));
       setHints(data.ai_reviewer?.revealed_hints || []);
       setHintsCount(data.ai_reviewer?.hints_used || 1);
@@ -388,7 +406,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
     } finally {
       setLoading(false);
     }
-  }, [problemId, readDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [problemId, readDraft, owner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadProblem();
@@ -534,6 +552,9 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
 
   const solvedCount = allProblems.filter((p) => p.is_solved).length;
   const activeCaseData = runResult?.cases?.[selectedCase];
+  const example = problem?.example_input || problem?.example_output
+    ? { input_data: problem.example_input, expected_output: problem.example_output }
+    : !runResult?.is_submit && runResult?.cases?.[0];
   const nextTarget = runResult?.next_problem || problem?.next_problem;
 
   return (
@@ -541,21 +562,16 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
       <AppShell pageTitle={t("coding.title") || "Coding Lab"}>
         {/* LOADING SKELETON */}
         {loading && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[calc(100vh-120px)] animate-pulse">
-            <div className="lg:col-span-4 bg-white rounded-card border border-line p-5 space-y-4">
+          <div className={LAB_GRID + " animate-pulse"}>
+            <div className="overflow-hidden bg-white rounded-card border border-line p-5 space-y-4">
               <div className="h-6 w-1/3 bg-slate-200 rounded"></div>
               <div className="h-8 w-3/4 bg-slate-200 rounded"></div>
               <div className="h-32 bg-slate-100 rounded-card"></div>
               <div className="h-20 bg-slate-100 rounded-card"></div>
             </div>
-            <div className="lg:col-span-5 flex flex-col gap-4">
+            <div className="flex min-h-0 flex-col gap-4">
               <div className="flex-1 bg-slate-800 rounded-card"></div>
               <div className="h-44 bg-white rounded-card border border-line"></div>
-            </div>
-            <div className="lg:col-span-3 bg-white rounded-card border border-line p-4 space-y-4">
-              <div className="h-6 w-1/2 bg-slate-200 rounded"></div>
-              <div className="h-20 bg-blue-50 rounded-card"></div>
-              <div className="h-20 bg-amber-50 rounded-card"></div>
             </div>
           </div>
         )}
@@ -617,16 +633,16 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
           </div>
         )}
 
-        {/* LOADED 3-COLUMN CONTENT */}
+        {/* CODING WORKSPACE */}
         {!loading && problem && (
           <div ref={labRef} data-testid="coding-lab" data-focus={focusMode ? "true" : "false"}
-            className={focusMode ? "fixed inset-0 z-40 bg-canvas p-3 grid grid-cols-1 gap-3" : "grid grid-cols-1 lg:grid-cols-12 gap-5 h-[calc(100vh-120px)]"}>
+            className={focusMode ? "fixed inset-0 z-40 bg-canvas p-3 grid grid-cols-1 grid-rows-1" : LAB_GRID}>
 
-            {/* LEFT COLUMN: Problem Statement (4 cols) */}
-            <div className={`${focusMode ? "hidden" : ""} lg:col-span-4 bg-white rounded-card border border-line shadow-card flex flex-col justify-between overflow-hidden`}>
-              <div className="p-5 overflow-y-auto space-y-4">
+            <section hidden={focusMode} data-testid="problem-pane" aria-label={problem.title}
+              className="min-h-0 min-w-0 overflow-y-auto overscroll-contain space-y-3 [overflow-wrap:anywhere]">
+              <div className="bg-white rounded-card border border-line shadow-card p-4 xl:p-5 space-y-4">
                 {/* Curriculum Problem Switcher Bar */}
-                <div className="flex items-center justify-between pb-3 border-b border-line">
+                <div className="flex flex-wrap items-center justify-between gap-1 pb-3 border-b border-line">
                   <button
                     onClick={() => setIsDrawerOpen(true)}
                     data-testid="problem-switcher-button"
@@ -664,7 +680,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
 
                 {/* Tag Chips */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex min-w-0 flex-wrap gap-2 [&>span]:whitespace-normal">
                     <span className="chip-amber">{problem.difficulty}</span>
                     <span className="chip-blue">{problem.topic}</span>
                     {problem.company_tags && <span className="chip-purple">{t("coding.asked")} {problem.company_tags}</span>}
@@ -684,14 +700,17 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                 {/* Example Box */}
                 <div className="bg-surface-2 border border-line rounded-card p-3.5 space-y-2 text-xs">
                   <div className="font-semibold text-ink">{t("coding.example") || "Example"}:</div>
-                  <div className="font-mono text-caption text-ink-soft space-y-0.5">
-                    <div><span className="text-muted">{t("coding.input")}:</span> {problem.example_input}</div>
-                    <div><span className="text-muted">{t("coding.output")}:</span> {problem.example_output}</div>
-                  </div>
+                  {example ? (
+                    <div className="font-mono text-caption text-ink-soft space-y-0.5 whitespace-pre-wrap">
+                      <div><span className="text-muted">{t("coding.input")}:</span> {example.input_data}</div>
+                      <div><span className="text-muted">{t("coding.output")}:</span> {example.expected_output}</div>
+                      {problem.sample_explanation && <p className="whitespace-pre-wrap">{problem.sample_explanation}</p>}
+                    </div>
+                  ) : <p className="text-caption text-muted">{t("coding.results_empty")}</p>}
                 </div>
 
                 {/* Constraints */}
-                <div className="space-y-1.5 pt-2">
+                <div className="space-y-1.5 pt-2" data-testid="problem-constraints">
                   <div className="text-xs font-semibold text-ink">{t("coding.constraints") || "Constraints"}:</div>
                   <pre className="font-mono text-caption text-muted whitespace-pre-wrap leading-relaxed bg-surface-2 p-2.5 rounded-tile border border-line">
                     {problem.constraints}
@@ -699,19 +718,192 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                 </div>
               </div>
 
-              {/* Footer: the week this problem belongs to (the list opens from the switcher at the top) */}
-              {problem.week_info && (
-                <div className="p-3 bg-surface-2 border-t border-line text-caption font-semibold text-muted">{problem.week_info}</div>
-              )}
-            </div>
+              <div className="bg-white rounded-card border border-line shadow-card overflow-hidden" data-testid="ai-reviewer">
+                <div className="space-y-4 p-4 xl:p-5">
+                  {/* AI Reviewer Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+                    <div className="flex items-center gap-1.5">
+                      <Bot className="w-4 h-4 text-brand" />
+                      <h3 className="font-semibold text-xs text-ink">
+                        {t("coding.ai_reviewer") || "AI Code Reviewer"}
+                      </h3>
+                    </div>
+                    <span className="chip-purple text-caption">
+                      {t("coding.future_skills") || "Future Skills"}
+                    </span>
+                  </div>
 
-            {/* MIDDLE COLUMN: Code Editor + Test Results / Terminal Drawer (5 cols) */}
-            <div className={`${focusMode ? "h-full min-h-0" : "lg:col-span-5"} flex flex-col gap-4 overflow-hidden`}>
+                  {/* AI Review Button */}
+                  <button
+                    onClick={handleRunReview}
+                    disabled={isReviewing || !code.trim()}
+                    data-testid="run-ai-review-button"
+                    className="w-full flex items-center justify-center gap-1.5 py-2 bg-brand hover:bg-brand-hover disabled:bg-subtle text-white text-xs font-semibold rounded-tile transition-all cursor-pointer disabled:cursor-not-allowed shadow-card"
+                  >
+                    {isReviewing ? (
+                      <><Loader2 className="w-3.5 h-3.5 animate-spin" /><span>{t("coding.analyzing")}</span></>
+                    ) : (
+                      <><Zap className="w-3.5 h-3.5" /><span>{t("coding.run_review") || "Analyze Code"}</span></>
+                    )}
+                  </button>
+
+                  {reviewError && (
+                    <div role="alert" data-testid="review-error" className="p-2.5 rounded-tile bg-danger-faint border border-danger-line text-caption text-danger">
+                      {reviewError}
+                    </div>
+                  )}
+
+                  {/* AI Review Results */}
+                  {reviewResult ? (
+                    <div className="space-y-2">
+                      {/* Complexity Badges */}
+                      <div className="flex gap-2 text-caption">
+                        <div className="flex-1 bg-success-faint border border-success-line rounded-tile p-2 text-center">
+                          <div className="text-caption text-muted font-semibold flex items-center justify-center gap-1">
+                            <TrendingUp className="w-2.5 h-2.5" />
+                            {t("coding.time_complexity") || "Time Complexity"}
+                          </div>
+                          <div className="font-semibold text-success text-caption mt-0.5 leading-tight">{reviewResult.time_complexity}</div>
+                        </div>
+                        <div className="flex-1 bg-brand-soft border border-brand-line rounded-tile p-2 text-center">
+                          <div className="text-caption text-muted font-semibold flex items-center justify-center gap-1">
+                            <Cpu className="w-2.5 h-2.5" />
+                            {t("coding.space_complexity") || "Space Complexity"}
+                          </div>
+                          <div className="font-semibold text-info text-caption mt-0.5 leading-tight">{reviewResult.space_complexity}</div>
+                        </div>
+                      </div>
+
+                      {/* Good Practice (dynamic) */}
+                      <div className="p-3 rounded-card bg-brand-soft border border-brand-line text-xs space-y-1" data-testid="ai-good-practice">
+                        <div className="font-semibold text-info flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5" /> {t("coding.good_practice") || "Good Practice"}
+                        </div>
+                        {reviewResult.good_practices.slice(0, 2).map((p, i) => (
+                          <p key={i} className="text-info text-caption leading-relaxed">{p}</p>
+                        ))}
+                      </div>
+
+                      {/* Try Next (dynamic) */}
+                      <div className="p-3 rounded-card bg-warning-soft border border-warning-line text-xs space-y-1">
+                        <div className="font-semibold text-warning">{t("coding.try_next") || "Try next:"}</div>
+                        <p className="text-warning text-caption leading-relaxed">{reviewResult.try_next}</p>
+                      </div>
+
+                      {/* Interview Tip (dynamic) */}
+                      <div className="p-3 rounded-card bg-brand-soft border border-brand-line text-xs space-y-1">
+                        <div className="font-semibold text-info">{t("coding.interview_tip") || "Interview tip:"}</div>
+                        <p className="text-info text-caption leading-relaxed font-mono">{reviewResult.interview_tip}</p>
+                      </div>
+
+                      {/* Code Smells (if any) */}
+                      {reviewResult.code_smells && reviewResult.code_smells.length > 0 && (
+                        <div className="p-2.5 rounded-tile bg-warning-faint border border-warning-line text-caption text-warning">
+                          <div className="font-semibold mb-1">{t("coding.notice")}</div>
+                          {reviewResult.code_smells.map((s, i) => (
+                            <div key={i}>• {s}</div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="p-3 rounded-card bg-surface-2 border border-line text-caption text-muted leading-relaxed" data-testid="review-empty">
+                      {t("coding.review_empty")}
+                    </p>
+                  )}
+
+                  {/* Who set the problem: from the problem, never a fixed name (the week is in the left column's footer) */}
+                  {problem.trainer_author && (
+                    <div className="p-3 rounded-card bg-surface-2 border border-line text-xs space-y-1" data-testid="problem-attribution">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-full bg-brand text-white text-caption font-semibold flex items-center justify-center flex-shrink-0">
+                          {problem.trainer_author.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="text-caption text-muted">{t("coding.set_by")}</div>
+                          <div className="font-semibold text-ink text-caption">{problem.trainer_author}</div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Unlocked Hints Section */}
+                  {hints.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-caption font-semibold text-ink flex items-center gap-1">
+                        <HelpCircle className="w-3.5 h-3.5 text-brand" />
+                        <span>{fill("coding.unlocked_hints", { n: hints.length, max: (problem.ai_reviewer?.max_hints || 3) })}</span>
+                      </div>
+                      {hints.map((hint, index) => (
+                        <div
+                          key={index}
+                          className="p-2.5 rounded-tile bg-surface-2 border border-line-strong text-caption text-ink leading-relaxed"
+                        >
+                          <strong className="text-brand">{fill("coding.hint_n", { n: index + 1 })}</strong> {hint}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {hintError && (
+                    <div role="alert" data-testid="hint-error" className="p-2 rounded-tile bg-danger-faint border border-danger-line text-caption text-danger">
+                      {hintError}
+                    </div>
+                  )}
+
+                  {/* Extra Hint Button */}
+                  {hints.length < (problem.ai_reviewer?.max_hints || 3) ? (
+                    <button
+                      onClick={handleRequestHint}
+                      disabled={isRequestingHint}
+                      className="w-full py-2 bg-line-soft hover:bg-line text-brand text-xs font-semibold rounded-tile border border-line-strong transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                      data-testid="request-hint-button"
+                    >
+                      {isRequestingHint && <RefreshCw className="w-3 h-3 animate-spin" />}
+                      <span>{t("coding.ask_hint") || "+ Ask for another hint"}</span>
+                    </button>
+                  ) : (
+                    <div className="text-center py-1.5 text-caption font-semibold text-success bg-success-soft rounded-tile">
+                      ✓ {t("coding.hints_exhausted") || "All hints unlocked"}
+                    </div>
+                  )}
+
+                  {/* Policy note */}
+                  <div className="text-caption text-muted italic leading-tight">
+                    {t("coding.hint_policy") || "Hints only, no full solutions. AI help used in this problem"}:{" "}
+                    {hints.length} {hints.length === 1 ? (t("coding.hint_singular") || "hint") : (t("coding.hint_plural") || "hints")}
+                  </div>
+
+                  {/* Trainer note: only when the trainer wrote one for this problem */}
+                  {problem.closed && <p className="text-xs font-semibold">Submissions have closed.</p>}
+                  {problem.trainer_feedback && <p className="whitespace-pre-wrap rounded-tile bg-brand-soft p-3 text-xs"><strong>Trainer feedback</strong><br />{problem.trainer_feedback}</p>}
+                  {problem.trainer_notes && (
+                    <div className="pt-2 border-t border-line space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                        <MessageSquareQuote className="w-3.5 h-3.5 text-teal" />
+                        <span>{t("coding.trainer_note")}</span>
+                      </div>
+                      <blockquote className="text-caption text-ink-soft italic bg-surface-2 p-2.5 rounded-tile border-l-2 border-teal">
+                        &ldquo;{problem.trainer_notes}&rdquo;
+                        {problem.trainer_author && (
+                          <div className="text-right font-semibold text-caption text-ink not-italic mt-1">– {problem.trainer_author}</div>
+                        )}
+                      </blockquote>
+                    </div>
+                  )}
+                </div>
+                {problem.week_info && (
+                  <div className="p-3 bg-surface-2 border-t border-line text-caption font-semibold text-muted">{problem.week_info}</div>
+                )}
+              </div>
+            </section>
+
+            <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:gap-4" data-testid="coding-workspace">
               {/* Editor Container */}
-              <div className="flex-1 bg-[#1B2236] rounded-card border border-[#2D3748] shadow-card flex flex-col overflow-hidden">
+              <div className="min-h-0 min-w-0 flex-1 bg-[#1B2236] rounded-card border border-[#2D3748] shadow-card flex flex-col overflow-hidden">
                 {/* Editor Header Bar */}
                 {/* wraps on narrow columns so Full screen, Run and Submit are never cut off */}
-                <div className="min-h-10 bg-[#141A29] px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[#2D3748] flex-shrink-0" data-testid="editor-toolbar">
+                <div className="min-h-10 bg-[#141A29] px-2 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-[#2D3748] flex-shrink-0" data-testid="editor-toolbar">
                   <div className="flex items-center gap-2 min-w-0">
                     <Code2 className="w-3.5 h-3.5 text-teal" />
                     <div className="relative inline-block">
@@ -769,7 +961,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                     </button>
                     <button
                       onClick={handleSubmit}
-                      disabled={isRunning || isSubmitting || !judged}
+                      disabled={isRunning || isSubmitting || !judged || problem.closed}
                       title={judged ? undefined : t("coding.not_judged_lang")}
                       className="flex items-center gap-1.5 px-3.5 py-1 bg-teal hover:bg-teal-hover text-white text-xs font-semibold rounded-tile shadow-card transition-all cursor-pointer disabled:opacity-50"
                       data-testid="submit-button"
@@ -785,7 +977,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                 </div>
 
                 {/* Monaco Code Editor Area */}
-                <div className="flex-1 overflow-hidden relative">
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden relative" data-testid="editor-area">
                   <MonacoEditorWrapper
                     value={code}
                     language={language}
@@ -797,10 +989,10 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
               </div>
 
               {/* Test Results + Terminal Drawer */}
-              <div className={`${focusMode ? "h-72" : "h-56"} bg-white rounded-card border border-line shadow-card flex flex-col flex-shrink-0 overflow-hidden`} data-testid="test-results-drawer">
+              <div className={`${focusMode ? "h-[min(40%,18rem)]" : "h-[clamp(12rem,28dvh,16rem)] md:h-[clamp(11rem,29dvh,17rem)]"} bg-white rounded-card border border-line shadow-card flex flex-col flex-shrink-0 overflow-hidden`} data-testid="test-results-drawer">
                 {/* Drawer Header with Dual Tabs */}
-                <div className="flex items-center justify-between px-4 py-2 border-b border-line flex-shrink-0">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 border-b border-line flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {/* Tab: Test Cases */}
                     <button
                       onClick={() => setActiveTab("cases")}
@@ -838,7 +1030,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-3 text-caption font-mono text-muted">
+                  <div className="flex flex-wrap items-center gap-x-3 text-caption font-mono text-muted">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3 text-brand" />
                       {t("coding.runtime") || "Runtime"} {runResult?.runtime_ms ?? "-"} ms
@@ -854,7 +1046,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                 <div className="flex-1 overflow-hidden">
                   {/* TEST CASES TAB */}
                   {activeTab === "cases" && (
-                    <div className="h-full flex flex-col p-3 gap-2 overflow-y-auto">
+                    <div className="h-full flex flex-col p-3 gap-2 overflow-y-auto [overflow-wrap:anywhere]">
                       {!judged && <p className="text-caption text-warning" data-testid="not-judged-note">{t("coding.not_judged_lang")}</p>}
                       {runResult?.simulated && <p className="text-caption text-warning" data-testid="demo-runner-note">{t("coding.demo_runner")}</p>}
                       {/* a failed run shows its error AND which cases failed (it used to hide the cases) */}
@@ -898,19 +1090,19 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                               {activeCaseData.input_data && (
                                 <div className="flex-1 min-w-0">
                                   <div className="text-caption font-semibold text-muted mb-0.5">{t("coding.input")}</div>
-                                  <pre className="bg-surface-2 border border-line rounded p-1.5 text-ink-soft overflow-x-auto whitespace-pre-wrap">{activeCaseData.input_data}</pre>
+                                  <pre className="bg-surface-2 border border-line rounded p-1.5 text-ink-soft whitespace-pre-wrap">{activeCaseData.input_data}</pre>
                                 </div>
                               )}
                               {activeCaseData.expected_output && (
                                 <div className="flex-1 min-w-0">
                                   <div className="text-caption font-semibold text-muted mb-0.5">{t("coding.expected")}</div>
-                                  <pre className="bg-success-faint border border-success-line rounded p-1.5 text-success overflow-x-auto">{activeCaseData.expected_output}</pre>
+                                  <pre className="bg-success-faint border border-success-line rounded p-1.5 text-success whitespace-pre-wrap">{activeCaseData.expected_output}</pre>
                                 </div>
                               )}
                               {activeCaseData.actual_output && (
                                 <div className="flex-1 min-w-0">
                                   <div className="text-caption font-semibold text-muted mb-0.5">{t("coding.output")}</div>
-                                  <pre className={`border rounded p-1.5 overflow-x-auto ${
+                                  <pre className={`border rounded p-1.5 whitespace-pre-wrap ${
                                     activeCaseData.actual_output === activeCaseData.expected_output
                                       ? "bg-success-faint border-success-line text-success"
                                       : "bg-danger-faint border-danger-line text-danger"
@@ -922,7 +1114,7 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
 
                           {/* Result summary and next-problem action: counts come only from a real run or submission */}
                           {runResult && (
-                          <div className={`text-xs font-semibold flex items-center justify-between mt-auto pt-1 ${runResult.status === "Accepted" || runResult.status === "Passed" ? "text-success" : "text-danger"}`}>
+                          <div className={`text-xs font-semibold flex flex-wrap gap-2 items-center justify-between mt-auto pt-1 ${runResult.status === "Accepted" || runResult.status === "Passed" ? "text-success" : "text-danger"}`}>
                             <div className="flex items-center gap-1.5">
                               {runResult.status === "Accepted" || runResult.status === "Passed" ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
                               <span data-testid="result-summary">
@@ -969,182 +1161,6 @@ export default function CodingLabPage({ params }: { params: Promise<{ problemId:
                 </div>
               </div>
             </div>
-
-            {/* RIGHT COLUMN: AI Code Reviewer + Trainer Notes (3 cols) */}
-            <div className={`${focusMode ? "hidden" : ""} lg:col-span-3 bg-white rounded-card border border-line shadow-card p-4 flex flex-col justify-between overflow-y-auto space-y-4`}>
-              <div className="space-y-4">
-                {/* AI Reviewer Header */}
-                <div className="flex items-center justify-between border-b border-line pb-3">
-                  <div className="flex items-center gap-1.5">
-                    <Bot className="w-4 h-4 text-brand" />
-                    <h3 className="font-semibold text-xs text-ink">
-                      {t("coding.ai_reviewer") || "AI Code Reviewer"}
-                    </h3>
-                  </div>
-                  <span className="chip-purple text-caption">
-                    {t("coding.future_skills") || "Future Skills"}
-                  </span>
-                </div>
-
-                {/* AI Review Button */}
-                <button
-                  onClick={handleRunReview}
-                  disabled={isReviewing || !code.trim()}
-                  data-testid="run-ai-review-button"
-                  className="w-full flex items-center justify-center gap-1.5 py-2 bg-brand hover:bg-brand-hover disabled:bg-subtle text-white text-xs font-semibold rounded-tile transition-all cursor-pointer disabled:cursor-not-allowed shadow-card"
-                >
-                  {isReviewing ? (
-                    <><Loader2 className="w-3.5 h-3.5 animate-spin" /><span>{t("coding.analyzing")}</span></>
-                  ) : (
-                    <><Zap className="w-3.5 h-3.5" /><span>{t("coding.run_review") || "Analyze Code"}</span></>
-                  )}
-                </button>
-
-                {reviewError && (
-                  <div role="alert" data-testid="review-error" className="p-2.5 rounded-tile bg-danger-faint border border-danger-line text-caption text-danger">
-                    {reviewError}
-                  </div>
-                )}
-
-                {/* AI Review Results */}
-                {reviewResult ? (
-                  <div className="space-y-2">
-                    {/* Complexity Badges */}
-                    <div className="flex gap-2 text-caption">
-                      <div className="flex-1 bg-success-faint border border-success-line rounded-tile p-2 text-center">
-                        <div className="text-caption text-muted font-semibold flex items-center justify-center gap-1">
-                          <TrendingUp className="w-2.5 h-2.5" />
-                          {t("coding.time_complexity") || "Time Complexity"}
-                        </div>
-                        <div className="font-semibold text-success text-caption mt-0.5 leading-tight">{reviewResult.time_complexity}</div>
-                      </div>
-                      <div className="flex-1 bg-brand-soft border border-brand-line rounded-tile p-2 text-center">
-                        <div className="text-caption text-muted font-semibold flex items-center justify-center gap-1">
-                          <Cpu className="w-2.5 h-2.5" />
-                          {t("coding.space_complexity") || "Space Complexity"}
-                        </div>
-                        <div className="font-semibold text-info text-caption mt-0.5 leading-tight">{reviewResult.space_complexity}</div>
-                      </div>
-                    </div>
-
-                    {/* Good Practice (dynamic) */}
-                    <div className="p-3 rounded-card bg-brand-soft border border-brand-line text-xs space-y-1" data-testid="ai-good-practice">
-                      <div className="font-semibold text-info flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5" /> {t("coding.good_practice") || "Good Practice"}
-                      </div>
-                      {reviewResult.good_practices.slice(0, 2).map((p, i) => (
-                        <p key={i} className="text-info text-caption leading-relaxed">{p}</p>
-                      ))}
-                    </div>
-
-                    {/* Try Next (dynamic) */}
-                    <div className="p-3 rounded-card bg-warning-soft border border-warning-line text-xs space-y-1">
-                      <div className="font-semibold text-warning">{t("coding.try_next") || "Try next:"}</div>
-                      <p className="text-warning text-caption leading-relaxed">{reviewResult.try_next}</p>
-                    </div>
-
-                    {/* Interview Tip (dynamic) */}
-                    <div className="p-3 rounded-card bg-brand-soft border border-brand-line text-xs space-y-1">
-                      <div className="font-semibold text-info">{t("coding.interview_tip") || "Interview tip:"}</div>
-                      <p className="text-info text-caption leading-relaxed font-mono">{reviewResult.interview_tip}</p>
-                    </div>
-
-                    {/* Code Smells (if any) */}
-                    {reviewResult.code_smells && reviewResult.code_smells.length > 0 && (
-                      <div className="p-2.5 rounded-tile bg-warning-faint border border-warning-line text-caption text-warning">
-                        <div className="font-semibold mb-1">{t("coding.notice")}</div>
-                        {reviewResult.code_smells.map((s, i) => (
-                          <div key={i}>• {s}</div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="p-3 rounded-card bg-surface-2 border border-line text-caption text-muted leading-relaxed" data-testid="review-empty">
-                    {t("coding.review_empty")}
-                  </p>
-                )}
-
-                {/* Who set the problem: from the problem, never a fixed name (the week is in the left column's footer) */}
-                {problem.trainer_author && (
-                  <div className="p-3 rounded-card bg-surface-2 border border-line text-xs space-y-1" data-testid="problem-attribution">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-brand text-white text-caption font-semibold flex items-center justify-center flex-shrink-0">
-                        {problem.trainer_author.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="text-caption text-muted">{t("coding.set_by")}</div>
-                        <div className="font-semibold text-ink text-caption">{problem.trainer_author}</div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Unlocked Hints Section */}
-                {hints.length > 0 && (
-                  <div className="space-y-2 pt-1">
-                    <div className="text-caption font-semibold text-ink flex items-center gap-1">
-                      <HelpCircle className="w-3.5 h-3.5 text-brand" />
-                      <span>{fill("coding.unlocked_hints", { n: hints.length, max: (problem.ai_reviewer?.max_hints || 3) })}</span>
-                    </div>
-                    {hints.map((hint, index) => (
-                      <div
-                        key={index}
-                        className="p-2.5 rounded-tile bg-surface-2 border border-line-strong text-caption text-ink leading-relaxed"
-                      >
-                        <strong className="text-brand">{fill("coding.hint_n", { n: index + 1 })}</strong> {hint}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {hintError && (
-                  <div role="alert" data-testid="hint-error" className="p-2 rounded-tile bg-danger-faint border border-danger-line text-caption text-danger">
-                    {hintError}
-                  </div>
-                )}
-
-                {/* Extra Hint Button */}
-                {hints.length < (problem.ai_reviewer?.max_hints || 3) ? (
-                  <button
-                    onClick={handleRequestHint}
-                    disabled={isRequestingHint}
-                    className="w-full py-2 bg-line-soft hover:bg-line text-brand text-xs font-semibold rounded-tile border border-line-strong transition-all cursor-pointer flex items-center justify-center gap-1.5"
-                    data-testid="request-hint-button"
-                  >
-                    {isRequestingHint && <RefreshCw className="w-3 h-3 animate-spin" />}
-                    <span>{t("coding.ask_hint") || "+ Ask for another hint"}</span>
-                  </button>
-                ) : (
-                  <div className="text-center py-1.5 text-caption font-semibold text-success bg-success-soft rounded-tile">
-                    ✓ {t("coding.hints_exhausted") || "All hints unlocked"}
-                  </div>
-                )}
-
-                {/* Policy note */}
-                <div className="text-caption text-muted italic leading-tight">
-                  {t("coding.hint_policy") || "Hints only, no full solutions. AI help used in this problem"}:{" "}
-                  {hints.length} {hints.length === 1 ? (t("coding.hint_singular") || "hint") : (t("coding.hint_plural") || "hints")}
-                </div>
-
-                {/* Trainer note: only when the trainer wrote one for this problem */}
-                {problem.trainer_notes && (
-                  <div className="pt-2 border-t border-line space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                      <MessageSquareQuote className="w-3.5 h-3.5 text-teal" />
-                      <span>{t("coding.trainer_note")}</span>
-                    </div>
-                    <blockquote className="text-caption text-ink-soft italic bg-surface-2 p-2.5 rounded-tile border-l-2 border-teal">
-                      &ldquo;{problem.trainer_notes}&rdquo;
-                      {problem.trainer_author && (
-                        <div className="text-right font-semibold text-caption text-ink not-italic mt-1">– {problem.trainer_author}</div>
-                      )}
-                    </blockquote>
-                  </div>
-                )}
-              </div>
-            </div>
-
           </div>
         )}
 

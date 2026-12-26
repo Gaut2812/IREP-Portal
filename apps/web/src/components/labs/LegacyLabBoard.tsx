@@ -113,6 +113,7 @@ export default function LegacyLabBoard() {
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle={t("lab_board.title")}>
         <div className="space-y-6 max-w-5xl">
+          <a className="inline-flex items-center rounded-tile bg-action px-4 py-2 text-body font-semibold text-white mb-4 hover:bg-action-hover" href="/trainer/labs/assignments">Practical lab assignments →</a>
           <OtherLabSessions />
           <ExerciseProgress />
         </div>

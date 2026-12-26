@@ -27,7 +27,10 @@ test.describe("Screens 10/43: parent leave request and trainer approval", () => 
     await tp.goto("/trainer/approvals");
     const item = tp.getByTestId("approval-leave").filter({ hasText: start });
     await expect(item).toContainText("Karthik");
-    await item.getByTestId("approve").click();
+    await item.getByTestId("review").click();
+    await expect(tp.getByRole("dialog")).toContainText("Family function in the village");
+    await tp.getByTestId("approve").click();
+    await tp.getByTestId("approve-confirm").click();
     await expect(tp.getByTestId("approval-leave").filter({ hasText: start })).toHaveCount(0);
     await ctx.close();
 
@@ -39,7 +42,7 @@ test.describe("Screens 10/43: parent leave request and trainer approval", () => 
     await loginAs(page, "trainer", { lang: "ta" });
     await page.goto("/trainer/approvals");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByTestId("tab-pending")).toHaveText("Waiting");
+    await expect(page.getByTestId("tab-pending")).toHaveText("Pending");
   });
 
   test("blocks the parent role from approvals", async ({ page }) => {

@@ -211,7 +211,14 @@ def my_consents(student_id: Optional[str] = None, lang: str = "en",
                 current_user: TokenPayload = Depends(require_role(["parent", "student"])), db: Session = Depends(get_db)):
     student = _subject_for(current_user, db, student_id)
     cur = consent_svc.current_for(db, student.college_id, [student.id]).get(student.id, {})
-    return {"student_id": student.id, "consents": {p: cur.get(p) for p in consent_svc.PURPOSES},
+    history = []
+    if current_user.role == "student":
+        changes = db.scalars(select(ConsentRecord).where(
+            ConsentRecord.subject_student_id == student.id, ConsentRecord.college_id == student.college_id
+        ).order_by(ConsentRecord.recorded_at.desc(), ConsentRecord.id.desc()))
+        history = [{"purpose": r.purpose, "status": r.status, "version": r.notice_version,
+                    "at": r.recorded_at.isoformat() + "Z"} for r in changes]
+    return {"student_id": student.id, "history": history, "consents": {p: cur.get(p) for p in consent_svc.PURPOSES},
             "is_minor": consent_svc.is_minor(student), "dob_known": student.date_of_birth is not None,
             "purposes": _consent_view(db, student, lang),
             "identity_fresh": normalize_role(current_user.role) == "parent" and consent_svc.identity_fresh(current_user.auth_time)}
@@ -393,7 +400,7 @@ def _anonymise(db: Session, s: Student) -> dict:
 def _request_notification_link(db: Session, request: DataRequest) -> Optional[str]:
     user = db.get(User, request.requested_by)
     role = normalize_role(user.role) if user else None
-    return {"student": "/student/privacy", "parent": "/parent/consent",
+    return {"student": "/student/settings#consent", "parent": "/parent/consent",
             "irep_admin": "/admin/audit/requests", "super_admin": "/admin/audit/requests"}.get(role)
 
 

@@ -1,0 +1,8 @@
+# Sourced by every interactive shell in a workspace.
+[ -z "${PS1:-}" ] && return
+shopt -s checkwinsize histappend
+HISTFILE="$HOME/.bash_history" HISTSIZE=5000 HISTFILESIZE=10000 HISTCONTROL=ignoredups
+PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+PS1='\[\e[32m\]lab\[\e[0m\]:\[\e[34m\]\w\[\e[0m\]\$ '
+alias ls='ls --color=auto' ll='ls -alF' grep='grep --color=auto'
+[ -r /usr/share/bash-completion/bash_completion ] && . /usr/share/bash-completion/bash_completion

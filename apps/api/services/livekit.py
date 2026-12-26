@@ -56,14 +56,14 @@ def join_token(session: SessionItem, meeting: LiveMeeting, user: User, role: str
     camera and mic, and screen share only when the trainer granted it."""
     now = now or datetime.datetime.now()
     end = session.scheduled_end or session.scheduled_start + datetime.timedelta(minutes=session.duration_min)
-    expires = max(end + datetime.timedelta(minutes=30), now + datetime.timedelta(minutes=15))
+    expires = end if session.interview_id else max(end + datetime.timedelta(minutes=30), now + datetime.timedelta(minutes=15))
     is_trainer = role == "trainer"
-    sources = STUDENT_SOURCES + SHARE_SOURCES if is_trainer or user.id in (meeting.share_grants or []) else STUDENT_SOURCES
+    sources = STUDENT_SOURCES + SHARE_SOURCES if is_trainer or session.interview_id or user.id in (meeting.share_grants or []) else STUDENT_SOURCES
     video = {"room": meeting.external_meeting_id, "roomJoin": True, "canSubscribe": True, "canPublish": True,
              "canPublishData": True, "canPublishSources": sources, "roomAdmin": is_trainer}
     metadata = {"role": "trainer" if is_trainer else "student", "initials": user.avatar_initials or ""}
     return _jwt({"sub": user.id, "name": user.name, "video": video, "metadata": json.dumps(metadata)},
-                max(60, int((expires - now).total_seconds())))
+                max(1 if session.interview_id else 60, int((expires - now).total_seconds())))
 
 
 def _admin_token(room: str, *, create: bool = False) -> str:
@@ -129,7 +129,15 @@ def handle_webhook(db: Session, payload: dict) -> dict:
 
     if event in ("participant_joined", "participant_left"):
         identity = (payload.get("participant") or {}).get("identity") or ""
-        user = db.execute(select(User).where(User.id == identity, User.college_id == s.college_id)).scalar_one_or_none()
+        if s.interview_id:
+            from models.schema import Interview, Student, Trainer
+            interview = db.get(Interview, s.interview_id)
+            student = db.get(Student, interview.student_id) if interview else None
+            trainer = db.get(Trainer, interview.trainer_id) if interview else None
+            users = {profile.user_id for profile in (student, trainer) if profile}
+            user = db.get(User, identity) if identity in users else None
+        else:
+            user = db.scalar(select(User).where(User.id == identity, User.college_id == s.college_id))
         if user is None:
             return {"session_id": s.id, "event": event, "applied": False}      # not one of this college's users
         if ext_id and db.execute(select(JoinEvent.id).where(JoinEvent.external_id == ext_id)).first():

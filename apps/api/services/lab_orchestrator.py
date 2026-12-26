@@ -282,13 +282,21 @@ def approval_expired(ap: LabApproval, now: Optional[datetime.datetime] = None) -
         now - ap.decided_at > datetime.timedelta(days=settings.LAB_APPROVAL_DAYS)
 
 
-def lock_reason(db: Session, student: Student, lab: VirtualLabItem, now: datetime.datetime) -> Optional[Tuple[str, str]]:
+def access_block(db, student, lab):
+    """Check policy without touching an adapter or allocating a resource."""
+    if not lab or lab.college_id != student.college_id or not lab.requires_approval:
+        return "This lab is not available to the student."
+    block = lock_reason(db, student, lab, datetime.datetime.now(), access_only=True)
+    return block[1] if block else None
+
+
+def lock_reason(db: Session, student: Student, lab: VirtualLabItem, now: datetime.datetime, *, access_only=False) -> Optional[Tuple[str, str]]:
     """Return (reason, message) when the student cannot launch this lab, else None."""
     if student.semester < lab.min_semester:
         return "semester", f"Unlocks in Semester {lab.min_semester}. You are in Semester {student.semester}."
     if lab.allowed_tracks and student.track not in lab.allowed_tracks:
         return "track", f"Available to the {', '.join(lab.allowed_tracks)} track."
-    if lab.requires_approval:
+    if lab.requires_approval and not access_only:
         ap = approval_for(db, student, lab)
         if ap and approval_expired(ap, now):
             return "approval_expired", f"Your access ended after {settings.LAB_APPROVAL_DAYS} days. Request it again to continue."
@@ -303,6 +311,8 @@ def lock_reason(db: Session, student: Student, lab: VirtualLabItem, now: datetim
     if used >= quota:
         unit = "cloud credits" if lab.meter == "cloud_credits" else f"{int(quota)} lab minutes"
         return "quota", f"You have used all your {unit} for this month. The quota resets on the 1st."
+    if access_only:
+        return None
     if (lab.runtime or "server") == "server":
         adapter = (settings.LAB_ADAPTER or "fake").lower()
         if adapter == "jupyterhub":

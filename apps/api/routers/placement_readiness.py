@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from core.database import get_db
 from core.security import PLATFORM_TENANT, TokenPayload, require_role
 from models.schema import Batch, Branch, ProgramBatch, ReadinessSnapshot, Student, User
+from services.cohort_naming import group_label
 from services.readiness import COMPONENT_LABELS
 
 router = APIRouter(prefix="/college/readiness", tags=["Screen 39 · Placement readiness"])
@@ -119,6 +120,6 @@ def readiness(branch_id: Optional[str] = None, batch_id: Optional[str] = None,
     out["groups"] = []
     for g in groups:
         members = [(st, n) for st, n in rows if getattr(st, key) == g.id]
-        out["groups"].append({"id": g.id, "name": g.name, "level": "batch" if key == "batch_id" else "branch",
+        out["groups"].append({"id": g.id, "name": group_label(g) if key == "batch_id" else g.name, "level": "batch" if key == "batch_id" else "branch",
                               **_aggregate(members, snaps)})
     return out

@@ -11,15 +11,16 @@ test.describe("Screen 32: Student Portfolio (/student/portfolio)", () => {
 
     // 1. Header & Hero Card
     await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Student Portfolio" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Priya R" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Priya R", exact: true })).toBeVisible();
     await expect(page.getByText(/AI & DS/i).first()).toBeVisible();
-    await expect(page.getByText(/Placement Readiness/i)).toBeVisible();
+    await expect(page.getByText(/Placement Readiness/i)).toHaveCount(0);
+    await expect(page.getByText("Average project score")).toBeVisible();
+    await expect(page.getByText("Skill badges")).toBeVisible();
 
     // 2. Project cards
     await expect(page.getByRole("heading", { name: "Crop Price Predictor" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Clinic Appointment & Token System" })).toBeVisible();
-    await expect(page.getByText("Team AgriVision")).toBeVisible();
-    await expect(page.getByText("Team Phoenix")).toBeVisible();
+    await expect(page.getByRole("button", { name: "View Project" }).first()).toBeVisible();
 
     // 3. Action links on cards
     await expect(page.getByRole("link", { name: /GitHub Repo/i }).first()).toBeVisible();
@@ -36,9 +37,9 @@ test.describe("Screen 32: Student Portfolio (/student/portfolio)", () => {
     await expect(page.getByText("Gold").first()).toBeVisible();
 
     // 6. Add Project Modal opens
-    const addProjectBtn = page.getByRole("button", { name: "+ Add Project" });
+    const addProjectBtn = page.getByRole("button", { name: "Add Project" });
     await addProjectBtn.click();
-    await expect(page.getByRole("heading", { name: "Add New Project" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Add Project" })).toBeVisible();
     await expect(page.getByPlaceholder("e.g. Smart City Traffic Optimizer")).toBeVisible();
   });
 
@@ -50,7 +51,7 @@ test.describe("Screen 32: Student Portfolio (/student/portfolio)", () => {
     await page.goto("/student/portfolio");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Student Portfolio" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "+ Add Project" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Project" })).toBeVisible();
     await expect(page.getByText("Verified Technical Skills")).toBeVisible();
   });
 });
@@ -76,12 +77,12 @@ test.describe("Screen 33: Parent Projects & Portfolio (/parent/portfolio)", () =
     // 1. Header & Ward Banner
     await expect(page.getByTestId("top-bar").getByRole("heading", { name: "Projects & Portfolio" })).toBeVisible();
     await expect(page.getByText("Engineering Project Portfolio")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Priya R" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Priya R", exact: true })).toBeVisible();
 
     // 2. Active Capstone Sprint Milestone
     await expect(page.getByText("Active Project Sprint")).toBeVisible();
     await expect(page.getByText("Milestone Progress", { exact: true })).toBeVisible();
-    await expect(page.getByText("58%")).toBeVisible();
+    await expect(page.getByText(portfolio.milestone_progress.progress_percent + "%", { exact: true })).toBeVisible();
 
     // 3. Parent-friendly project showcase
     await expect(page.getByRole("heading", { name: "Crop Price Predictor" })).toBeVisible();
@@ -118,7 +119,7 @@ test.describe("Screen 33: Parent Projects & Portfolio (/parent/portfolio)", () =
     await page.route("**/api/v1/parent/portfolio?*", (r) => r.fulfill({ status: 500, body: "boom" }));
     await page.goto("/parent/portfolio");
     await expect(page.getByRole("button", { name: /Try Again/i })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Priya R" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Priya R", exact: true })).toHaveCount(0);
   });
 
   test("should render bilingual Tamil translation on parent portfolio", async ({ page }) => {

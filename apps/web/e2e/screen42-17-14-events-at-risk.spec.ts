@@ -84,7 +84,7 @@ test.describe("Screen 14: at-risk students (/trainer/at-risk)", () => {
     await page.getByTestId("act-parent-call").click();
     const msg = page.getByTestId("risk-msg");
     await expect(msg).toHaveText(/Parent alerted|Quiet hours|already been alerted/);
-    await expect(page.getByTestId("risk-history")).toContainText("Parent notified");
+    await expect(page.getByTestId("risk-history")).toContainText("Parent contact requested");
     const outcome = await msg.innerText();
     test.skip(/Quiet hours/.test(outcome), "The college's quiet hours hold the alert; the API tests cover delivery after them");
 

@@ -9,12 +9,12 @@ if api_root not in sys.path:
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, func
+from sqlalchemy import delete, select, func
 
 from main import app
 from core.database import SessionLocal
 from core.security import create_access_token
-from models.schema import Batch, BatchTrainer, Student, PullRequest, AtRiskFlag, FlagAction, Notification, ReadinessSnapshot, RulesConfig
+from models.schema import Batch, BatchTrainer, Student, PullRequest, AtRiskFlag, FlagAction, Notification, ReadinessSnapshot, RulesConfig, SessionAttendance, SessionItem
 from services.at_risk import run_rules, in_quiet_hours
 
 client = TestClient(app)
@@ -86,7 +86,36 @@ def test_role_guard_and_tenant():
     assert client.get("/api/v1/trainer/dashboard", headers=_token("usr_arun_01", "trainer", college_id="col_other_999")).status_code == 404
 
 
-def test_rule_engine_flags_karthik_for_attendance_and_score():
+@pytest.fixture(scope="module")
+def karthik_register():
+    """The rules read the attendance register, and the seed has no past class for Karthik's batch. Give him the
+    register behind his 71 %: 5 of 7 classes, older than 30 days so they do not count as recent missed sessions."""
+    ids = [f"sess_t13_karthik_{n}" for n in range(7)]
+    db = SessionLocal()
+    try:
+        student = db.execute(select(Student).where(Student.readiness_score == 52, Student.attendance_pct == 71)).scalars().one()
+        start = datetime.datetime.utcnow() - datetime.timedelta(days=60)
+        for n, sid in enumerate(ids):
+            begin = start + datetime.timedelta(days=n)
+            db.add(SessionItem(id=sid, college_id=student.college_id, title="Aptitude practice", track="CSE", trainer_name="Arun K.",
+                               scheduled_start=begin, scheduled_end=begin + datetime.timedelta(hours=1), duration_min=60,
+                               session_type="Live", status="Completed", batch_id=student.batch_id, week_no=1))
+            db.flush()
+            db.add(SessionAttendance(id=f"att_t13_karthik_{n}", college_id=student.college_id, session_id=sid, student_id=student.id,
+                                     minutes_present=60 if n < 5 else 0, status="Present" if n < 5 else "Absent"))
+        db.flush()
+        run_rules(db, student.college_id)
+        db.commit()
+        yield
+        db.rollback()
+        db.execute(delete(SessionAttendance).where(SessionAttendance.session_id.in_(ids)))
+        db.execute(delete(SessionItem).where(SessionItem.id.in_(ids)))
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_rule_engine_flags_karthik_for_attendance_and_score(karthik_register):
     db = SessionLocal()
     try:
         flags = db.execute(
@@ -103,7 +132,7 @@ def test_rule_engine_flags_karthik_for_attendance_and_score():
 
 
 @pytest.mark.link("L03")
-def test_parent_call_action_notifies_parent_once():
+def test_parent_call_action_notifies_parent_once(karthik_register):
     db = SessionLocal()
     try:
         flag = db.execute(

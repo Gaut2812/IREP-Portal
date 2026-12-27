@@ -1,5 +1,7 @@
 # IREP Trainer Portal bug fix report
 
+> **Note (2026-12-27):** OpenVidu was removed from the portal on 2026-12-26. Live classes and interview rooms run on LiveKit (`docs/deploy/LIVEKIT.md`). OpenVidu results below are kept as the record of that day's testing.
+
 19 December 2026 · Local audit · **Production sign-off withheld**
 
 [Functional audit](IREP_TRAINER_FUNCTIONAL_AUDIT.md) · [Business logic report](IREP_TRAINER_BUSINESS_LOGIC_REPORT.md) · [Integration test report](IREP_TRAINER_INTEGRATION_TEST_REPORT.md)

@@ -5,8 +5,10 @@ import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Header
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from core.config import settings
@@ -19,12 +21,14 @@ from models.schema import (
 )
 from services.live_class import (
     get_live_adapter, ensure_meeting, record_join_event, user_presence, finalize_session, webhook_signature,
+    class_member, is_connected,
 )
 from services.live_sessions import join_enabled
 from services.realtime import hub, publish_sync
 from services.audit import record_audit
 from services.teams import confirm_unmatched, queue_attendance_pull
-from services import livekit, openvidu
+from services import livekit
+from services import outbox as outbox_service
 from services.interview_rooms import join_window, participant
 from services.cohort_naming import group_label
 from services.training_scope import assigned_batches, student_batch_content, trainer_session_scope
@@ -49,7 +53,7 @@ class QuestionRequest(BaseModel):
 
 
 class ModerateRequest(BaseModel):
-    action: str = Field(pattern="^(mute|remove|grant_share|revoke_share)$")
+    action: str = Field(pattern="^(mute|remove|grant_share|revoke_share|readmit)$")
 
 
 def _now() -> datetime.datetime:
@@ -106,15 +110,14 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
     if m and m.started_at:
         elapsed = int(((m.ended_at or now) - m.started_at).total_seconds())
 
-    # participants currently in the room: last event per user is "joined"
-    q = select(JoinEvent.user_id, JoinEvent.event, JoinEvent.at).where(JoinEvent.session_id == s.id)
-    if m and m.provider in ("livekit", "openvidu"):
+    # participants currently in the room: any of their connections is still open
+    q = select(JoinEvent.user_id, JoinEvent.event, JoinEvent.at, JoinEvent.participant_sid).where(JoinEvent.session_id == s.id)
+    if m and m.provider == "livekit":
         q = q.where(JoinEvent.source == m.provider)      # who is really connected, from the provider's webhooks
-    rows = db.execute(q.order_by(JoinEvent.at)).all()
-    last = {}
-    for uid, ev, at in rows:
-        last[uid] = ev
-    in_room = [uid for uid, ev in last.items() if ev == "joined"] if state == "live" else []
+    per_user = {}
+    for uid, ev, at, conn in db.execute(q.order_by(JoinEvent.at)).all():
+        per_user.setdefault(uid, []).append((ev, at, conn))
+    in_room = [uid for uid, evs in per_user.items() if is_connected(evs)] if state == "live" else []
     users = {u.id: u for u in db.execute(select(User).where(User.id.in_(in_room or ["__none__"]))).scalars().all()}
     participants = []
     for uid in in_room:
@@ -155,6 +158,11 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
 
     controls = _controls_state(db, s, m, user, now)
     adapter = get_live_adapter()
+    removed_ids = list(m.removed_user_ids or []) if m else []
+    removed = []
+    if role == "trainer" and removed_ids:
+        names = dict(db.execute(select(User.id, User.name).where(User.id.in_(removed_ids))).all())
+        removed = [{"user_id": uid, "name": names.get(uid) or uid} for uid in removed_ids]
     can_join = state == "live" or (role == "student" and join_enabled(s, now) and state != "ended") or (
         role == "trainer" and state != "ended")
     if s.interview_id:
@@ -162,15 +170,15 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
                     and (role == "trainer" or state == "live"))
     return {
         **controls,
+        "recording": _recording_state(db, s, m, role, state),
         "session_id": s.id, "title": s.title, "is_interview": s.interview_id is not None,
-        "recording_consent_required": bool(s.record_class),
         "subtext": " · ".join(x for x in [s.track, f"Sem {batch.semester}" if batch else None, f"Week {s.week_no}" if s.week_no else None, s.scheduled_start.strftime("%a")] if x),
         "trainer": s.trainer_name, "role": role, "provider": m.provider if m else adapter.name,
         "meeting": {"state": state, "started_at": m.started_at.isoformat() if m and m.started_at else None,
                     "ended_at": m.ended_at.isoformat() if m and m.ended_at else None, "is_recording": bool(m and m.is_recording and state == "live")},
         "timer": {"elapsed_sec": elapsed, "duration_sec": s.duration_min * 60, "label": f"{_elapsed_label(elapsed)} / {_elapsed_label(s.duration_min * 60)}"},
         "schedule": {"starts_at": s.scheduled_start.isoformat(), "ends_at": s.scheduled_end.isoformat(), "join_window_open": join_enabled(s, now)},
-        "can_join": can_join,
+        "can_join": user.sub not in removed_ids and can_join,
         "stage": {
             "sharing_user": m.sharing_user_name if m else None, "file": m.shared_file if m else None, "source": m.shared_source if m else None,
             "code": m.shared_code if m else None, "flow_title": m.flow_title if m else None, "flow_steps": (m.flow_steps if m else []) or [],
@@ -182,8 +190,24 @@ def build_state(db: Session, s: SessionItem, user: TokenPayload, now: Optional[d
         # S13: the trainer's read-only lab view for this class (hidden once the class has ended)
         "share_granted": bool(m and role == "student" and user.sub in (m.share_grants or [])),
         "share_grants": list(m.share_grants or []) if m and role == "trainer" else [],
+        "removed": removed,                                   # trainer only: who may come back with "Let back in"
         "spectate": {"url": s.spectate_url, "label": s.spectate_label} if s.spectate_url and state != "ended" else None,
     }
+
+
+def _recording_state(db: Session, s: SessionItem, m: Optional[LiveMeeting], role: str, state: str) -> dict:
+    """PR 7: what the class view shows about recording. Everyone sees whether the recorder is running (the REC badge
+    follows the recorder's report, B5); the trainer also sees whether Record is offered and the active recording."""
+    from services import recording
+    out = {"on": bool(m and m.is_recording and state == "live")}
+    if role != "trainer":
+        return out
+    rec = recording.active_recording(db, s) if m is not None else None
+    out["available"] = bool(settings.LIVE_RECORDING_ENABLED and settings.RECORDING_TEMPLATE_URL and m is not None
+                            and m.provider == "livekit" and state == "live")
+    out["active"] = ({"id": rec.id, "status": rec.status,
+                      "started_at": rec.started_at.isoformat() if rec.started_at else None} if rec else None)
+    return out
 
 
 LIVE_REACTIONS = ("👍", "👏", "❤️", "😂", "😮", "🎉")
@@ -311,8 +335,7 @@ def spotlight(session_id: str, req: SpotlightIn, current_user: TokenPayload = De
     """Put one participant on the main stage for everyone (or clear it with user_id null)."""
     s, m = _live_class(session_id, current_user, db)
     if req.user_id:
-        target = db.execute(select(User).where(User.id == req.user_id, User.college_id == s.college_id)).scalar_one_or_none()
-        if target is None:
+        if class_member(db, s, req.user_id) is None:             # shared-program classes span colleges
             raise HTTPException(status_code=404, detail="Participant not found")
     m.spotlight_user_id = req.user_id
     record_audit(db, current_user, "live.spotlight", "session", s.id, {"user_id": req.user_id})
@@ -326,13 +349,68 @@ def mute_all(session_id: str, current_user: TokenPayload = Depends(require_role(
     """Mute every student in the room (LiveKit is told through the outbox after commit)."""
     s, m = _live_class(session_id, current_user, db)
     students = [p["user_id"] for p in build_state(db, s, current_user)["all_participants"] if p["role"] == "student"]
-    if m.provider == "livekit":
-        for uid in students:
-            livekit.queue_moderation(db, s, m, uid, "mute")
+    kick = [livekit.queue_mute_all(db, s, m, keep=[current_user.sub]).id] if m.provider == "livekit" else []
     record_audit(db, current_user, "live.mute_all", "session", s.id, {"muted": len(students)})
     db.commit()
+    for event_id in kick:
+        outbox_service.kick(event_id)
     _publish(s.id, "participants")
     return {"success": True, "muted": len(students)}
+
+
+@router.post("/live/{session_id}/recording/start")
+def start_recording(session_id: str, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """Record this class (plan v1.2 PR 6): only when the trainer asks (D5), on LiveKit, with room in the college's
+    storage (L36). The recorder is started through the outbox after commit; the REC badge follows its report."""
+    from services import recording
+    from services.quotas import recordings_mb, storage_mb
+    s, m = _live_class(session_id, current_user, db)
+    if not settings.LIVE_RECORDING_ENABLED or m.provider != "livekit" or not settings.RECORDING_TEMPLATE_URL:
+        raise HTTPException(status_code=409, detail="Recording is not available for this class")
+    if recording.active_recording(db, s) is not None:
+        raise HTTPException(status_code=409, detail="This class is already being recorded")
+    now = _now()
+    if recordings_mb(db, s.college_id) + recording.estimated_mb(s, now) > storage_mb(db, s.college_id):
+        raise HTTPException(status_code=409, detail="Your college's recording storage is full")
+    rec, event = recording.start(db, s, m, current_user.sub, now)
+    record_audit(db, current_user, "live.recording_start", "recording", rec.id, {"session_id": s.id})
+    db.commit()
+    outbox_service.kick(event.id)
+    _publish(s.id, "recording")
+    return {"success": True, "recording_id": rec.id, "status": rec.status}
+
+
+@router.post("/live/{session_id}/recording/stop")
+def stop_recording(session_id: str, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    from services import recording
+    s = _session_for_user(session_id, current_user, db)
+    m = _meeting(db, s)
+    rec = recording.active_recording(db, s) if m is not None else None
+    if rec is None or rec.status == "processing":
+        raise HTTPException(status_code=409, detail="This class is not being recorded")
+    event = recording.stop(db, s, m, rec)
+    record_audit(db, current_user, "live.recording_stop", "recording", rec.id, {"session_id": s.id})
+    db.commit()
+    outbox_service.kick(event.id)
+    _publish(s.id, "recording")
+    return {"success": True, "recording_id": rec.id, "status": rec.status}
+
+
+@router.get("/trainer/recordings/{recording_id}/url")
+def trainer_recording_url(recording_id: str, current_user: TokenPayload = Depends(require_role(["trainer"])), db: Session = Depends(get_db)):
+    """A 15-minute link to a recording of one of the trainer's own classes."""
+    from models.schema import Recording
+    from services import recording
+    rec = db.scalar(select(Recording).where(Recording.id == recording_id, Recording.college_id == current_user.college_id))
+    if rec is None or not rec.session_id:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    _session_for_user(rec.session_id, current_user, db)          # 404 unless the trainer teaches that class
+    if rec.status != "ready":
+        raise HTTPException(status_code=409, detail=f"This recording is {rec.status.replace('_', ' ')}")
+    url = recording.signed_link(rec)
+    if url is None:
+        raise HTTPException(status_code=409, detail="This recording is not in the recordings store")
+    return {"recording_id": rec.id, "title": rec.title, "url": url, "expires_in": recording.SIGNED_LINK_SECONDS}
 
 
 @router.get("/trainer/live/sessions")
@@ -383,7 +461,7 @@ def get_live_state(session_id: str, current_user: TokenPayload = Depends(require
 
 @router.post("/sessions/{session_id}/join")
 def join_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)),
-                 db: Session = Depends(get_db), recording_consent: bool = False):
+                 db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     now = _now()
     if s.status == "Cancelled":
@@ -391,20 +469,17 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
     interview = participant(db, s.interview_id, current_user) if s.interview_id else None
     if interview and (not join_window(interview, now) or interview.status in {"completed", "submitted", "no_show"}):
         raise HTTPException(409, "This interview is outside its joining window")
-    if s.record_class and not recording_consent:
-        raise HTTPException(422, "Confirm recording consent to join this room")
     # Serializes first-join room and membership creation on both database engines.
     db.execute(update(SessionItem).where(SessionItem.id == s.id).values(id=SessionItem.id))
     m = ensure_meeting(db, s)
     role = normalize_role(current_user.role)
     if m.ended_at:
         raise HTTPException(status_code=409, detail="This session has ended")
+    if current_user.sub in (m.removed_user_ids or []):
+        db.rollback()
+        raise HTTPException(status_code=403, detail="The trainer removed you from this class")
     if interview and role == "student" and not m.started_at:
         raise HTTPException(409, "The trainer has not started the interview")
-    if s.record_class:
-        record_audit(db, current_user, "live.recording_consent", "session", s.id, college_id=current_user.college_id)
-        if interview and role == "student":
-            interview.recording_consent_at = datetime.datetime.utcnow()
     if role == "trainer":
         if not m.started_at:
             m.started_at = now
@@ -413,20 +488,6 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
             record_audit(db, current_user, "live.start", "session", s.id)
     elif not m.started_at and not join_enabled(s, now):
         raise HTTPException(status_code=409, detail="The room opens 10 minutes before the session starts")
-    if m.provider == "openvidu":
-        # a personal member link (fixed name, own secret); attendance comes from OpenVidu's webhooks
-        me = db.execute(select(User).where(User.id == current_user.sub, User.college_id == current_user.college_id)).scalar_one_or_none()
-        if me is None:
-            raise HTTPException(status_code=404, detail="User not found")
-        try:
-            url = openvidu.join_link(db, s, m, me, role)
-        except openvidu.OpenViduError:
-            db.rollback()
-            raise HTTPException(status_code=503, detail={"message": "The video room is not available right now. Try again in a minute.",
-                                                         "message_ta": "வீடியோ அறை இப்போது கிடைக்கவில்லை. ஒரு நிமிடத்தில் மீண்டும் முயலுங்கள்."})
-        record_join_event(db, s, current_user.sub, "joined", now, source="click")     # kept for support only
-        db.commit()
-        return {"success": True, "session_id": s.id, "join_url": url, "provider": "openvidu", "meeting_state": _meeting_state(m)}
     if m.provider == "teams":
         # attendance comes from the Teams report; the click is kept for support only
         record_join_event(db, s, current_user.sub, "joined", now, source="click")
@@ -456,7 +517,7 @@ def join_session(session_id: str, current_user: TokenPayload = Depends(require_r
 def leave_session(session_id: str, current_user: TokenPayload = Depends(require_role(LIVE_ROLES)), db: Session = Depends(get_db)):
     s = _session_for_user(session_id, current_user, db)
     m = _meeting(db, s)
-    source = "click" if m and m.provider in ("teams", "livekit", "openvidu") else "portal"
+    source = "click" if m and m.provider in ("teams", "livekit") else "portal"
     record_join_event(db, s, current_user.sub, "left", _now(), source=source)
     db.commit()
     _publish(s.id, "participants")
@@ -481,17 +542,18 @@ def end_session(session_id: str, current_user: TokenPayload = Depends(require_ro
         db.commit()
         _publish(s.id, "ended")
         return {"success": True, "attendance": {"pending": True}}
+    kick = []
     if not m.ended_at:
         m.ended_at = now
         if m.provider == "livekit":
-            livekit.queue_end_room(db, s, m)      # disconnects everyone, after commit (rule 3)
-        elif m.provider == "openvidu":
-            openvidu.queue_end_meeting(db, s, m)  # same, through the outbox
+            kick.append(livekit.queue_end_room(db, s, m).id)      # disconnects everyone, after commit (rule 3)
         else:
             get_live_adapter(m.provider).end_meeting(m.external_meeting_id)
     summary = finalize_session(db, s, m, now)
     record_audit(db, current_user, "live.end", "session", s.id, summary)
     db.commit()
+    for event_id in kick:
+        outbox_service.kick(event_id)
     _publish(s.id, "ended")
     return {"success": True, "attendance": summary}
 
@@ -555,7 +617,11 @@ def vote_live_poll(session_id: str, req: PollVoteRequest, current_user: TokenPay
     if vote:
         raise HTTPException(status_code=409, detail="You have already voted")
     db.add(LivePollVote(id=f"pv_{uuid.uuid4().hex[:16]}", college_id=s.college_id, poll_id=poll.id, user_id=current_user.sub, option_key=req.option))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:          # another tab of the same user voted in the same moment
+        db.rollback()
+        raise HTTPException(status_code=409, detail="You have already voted")
     _publish(s.id, "poll")
     return {"success": True, "message": "Vote recorded."}
 
@@ -617,7 +683,7 @@ def moderate_participant(session_id: str, user_id: str, req: ModerateRequest,
         raise HTTPException(status_code=409, detail="Participant controls need the LiveKit classroom")
     if not m.started_at or m.ended_at:
         raise HTTPException(status_code=409, detail="The class is not live")
-    target = db.execute(select(User).where(User.id == user_id, User.college_id == s.college_id)).scalar_one_or_none()
+    target = class_member(db, s, user_id)                       # shared-program classes span colleges
     if target is None or target.id == current_user.sub:
         raise HTTPException(status_code=404, detail="Participant not found")
     grants = list(m.share_grants or [])
@@ -626,11 +692,32 @@ def moderate_participant(session_id: str, user_id: str, req: ModerateRequest,
     elif req.action == "revoke_share" and target.id in grants:
         grants.remove(target.id)
     m.share_grants = grants
-    livekit.queue_moderation(db, s, m, target.id, req.action)
+    removed = list(m.removed_user_ids or [])
+    if req.action == "remove" and target.id not in removed:
+        removed.append(target.id)                          # join refuses them until "Let back in"
+    elif req.action == "readmit" and target.id in removed:
+        removed.remove(target.id)
+    m.removed_user_ids = removed
+    # readmit only changes our state: they join again with a new token
+    kick = [livekit.queue_moderation(db, s, m, target.id, req.action).id] if req.action != "readmit" else []
     record_audit(db, current_user, "live.moderate", "session", s.id, {"user_id": target.id, "action": req.action})
     db.commit()
+    for event_id in kick:
+        outbox_service.kick(event_id)                      # the worker runs it now, not at the next poll
     _publish(s.id, "participants")
-    return {"success": True, "action": req.action, "share_grants": grants}
+    return {"success": True, "action": req.action, "share_grants": grants, "removed_user_ids": removed}
+
+
+def _apply_livekit_webhook(payload: dict) -> dict:
+    db = SessionLocal()
+    try:
+        result = livekit.handle_webhook(db, payload)
+        db.commit()
+    finally:
+        db.close()
+    for event_id in result.pop("kick", None) or []:
+        outbox_service.kick(event_id)
+    return result
 
 
 @router.post("/webhooks/livekit")
@@ -643,37 +730,10 @@ async def livekit_webhook(request: Request, authorization: Optional[str] = Heade
         payload = json.loads(body or b"{}")
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid JSON")
-    db = SessionLocal()
-    try:
-        result = livekit.handle_webhook(db, payload)
-        db.commit()
-    finally:
-        db.close()
+    result = await run_in_threadpool(_apply_livekit_webhook, payload)    # LiveKit gives up after 10 s
     if result["session_id"] and result["applied"]:
-        kind = "ended" if result["event"] == "room_finished" else "participants"
-        await hub.publish(f"live:{result['session_id']}", {"type": kind, "session_id": result["session_id"]})
-    return {"success": True, **result}
-
-
-@router.post("/webhooks/openvidu")
-async def openvidu_webhook(request: Request, x_timestamp: Optional[str] = Header(default=None, alias="x-timestamp"),
-                           x_signature: Optional[str] = Header(default=None, alias="x-signature")):
-    """OpenVidu Meet callbacks: x-signature = HMAC-SHA256('<x-timestamp>.<raw body>') keyed with the API key."""
-    body = await request.body()
-    if not openvidu.verify_webhook(body, x_timestamp, x_signature):
-        raise HTTPException(status_code=401, detail="Invalid signature")
-    try:
-        payload = json.loads(body or b"{}")
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid JSON")
-    db = SessionLocal()
-    try:
-        result = openvidu.handle_webhook(db, payload)
-        db.commit()
-    finally:
-        db.close()
-    if result["session_id"] and result["applied"]:
-        kind = "ended" if result["event"] == "meetingEnded" else "participants"
+        kind = ("ended" if result["event"] == "room_finished"
+                else "recording" if result["event"].startswith("egress_") else "participants")
         await hub.publish(f"live:{result['session_id']}", {"type": kind, "session_id": result["session_id"]})
     return {"success": True, **result}
 

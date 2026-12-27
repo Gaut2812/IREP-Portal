@@ -1,6 +1,7 @@
 # Deployment files run on Linux: keep LF line endings on every checkout
 *.sh text eol=lf
 infra/prod/* text eol=lf
+infra/livekit/prod/** text eol=lf
 
 # Copied into Linux containers: a CRLF shebang makes them unrunnable.
 infra/workspaces/** text eol=lf

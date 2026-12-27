@@ -114,7 +114,7 @@ export interface Detail {
   task: { id: string; team_id: string; title: string; column_name: string } | null;
 }
 export const base = "/trainer/reviews";
-export * from "@/components/workspaceStyles";
+export * from "@/components/trainer/workspaceStyles";
 export function errorText(e: unknown) {
   if (!(e instanceof ApiError)) return "Unable to reach the review service. Please retry.";
   try {
@@ -137,9 +137,9 @@ export function time(iso: string) {
 }
 export function Badge({ state }: { state: Status }) {
   const colors = {
-    pending: "bg-amber-50 text-amber-800",
-    approved: "bg-teal-50 text-teal-800",
-    changes_requested: "bg-orange-50 text-orange-800",
+    pending: "bg-warning-soft text-warning",
+    approved: "bg-[var(--tr-soft)] text-[var(--tr-text)]",
+    changes_requested: "bg-warning-faint text-warning",
   };
   return (
     <span
@@ -160,12 +160,12 @@ export function CheckStatus({ pr }: { pr: Review }) {
     <span
       className={
         "inline-flex items-center gap-1.5 font-medium text-xs " +
-        (state == null ? "text-slate-500" : state ? "text-teal-700" : "text-rose-700")
+        (state == null ? "text-muted" : state ? "text-[var(--tr-text)]" : "text-danger")
       }
     >
       <span
         className={
-          "rounded-full size-2 " + (state == null ? "bg-slate-300" : state ? "bg-teal-vivid" : "bg-rose-500")
+          "rounded-full size-2 " + (state == null ? "bg-line-strong" : state ? "bg-teal-vivid" : "bg-danger-fill")
         }
       />
       {state == null ? (pr.origin === "irep" ? "Not Run" : "Unavailable") : state ? "Passed" : "Failed"}

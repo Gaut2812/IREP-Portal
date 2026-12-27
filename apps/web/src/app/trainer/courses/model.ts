@@ -10,7 +10,7 @@ export type Curriculum = Omit<Syllabus, "program"> & {
 };
 export type PanelProps = {group: string; data: Curriculum; refresh: () => void};
 export const endpoint = (group: string) => `/trainer/learning-groups/${encodeURIComponent(group)}/syllabus`;
-export const card = "min-w-0 rounded-card border border-line bg-white shadow-card [overflow-wrap:anywhere]";
+export const card = "min-w-0 rounded-card bg-surface shadow-card [overflow-wrap:anywhere]";
 export const area = "w-full p-3 rounded-tile border border-line-strong text-body";
 export function message(e: unknown) {
   if (e instanceof ApiError && !e.detail.startsWith("[")) return e.detail;

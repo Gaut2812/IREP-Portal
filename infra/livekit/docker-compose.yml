@@ -1,10 +1,11 @@
 # Local LiveKit media server for the live classroom (screen 07).
 #   docker compose -f infra/livekit/docker-compose.yml up -d
 #   then run the API with LIVE_CLASS_ADAPTER=livekit (defaults match this file).
-# Production does NOT use this file: see livekit.prod.yaml and docs/deploy/LIVEKIT.md.
+# Production does NOT use this file: the media server for real classes is infra/livekit/prod/
+# (docs/deploy/LIVEKIT.md).
 services:
   livekit:
-    image: livekit/livekit-server:v1.9
+    image: livekit/livekit-server:v1.14.1   # pinned; amd64 and arm64. Never `latest`.
     container_name: irep-livekit
     command: --config /etc/livekit.yaml
     volumes:

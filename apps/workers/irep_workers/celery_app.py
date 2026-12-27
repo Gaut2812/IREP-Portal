@@ -27,6 +27,9 @@ app.conf.update(
         "labs-meter": {"task": "irep.labs.meter", "schedule": 300.0},
         "labs-cloud-sweep": {"task": "irep.labs.cloud_sweep", "schedule": 300.0},
         "labs-auto-submit": {"task": "irep.labs.auto_submit", "schedule": 60.0},
+        "live-finalize-due": {"task": "irep.live.finalize_due", "schedule": 60.0},
+        "recording-sweep-stuck": {"task": "irep.recording.sweep_stuck", "schedule": 300.0},
+        "recording-expire": {"task": "irep.recording.expire", "schedule": crontab(hour=2, minute=15)},
     },
 )
 
@@ -37,6 +40,16 @@ def dispatch_outbox(limit: int = 500) -> dict:
     from services.outbox import dispatch_pending
 
     return dispatch_pending(SessionLocal, limit=limit)
+
+
+@app.task(name="irep.outbox.dispatch_one", ignore_result=True)
+def dispatch_outbox_one(event_id: str):
+    """One event a person is waiting on (mute, remove, end), sent by services.outbox.kick right after commit.
+    Not pending or not due: nothing happens, and the regular poll stays the safety net."""
+    from core.database import SessionLocal
+    from services.outbox import dispatch_one
+
+    return dispatch_one(SessionLocal, event_id)
 
 
 @app.task(name="irep.teams.queue_due_work", ignore_result=True)
@@ -97,6 +110,46 @@ def labs_auto_submit() -> dict:
         stopped = settle_live(db)
         db.commit()
         return {"due": n, "stopped": stopped}
+
+
+@app.task(name="irep.live.finalize_due", ignore_result=True)
+def live_finalize_due() -> dict:
+    """Every minute: LiveKit classes nobody ended get their attendance (empty after the scheduled end), or are
+    closed 30 minutes past it (services/live_class.finalize_due)."""
+    import datetime
+    from core.database import SessionLocal
+    from services.live_class import finalize_due
+
+    with SessionLocal() as db:
+        out = finalize_due(db, datetime.datetime.now())
+        db.commit()
+        return {"finalized": out["finalized"], "rooms_closed": out["rooms_closed"]}
+
+
+@app.task(name="irep.recording.sweep_stuck", ignore_result=True)
+def recording_sweep_stuck() -> dict:
+    """Every 5 minutes: recordings stuck in starting or processing are checked against LiveKit's ListEgress."""
+    import datetime
+    from core.database import SessionLocal
+    from services.recording import sweep_stuck
+
+    with SessionLocal() as db:
+        out = sweep_stuck(db, datetime.datetime.now())
+        db.commit()
+        return out
+
+
+@app.task(name="irep.recording.expire", ignore_result=True)
+def recording_expire() -> dict:
+    """Every night: recordings past RECORDING_RETENTION_DAYS lose their file (deleted through the outbox)."""
+    import datetime
+    from core.database import SessionLocal
+    from services.recording import expire_old
+
+    with SessionLocal() as db:
+        out = expire_old(db, datetime.date.today())
+        db.commit()
+        return out
 
 
 @app.task(name="irep.labs.cloud_sweep", ignore_result=True)

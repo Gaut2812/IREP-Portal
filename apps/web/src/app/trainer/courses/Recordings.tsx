@@ -17,7 +17,6 @@ export function Recordings({group,data,refresh}:PanelProps) {
   const [limit,setLimit] = useState(10);
   const rows = data.recordings.filter(r=>[r.title,r.module,r.topic].join(" ").toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a,b)=>(b.session_date||"").localeCompare(a.session_date||""));
-  const provider = data.provider==="openvidu" ? "OpenVidu" : data.provider==="livekit" ? "LiveKit" : data.provider==="teams" ? "Microsoft Teams" : "The class provider";
   function close() { setDialog(undefined); setError(""); }
   async function preview(rec:Replay) {
     setBusy(true); setError(""); setNotice("");
@@ -46,9 +45,9 @@ export function Recordings({group,data,refresh}:PanelProps) {
     <div className="flex flex-wrap justify-between gap-3 items-center p-4">
       <div className="max-w-xl">
         <h2 className="font-semibold text-heading">Class Recordings</h2>
-        <p className="text-muted text-label">{data.automatic_recording ?
-          "OpenVidu processes recordings after class. Preview a ready recording before publishing it to My Courses." :
-          data.program_id ? provider+" · Automatic recording is off for this group." : "Class replays for "+data.group}</p>
+        <p className="text-muted text-label">{data.program_id ?
+          "Press Record in a live class to record your voice, camera and shared screen. Preview a ready recording before publishing it to My Courses." :
+          "Class replays for "+data.group}</p>
       </div>
       {data.recordings.length>0 && <Input type="search" className="sm:max-w-64" aria-label="Search recordings" placeholder="Search recordings or topics" value={query} onChange={e=>{setQuery(e.target.value);setLimit(10);}}/>}
     </div>

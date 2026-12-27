@@ -242,13 +242,13 @@ def test_join_click_does_not_count_and_reconnect_uses_actual_intervals():
                            title="Attendance audit", scheduled_start=start, scheduled_end=end, duration_min=60)
         db.add(item)
         db.flush()
-        meeting = SimpleNamespace(provider="openvidu", started_at=start, ended_at=end)
+        meeting = SimpleNamespace(provider="livekit", started_at=start, ended_at=end)
         record_join_event(db, item, st.user_id, "joined", start, source="portal")
         db.flush()
         assert user_presence(db, item, st.user_id, end, meeting)["minutes_present"] == 0
         assert attendance_counts(db, st) == before
         for event, minute in (("joined", 0), ("left", 23), ("joined", 32), ("left", 54)):
-            record_join_event(db, item, st.user_id, event, start + datetime.timedelta(minutes=minute), source="openvidu")
+            record_join_event(db, item, st.user_id, event, start + datetime.timedelta(minutes=minute), source="livekit")
         db.flush()
         presence = user_presence(db, item, st.user_id, end, meeting)
         assert presence["marked_present"] and presence["minutes_present"] == 45

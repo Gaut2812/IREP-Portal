@@ -7,6 +7,8 @@ export default defineConfig({
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       "@irep/labs-mock-layer": fileURLToPath(new URL("./src/features/labs/mocks/entry.ts", import.meta.url)),
+      // next/font only works inside a Next build; components that load a font get a stub
+      "next/font/google": fileURLToPath(new URL("./src/test/next-font-google.ts", import.meta.url)),
     },
   },
   test: {

@@ -191,10 +191,16 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
     ).scalars().all())
     recs = db.scalars(select(Recording).where(
         student_batch_content(Recording, student, allow_unassigned=True), Recording.status == "ready",
-        or_(Recording.provider_recording_id.is_(None),
+        or_(Recording.egress_id.is_(None),
             (Recording.batch_id.is_not(None) & Recording.published_at.is_not(None))),
     )).all()
     rec_by_session = {r.session_id: r for r in recs if r.session_id}
+    # PR 7: a class recording that is not ready yet, or that failed, shows its state on the class row
+    pending_recs = db.execute(select(Recording.session_id, Recording.status).where(
+        student_batch_content(Recording, student, allow_unassigned=True), Recording.session_id.is_not(None),
+        Recording.status.in_(("starting", "recording", "processing", "failed", "over_quota")),
+    ).order_by(Recording.started_at)).all()
+    rec_state = {sid: ("failed" if st in ("failed", "over_quota") else "processing") for sid, st in pending_recs}
     views = {v.recording_id: v for v in db.execute(select(RecordingView).filter_by(student_id=student.id)).scalars().all()}
     # the trainer has started the class (screen 07): students may join even before the clock window opens
     started = set(db.execute(select(LiveMeeting.session_id).where(
@@ -242,6 +248,7 @@ def build_student_live(db: Session, student: Student, lang: str = "en", now: Opt
             "date": s.scheduled_start.date().isoformat(), "title": s.title, "type": s.session_type,
             "status": status, "action": action, "join_enabled": can_join(s),
             "recording_id": rec.id if rec else None, "reminder_set": s.id in reminders,
+            "recording_state": "ready" if rec else rec_state.get(s.id),
             "starts_at": s.scheduled_start.isoformat(), "ends_at": s.scheduled_end.isoformat(),
         }
 

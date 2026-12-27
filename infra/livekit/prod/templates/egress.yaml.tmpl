@@ -1,0 +1,18 @@
+# Rendered by render-config.sh only when the RECORDING_S3_* values are set. Recording: docker compose --profile
+# recording up -d. The bucket keys live here on the media VM only: the portal never sends them (plan v1.2 PR 6).
+api_key: ${LIVEKIT_API_KEY}
+api_secret: ${LIVEKIT_API_SECRET}
+ws_url: ws://127.0.0.1:7880
+redis:
+  address: 127.0.0.1:6379
+  password: ${VALKEY_PASSWORD}
+health_port: 9090
+logging:
+  level: info
+storage:
+  s3:
+    access_key: ${RECORDING_S3_ACCESS_KEY}
+    secret: ${RECORDING_S3_SECRET_KEY}
+    region: ${RECORDING_S3_REGION}
+    endpoint: ${RECORDING_S3_ENDPOINT}
+    bucket: ${RECORDING_S3_BUCKET}

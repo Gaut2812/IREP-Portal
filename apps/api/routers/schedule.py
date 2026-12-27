@@ -239,9 +239,7 @@ def _apply_schedule_change(r, current_user, db, clashes, override=False):
         s = SessionItem(id=f"sess_{uuid.uuid4().hex[:16]}", college_id=r.college_id, title=r.proposed_title, track=batch.track,
                         trainer_name=trainer_user.name if trainer_user else "", scheduled_start=r.proposed_start, scheduled_end=r.proposed_end,
                         duration_min=int((r.proposed_end - r.proposed_start).total_seconds() // 60), session_type="Live", status="Scheduled",
-                        batch_id=r.batch_id, room=r.proposed_room, syllabus_topic_id=r.syllabus_topic_id,
-                        record_class=bool(r.syllabus_topic_id and settings.OPENVIDU_CLASS_RECORDING
-                                          and settings.LIVE_CLASS_ADAPTER == "openvidu"))
+                        batch_id=r.batch_id, room=r.proposed_room, syllabus_topic_id=r.syllabus_topic_id)
         db.add(s)
         db.flush()
         r.session_id, when = s.id, s.scheduled_start

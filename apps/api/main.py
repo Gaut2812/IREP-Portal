@@ -49,6 +49,8 @@ async def lifespan(app: FastAPI):
         outbox.start_background_dispatcher(SessionLocal)
     yield
     outbox.stop_background_dispatcher()
+    from services.realtime import hub
+    await hub.close()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

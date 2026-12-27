@@ -13,7 +13,7 @@ from core.security import TokenPayload, PLATFORM_TENANT
 from models.schema import (Batch, BatchTrainer, Branch, CourseTopic, LiveMeeting, ProgramBatch, Recording, SessionItem,
                            Student, SyllabusModule, Trainer, TrainingProgram, User)
 from routers import media, syllabus as api, trainer_courses as library
-from services import provider_recordings
+from services import recording as live_recording, storage as storage_service
 from services.courses import visible_courses
 
 
@@ -111,7 +111,7 @@ def test_group_specific_teaching_and_release(db, monkeypatch):
     now = datetime.datetime.now()
     session = SessionItem(id="session",college_id=PLATFORM_TENANT,batch_id="one",title="Workshop",
                           syllabus_topic_id=t,scheduled_start=now,scheduled_end=now+datetime.timedelta(hours=1),
-                          record_class=True,trainer_name="a")
+                          trainer_name="a")
     db.add(session)
     db.commit()
     def overview():
@@ -122,11 +122,17 @@ def test_group_specific_teaching_and_release(db, monkeypatch):
     session.scheduled_start=session.scheduled_end-datetime.timedelta(hours=1)
     db.commit()
     assert overview()["summary"]["completed"]==0
-    meeting=LiveMeeting(id="lm",session_id=session.id,college_id=PLATFORM_TENANT,provider="openvidu",
+    meeting=LiveMeeting(id="lm",session_id=session.id,college_id=PLATFORM_TENANT,provider="livekit",
                         started_at=session.scheduled_start,ended_at=session.scheduled_end)
     db.add(meeting)
-    provider_recordings.apply_event(db,session,meeting,"recordingEnded",{"data":{
-        "recording":{"recordingId":"provider-1","status":"complete","duration":1500}}})
+    # the trainer's LiveKit recording of this class, finished by the recorder's report (plan v1.2 PR 6)
+    db.add(Recording(id="rec_lk",college_id=PLATFORM_TENANT,batch_id="one",session_id=session.id,title="Workshop",
+                     storage_key="recordings/x/session/rec_lk.mp4",storage="s3",egress_id="EG_1",status="processing",
+                     started_by="a"))
+    db.flush()
+    monkeypatch.setattr("services.quotas.can_store_recording", lambda *args: True)
+    live_recording.apply_egress(db,db.get(Recording,"rec_lk"),{"egressId":"EG_1","status":"EGRESS_COMPLETE",
+        "fileResults":[{"size":"1048576","duration":"1500000000000"}]})
     db.commit()
     data=overview()
     assert data["summary"]=={"modules":1,"topics":2,"completed":1,"published":0,"percent":50}
@@ -137,8 +143,14 @@ def test_group_specific_teaching_and_release(db, monkeypatch):
     params = parse_qs(signed.query)
     def play():
         return media.trainer_replay(rec["id"],"ta",int(params["exp"][0]),params["sig"][0],"bytes=0-99",db)
-    monkeypatch.setattr(provider_recordings, "stream", lambda recording, byte_range: (recording.id, byte_range))
-    assert play() == (rec["id"], "bytes=0-99")
+    class Bucket:
+        def signed_url(self, key, expires_seconds=900):
+            return f"https://bucket.example/{key}?sig"
+    storage_service.set_recording_storage_factory(lambda: Bucket())
+    try:
+        assert play().headers["location"] == "https://bucket.example/recordings/x/session/rec_lk.mp4?sig"
+    finally:
+        storage_service.set_recording_storage_factory(None)
     with pytest.raises(HTTPException) as invalid:
         media.trainer_replay(rec["id"],"tb",int(params["exp"][0]),params["sig"][0],None,db)
     assert invalid.value.status_code == 403
@@ -161,11 +173,12 @@ def test_group_specific_teaching_and_release(db, monkeypatch):
     assert api.manage_recording(rec["id"],api.RecordingIn(title="New title"),a,db)["published"]
     api.manage_recording(rec["id"],publish.model_copy(update={"publish":False}),a,db)
     assert rec["id"] not in student("s1")
-    assert not provider_recordings.can_play(db,db.get(Recording,rec["id"]),db.get(Student,"s1"))
     db.delete(db.get(BatchTrainer, "btone"))
     db.commit()
+    storage_service.set_recording_storage_factory(lambda: Bucket())
     with pytest.raises(HTTPException) as removed:
         play()
+    storage_service.set_recording_storage_factory(None)
     assert removed.value.status_code == 404
 
 

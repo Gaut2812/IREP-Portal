@@ -16,9 +16,13 @@
 	@api_without_cookie {
 		path /api/* /media/*
 		not header Cookie *irep_demo_gate={$DEMO_GATE_TOKEN}*
+		# LiveKit Cloud posts class attendance here; the API checks its signed token itself
+		not path /api/v1/webhooks/livekit
 	}
 	respond @api_without_cookie "Open the demo in the browser first." 401
-	@pages not path /api/* /media/* /health
+	# The class recorder (LiveKit Egress) opens /egress/live with its own token and cannot pass the password.
+	# The page reads nothing from the portal; its scripts under /_next/static are code, not data.
+	@pages not path /api/* /media/* /health /egress/* /_next/static/*
 	route @pages {
 		basic_auth {
 			{$DEMO_GATE_USER} {$DEMO_GATE_HASH}

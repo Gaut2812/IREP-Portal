@@ -72,16 +72,13 @@ def enter(db, interview, user):
         if user.role != "trainer":
             raise HTTPException(409, "The trainer has not started the interview")
         provider = get_live_adapter().name
-        if provider not in {"openvidu", "livekit"}:
-            raise HTTPException(503, "Private interview video requires OpenVidu Meet or LiveKit")
-        slot = db.get(InterviewSlot, interview.slot_id)
+        if provider != "livekit":
+            raise HTTPException(503, "Private interview video requires LiveKit")
         session = SessionItem(id=f"ivs_{uuid.uuid4().hex}", college_id=PLATFORM_TENANT,
                               interview_id=interview.id, title="Mock Interview", track="Mock Interview",
                               trainer_name=user.name or "Trainer", scheduled_start=interview.scheduled_at,
                               scheduled_end=interview_end(interview), duration_min=interview.duration_min,
-                              session_type="Interview", status="Scheduled",
-                              record_class=bool(provider == "openvidu" and settings.OPENVIDU_INTERVIEW_RECORDING
-                                                and slot.allow_recording))
+                              session_type="Interview", status="Scheduled")
         db.add(session)
         db.flush()
         ensure_meeting(db, session)
@@ -143,7 +140,7 @@ def _remind(db, event):
 
 @handler("interview.expire")
 def _expire(db, event):
-    from services import livekit, openvidu
+    from services import livekit
 
     interview = _due_interview(db, event)
     if not interview:
@@ -155,9 +152,6 @@ def _expire(db, event):
     session = db.get(SessionItem, meeting.session_id)
     if not meeting.ended_at:
         meeting.ended_at = interview_end(interview)
-        if meeting.provider == "openvidu":
-            openvidu.queue_end_meeting(db, session, meeting)
-        else:
-            livekit.queue_end_room(db, session, meeting)
+        livekit.queue_end_room(db, session, meeting)
     if not meeting.finalized:
         finish(db, session, meeting, meeting.ended_at)

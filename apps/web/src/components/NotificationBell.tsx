@@ -8,7 +8,7 @@ import { fetchApi } from "@/lib/api";
 import { useLanguage } from "@/lib/LanguageContext";
 import { useAuth } from "@/lib/AuthContext";
 
-interface NotificationItem {
+export interface NotificationItem {
   id: string;
   kind: string;
   title: string;
@@ -18,9 +18,13 @@ interface NotificationItem {
   read: boolean;
 }
 
-/** Bell icon in the top bar: unread count badge plus a dropdown of recent notifications (Screen 44 lite). */
-export const NotificationBell: React.FC = () => {
-  const { t, language } = useLanguage();
+/**
+ * Unread count, the recent list and the read actions behind the bell (Screen 44 lite).
+ * Shared by NotificationBell and the trainer portal's tray (components/trainer/NotificationTray.tsx).
+ * `ref` wraps the bell and its panel: a click outside closes the panel.
+ */
+export function useNotificationFeed(errorText: string) {
+  const { language } = useLanguage();
   const { user, token } = useAuth();
   const pathname = usePathname();
   const [unread, setUnread] = useState(0);
@@ -79,7 +83,7 @@ export const NotificationBell: React.FC = () => {
       setItems(res.items);
       setUnread(res.unread);
     } catch {
-      setError(t("notifications.load_error"));
+      setError(errorText);
     } finally {
       setLoading(false);
     }
@@ -91,7 +95,7 @@ export const NotificationBell: React.FC = () => {
       setItems((prev) => prev.map((i) => ({ ...i, read: true })));
       setUnread(0);
     } catch {
-      setError(t("notifications.load_error"));
+      setError(errorText);
     }
   };
 
@@ -105,6 +109,14 @@ export const NotificationBell: React.FC = () => {
       /* ignore */
     }
   };
+
+  return { unread, open, setOpen, items, loading, error, ref, openPanel, markAll, markOne };
+}
+
+/** Bell icon in the top bar: unread count badge plus a dropdown of recent notifications (Screen 44 lite). */
+export const NotificationBell: React.FC = () => {
+  const { t } = useLanguage();
+  const { unread, open, setOpen, items, loading, error, ref, openPanel, markAll, markOne } = useNotificationFeed(t("notifications.load_error"));
 
   return (
     <div className="relative" ref={ref}>
@@ -127,7 +139,7 @@ export const NotificationBell: React.FC = () => {
       </button>
 
       {open && (
-        <div data-testid="notification-panel" className="fixed left-3 right-3 top-14 sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-80 bg-white rounded-card shadow-pop border border-line z-50 text-xs overflow-hidden">
+        <div data-testid="notification-panel" className="fixed left-3 right-3 top-14 sm:absolute sm:left-auto sm:top-auto sm:right-0 sm:mt-1.5 sm:w-80 bg-surface rounded-card shadow-pop border border-line z-50 text-xs overflow-hidden">
           <div className="flex items-center justify-between px-3 py-2 border-b border-line">
             <span className="font-semibold text-ink">{t("notifications.title")}</span>
             <button type="button" onClick={markAll} className="flex items-center gap-1 text-caption font-semibold text-brand hover:underline">
@@ -151,7 +163,7 @@ export const NotificationBell: React.FC = () => {
             )}
             {!loading && !error && items.map((item) => {
               const content = (
-                <div className={`px-3 py-2.5 border-b border-line-soft ${item.read ? "bg-white" : "bg-brand-soft"} hover:bg-surface-2`}>
+                <div className={`px-3 py-2.5 border-b border-line-soft ${item.read ? "bg-surface" : "bg-brand-soft"} hover:bg-surface-2`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-semibold text-ink leading-snug">{item.title}</div>
                     {!item.read && <span className="w-2 h-2 rounded-full bg-brand mt-1 flex-shrink-0" />}

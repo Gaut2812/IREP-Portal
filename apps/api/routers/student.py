@@ -1572,7 +1572,7 @@ def request_lab_access(
 # --- SCREEN 36: Mock Interviews lives in routers/interviews.py ---
 
 # --- SCREEN 08: Live Sessions & Recordings (PDF 14) ---
-from models.schema import Recording, RecordingView, SessionReminder
+from models.schema import ProgramBatch, Recording, RecordingView, SessionReminder
 from services.live_sessions import build_student_live, sign_url, session_status
 from services.training_scope import student_batch_content
 from services.notifications import notify_user
@@ -1632,13 +1632,15 @@ def get_recording_url(
     student = get_student_for_user(current_user, db)
     rec = db.scalar(select(Recording).where(Recording.id == recording_id,
                                             student_batch_content(Recording, student, allow_unassigned=True)))
-    if not rec:
-        raise HTTPException(status_code=404, detail="Recording not found")
-    from services import provider_recordings
-    if rec.provider_recording_id and (rec.batch_id is None or not provider_recordings.can_play(db, rec, student)):
-        raise HTTPException(404, "Recording not found")
+    if not rec or (rec.egress_id and rec.batch_id and rec.published_at is None and rec.status == "ready"
+                   and db.get(ProgramBatch, rec.batch_id)):
+        raise HTTPException(status_code=404, detail="Recording not found")    # a program class's replay waits for Publish
     if rec.status == "over_quota":
         raise HTTPException(status_code=409, detail="This recording was not kept: your college's recording storage is full. Ask your college.")
+    if rec.status == "expired":
+        raise HTTPException(status_code=410, detail="This recording is no longer kept")
+    if rec.status == "failed":
+        raise HTTPException(status_code=409, detail="This recording failed")
     if rec.status != "ready":
         raise HTTPException(status_code=409, detail="Recording is still processing")
     expires = datetime.datetime.now() + datetime.timedelta(minutes=15)
@@ -1654,7 +1656,8 @@ def get_recording_url(
             if not db.scalar(select(RecordingView.id).filter_by(student_id=student.id, recording_id=rec.id)):
                 raise
     db.commit()
-    url = provider_recordings.playback_url(rec, student, expires) if rec.provider_recording_id else sign_url(rec.storage_key, expires)
+    from services.recording import signed_link
+    url = signed_link(rec) or sign_url(rec.storage_key, expires)     # bucket link (seekable) or the local /media link
     return {"recording_id": rec.id, "title": rec.title, "url": url,
             "expires_at": expires.isoformat(), "chapters": rec.chapters or [], "duration_min": rec.duration_min}
 
@@ -1669,18 +1672,20 @@ def update_recording_progress(recording_id: str, req: RecordingProgressIn,
                               current_user: TokenPayload = Depends(require_role(["student"])),
                               db: Session = Depends(get_db)):
     from sqlalchemy import case, update
-    from services import provider_recordings
 
     student = get_student_for_user(current_user, db)
     recording = db.get(Recording, recording_id)
     if (not recording or not recording.batch_id or recording.batch_id != student.batch_id
             or recording.status != "ready"
-            or (recording.provider_recording_id and not provider_recordings.can_play(db, recording, student))
-            or (not recording.provider_recording_id and recording.college_id != student.college_id)):
+            # a shared-program class belongs to the platform tenant; the batch check above already links it
+            or (recording.college_id != student.college_id and not db.get(ProgramBatch, recording.batch_id))
+            or (recording.egress_id and recording.published_at is None and db.get(ProgramBatch, recording.batch_id))):
         raise HTTPException(404, "Recording not found")
     duration = recording.duration_seconds or recording.duration_min * 60 or None
     position = min(req.position_seconds, duration) if duration is not None else req.position_seconds
-    completed = req.ended and position > 0 and (not recording.provider_recording_id or duration is None or position >= duration - 2)
+    # a LiveKit (Egress) recording knows its real length, so it must be played to the end; an uploaded one
+    # only has a rough duration_min, so reaching the player's end is enough
+    completed = req.ended and position > 0 and (not recording.egress_id or duration is None or position >= duration - 2)
     saved = db.execute(update(RecordingView).where(
         RecordingView.student_id == student.id, RecordingView.recording_id == recording_id,
     ).values(watched_seconds=case((RecordingView.watched_seconds < position, position), else_=RecordingView.watched_seconds),

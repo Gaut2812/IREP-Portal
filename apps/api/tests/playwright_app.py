@@ -44,6 +44,10 @@ with SessionLocal() as db:
     db.add(SessionItem(id="pw_attendance", title="Playwright check-in workshop", batch_id="bat_aids_s5_aids",
                        college_id="col_demo_001", session_type="In-lab", scheduled_start=now,
                        scheduled_end=now + datetime.timedelta(hours=1), duration_min=60))
+    # screen07-mobile.spec.ts: a class of its own, so it does not depend on the seeded room's state
+    db.add(SessionItem(id="pw_live_mobile", title="Playwright phone classroom", batch_id="bat_aids_s5_aids",
+                       college_id="col_demo_001", session_type="Live", scheduled_start=now,
+                       scheduled_end=now + datetime.timedelta(hours=1), duration_min=60, trainer_name="Arun Kumar"))
     db.commit()
 
 contract = ContextVar("contract", default=False)
@@ -75,10 +79,11 @@ study_buddy.get_adapter = FakeBuddyAdapter
 # creates the room, handles signed attendance callbacks and finalizes it.
 if os.environ.get("IREP_PLAYWRIGHT_INTERVIEW_ADAPTER") == "fixture":
     from core.config import settings
-    from services import openvidu
-    from tests.test_openvidu import FakeMeet
 
-    settings.LIVE_CLASS_ADAPTER = "openvidu"
-    settings.OPENVIDU_MEET_API_KEY = "interview-browser-fixture"
-    settings.OPENVIDU_MEET_PUBLIC_URL = "http://meet.invalid"
-    openvidu.request = FakeMeet()
+    # LiveKit with test keys and no media server: the API mints real join tokens and checks real signed
+    # webhooks (the spec signs them with this secret); browsers cannot connect, which the spec does not need.
+    settings.LIVE_CLASS_ADAPTER = "livekit"
+    settings.LIVEKIT_API_KEY = "interview-browser-fixture"
+    settings.LIVEKIT_API_SECRET = "interview-browser-fixture-secret-0123456789"
+    settings.LIVEKIT_URL = "http://127.0.0.1:9"
+    settings.LIVEKIT_WS_URL = "ws://127.0.0.1:9"

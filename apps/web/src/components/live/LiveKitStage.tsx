@@ -4,16 +4,21 @@
  * Screen 07 stage on LiveKit (open source): audio, video and screen share inside the portal.
  * The API mints the token (room and rights); attendance comes from LiveKit's webhooks, so
  * nothing here reports presence. Students join with camera and mic off (bandwidth).
+ * Raised hands and the spotlight come from the class state (the /hand and /spotlight APIs), not from
+ * LiveKit data messages, so there is one hand list and it survives a reload.
  */
 import React, { useEffect, useReducer, useRef, useState } from "react";
 import {
-  ConnectionQuality, ConnectionState, Participant, RemoteParticipant, Room, RoomEvent, Track, VideoPresets,
+  ConnectionQuality, ConnectionState, DisconnectReason, Participant, RemoteParticipant, Room, RoomEvent, Track, VideoPresets,
 } from "livekit-client";
+import { canShareScreen, mediaErrorKey, pickMain } from "./stageLayout";
 import {
   Hand, Mic, MicOff, MonitorUp, MonitorX, UserX, Video, VideoOff, Volume2, WifiOff, Headphones,
 } from "lucide-react";
 
 type T = (key: string) => string;
+
+export type ModerateAction = "mute" | "remove" | "grant_share" | "revoke_share" | "readmit";
 
 export interface LiveKitStageProps {
   wsUrl: string;
@@ -21,15 +26,19 @@ export interface LiveKitStageProps {
   isTrainer: boolean;
   canShare: boolean;
   shareGrants: string[];
+  /** users.id with a raised hand, from the class state */
+  raisedHands?: string[];
+  /** users.id the trainer put on the main view */
+  spotlightId?: string | null;
+  /** trainer only: people removed from this class, who can be let back in */
+  removed?: { user_id: string; name: string }[];
   t: T;
-  onModerate: (userId: string, action: "mute" | "remove" | "grant_share" | "revoke_share") => Promise<void>;
+  onModerate: (userId: string, action: ModerateAction) => Promise<void>;
   onToast: (msg: string) => void;
   onDisconnected: () => void;
 }
 
 const AVATAR = ["bg-brand", "bg-teal", "bg-violet", "bg-warning-fill", "bg-pink-600"];
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 function roleOf(p: Participant): "trainer" | "student" {
   try { return JSON.parse(p.metadata || "{}").role === "trainer" ? "trainer" : "student"; } catch { return "student"; }
@@ -67,12 +76,22 @@ function AudioSink({ track }: { track: Track }) {
   return <audio ref={ref} autoPlay />;
 }
 
-const newRoom = () => new Room({
-  adaptiveStream: true,       // subscribe only at the size a tile is drawn
-  dynacast: true,             // stop sending layers nobody watches
-  videoCaptureDefaults: { resolution: VideoPresets.h540.resolution },
-  publishDefaults: { simulcast: true },
-});
+// Data use: students send at most 360p; the trainer's camera 540p. A shared screen keeps its 1080p capture
+// (the browser default; setting a resolution makes Safari 17 capture low) at up to 15 fps, tuned for text.
+const SCREEN_FPS = 15;
+const newRoom = (isTrainer: boolean) => {
+  const camera = isTrainer ? VideoPresets.h540 : VideoPresets.h360;
+  return new Room({
+    adaptiveStream: true,       // subscribe only at the size a tile is drawn
+    dynacast: true,             // stop sending layers nobody watches
+    videoCaptureDefaults: { resolution: camera.resolution },
+    publishDefaults: {
+      simulcast: true,
+      videoEncoding: camera.encoding,
+      screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: SCREEN_FPS },
+    },
+  });
+};
 
 export function LiveKitStage(props: LiveKitStageProps) {
   // One Room per connect effect: React runs effects twice in development (Strict Mode), and a
@@ -82,30 +101,22 @@ export function LiveKitStage(props: LiveKitStageProps) {
   const [state, setState] = useState<ConnectionState>(ConnectionState.Connecting);
   const [needsAudioClick, setNeedsAudioClick] = useState(false);
   const [, bump] = useReducer((n: number) => n + 1, 0);
-  const [hands, setHands] = useState<Set<string>>(new Set());
-  const myHand = useRef(false);
 
   useEffect(() => {
-    const r = newRoom();
+    const r = newRoom(isTrainer);
     let cancelled = false;
-    const sendHand = (up: boolean) => r.localParticipant.publishData(encoder.encode(JSON.stringify({ t: "hand", up })), { reliable: true }).catch(() => undefined);
-    const onData = (payload: Uint8Array, p?: RemoteParticipant) => {
-      if (!p) return;
-      try {
-        const msg = JSON.parse(decoder.decode(payload));
-        if (msg.t === "hand") setHands((h) => { const n = new Set(h); if (msg.up) n.add(p.identity); else n.delete(p.identity); return n; });
-      } catch { /* not ours */ }
-    };
-    const onJoin = () => { bump(); if (myHand.current) sendHand(true); };          // late joiners see raised hands
-    const onLeave = (p: RemoteParticipant) => { setHands((h) => { const n = new Set(h); n.delete(p.identity); return n; }); bump(); };
     const onState = (s: ConnectionState) => { if (!cancelled) { setState(s); bump(); } };
     const onAudio = () => setNeedsAudioClick(!r.canPlaybackAudio);
-    const onGone = () => { if (!cancelled) onDisconnected(); };
+    const onGone = (reason?: DisconnectReason) => {
+      if (cancelled) return;
+      if (reason === DisconnectReason.PARTICIPANT_REMOVED) onToast(t("live_class.lk_removed_by_trainer"));
+      else if (reason === DisconnectReason.ROOM_DELETED) onToast(t("live_class.lk_class_ended"));
+      onDisconnected();
+    };
 
     r.on(RoomEvent.ConnectionStateChanged, onState)
-      .on(RoomEvent.ParticipantConnected, onJoin)
-      .on(RoomEvent.ParticipantDisconnected, onLeave)
-      .on(RoomEvent.DataReceived, onData)
+      .on(RoomEvent.ParticipantConnected, bump)
+      .on(RoomEvent.ParticipantDisconnected, (_p: RemoteParticipant) => bump())
       .on(RoomEvent.AudioPlaybackStatusChanged, onAudio)
       .on(RoomEvent.Disconnected, onGone);
     for (const ev of [RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed, RoomEvent.TrackMuted, RoomEvent.TrackUnmuted,
@@ -122,7 +133,7 @@ export function LiveKitStage(props: LiveKitStageProps) {
         if (cancelled) return;
         setNeedsAudioClick(!r.canPlaybackAudio);
         if (isTrainer) {
-          try { await r.localParticipant.enableCameraAndMicrophone(); } catch { if (!cancelled) onToast(t("live_class.lk_media_denied")); }
+          try { await r.localParticipant.enableCameraAndMicrophone(); } catch (err) { if (!cancelled) onToast(t(mediaErrorKey(err))); }
         }
         bump();
       } catch {
@@ -146,23 +157,21 @@ export function LiveKitStage(props: LiveKitStageProps) {
       </div>
     );
   }
-  return <StageView {...props} room={room} state={state} hands={hands} setHands={setHands} myHand={myHand}
+  return <StageView {...props} room={room} state={state}
     needsAudioClick={needsAudioClick} setNeedsAudioClick={setNeedsAudioClick} bump={bump} />;
 }
 
 interface StageViewProps extends LiveKitStageProps {
   room: Room;
   state: ConnectionState;
-  hands: Set<string>;
-  setHands: React.Dispatch<React.SetStateAction<Set<string>>>;
-  myHand: React.MutableRefObject<boolean>;
   needsAudioClick: boolean;
   setNeedsAudioClick: (v: boolean) => void;
   bump: () => void;
 }
 
-function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setNeedsAudioClick, bump,
-  isTrainer, canShare, shareGrants, t, onModerate, onToast }: StageViewProps) {
+function StageView({ room, state, needsAudioClick, setNeedsAudioClick, bump,
+  isTrainer, canShare, shareGrants, raisedHands = [], spotlightId = null, removed = [], t, onModerate, onToast }: StageViewProps) {
+  const hands = new Set(raisedHands);
   const [audioOnly, setAudioOnly] = useState(false);
   // audio-only: stop receiving other people's cameras (screen share stays)
   const remotes = Array.from(room.remoteParticipants.values());
@@ -179,11 +188,13 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
     const pub = p.getTrackPublication(Track.Source.Camera);
     return pub && !pub.isMuted ? pub.track : undefined;
   };
-  const screenOwner = everyone.find((p) => p.getTrackPublication(Track.Source.ScreenShare)?.track);
-  const trainerP = everyone.find((p) => roleOf(p) === "trainer");
-  const main = screenOwner
-    ? { p: screenOwner, track: screenOwner.getTrackPublication(Track.Source.ScreenShare)?.track, screen: true }
-    : trainerP ? { p: trainerP, track: camTrack(trainerP), screen: false } : null;
+  // screen share, then the spotlight, then the trainer (stageLayout.pickMain)
+  const picked = pickMain(everyone.map((p) => ({ identity: p.identity, role: roleOf(p), p,
+    hasScreen: !!p.getTrackPublication(Track.Source.ScreenShare)?.track })), spotlightId);
+  const main = picked
+    ? { p: picked.who.p, screen: picked.screen,
+        track: picked.screen ? picked.who.p.getTrackPublication(Track.Source.ScreenShare)?.track : camTrack(picked.who.p) }
+    : null;
   const strip = everyone.filter((p) => main?.screen || p !== main?.p);
   const STRIP_MAX = 12;
   const audioTracks = remotes.flatMap((p) => {
@@ -196,21 +207,16 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
   });
 
   const shareAllowed = isTrainer || canShare;
+  const displayCapture = canShareScreen(typeof navigator === "undefined" ? undefined : navigator);
   const toggle = async (what: "mic" | "cam" | "screen") => {
     try {
       if (what === "mic") await local.setMicrophoneEnabled(!local.isMicrophoneEnabled);
       if (what === "cam") { await local.setCameraEnabled(!local.isCameraEnabled); if (!local.isCameraEnabled) setAudioOnly(false); }
-      if (what === "screen") await local.setScreenShareEnabled(!local.isScreenShareEnabled, { audio: true });
+      if (what === "screen") await local.setScreenShareEnabled(!local.isScreenShareEnabled, { audio: true, contentHint: "text" });
     } catch (err: unknown) {
-      const name = (err as { name?: string })?.name;
-      onToast(name === "NotAllowedError" ? t("live_class.lk_media_denied") : what === "screen" && !shareAllowed ? t("live_class.lk_share_not_allowed") : t("live_class.action_failed"));
+      onToast(what === "screen" && !shareAllowed ? t("live_class.lk_share_not_allowed") : t(mediaErrorKey(err)));
     }
     bump();
-  };
-  const toggleHand = () => {
-    myHand.current = !myHand.current;
-    setHands((h) => { const n = new Set(h); if (myHand.current) n.add(local.identity); else n.delete(local.identity); return n; });
-    room.localParticipant.publishData(encoder.encode(JSON.stringify({ t: "hand", up: myHand.current })), { reliable: true }).catch(() => undefined);
   };
   const toggleAudioOnly = async () => {
     const next = !audioOnly;
@@ -238,7 +244,7 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
         <div className="absolute bottom-0 inset-x-0 px-1.5 py-0.5 bg-black/60 flex items-center gap-1 text-caption">
           {muted ? <MicOff className="w-3 h-3 text-red-400 flex-shrink-0" /> : <Mic className="w-3 h-3 text-teal flex-shrink-0" />}
           <span className="truncate text-line">{label(p)}</span>
-          {hands.has(p.identity) && <Hand className="w-3 h-3 text-amber-400 flex-shrink-0 ml-auto" aria-label={t("live_class.lk_hand_raised")} />}
+          {hands.has(p.identity) && <Hand className="w-3 h-3 text-amber-400 flex-shrink-0 ml-auto" aria-label={t("live_class.lk_hand_raised")} data-testid="lk-tile-hand" />}
         </div>
         {isTrainer && p !== local && isStudent && (
           <div className="absolute top-1 right-1 flex gap-1">
@@ -284,7 +290,7 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
       )}
 
       {/* main view: screen share, else the trainer's camera */}
-      <div className="flex-1 relative rounded-card overflow-hidden bg-[#0B0F19] border border-[#2D3748] min-h-0" data-testid="lk-main">
+      <div className="flex-1 relative rounded-card overflow-hidden bg-[#0B0F19] border border-[#2D3748] min-h-0" data-testid="lk-main" data-identity={main?.p.identity ?? ""}>
         {main?.track ? (
           <VideoView track={main.track} fit={main.screen ? "contain" : "cover"} mirror={!main.screen && main.p === local} testId="lk-main-video" />
         ) : (
@@ -306,6 +312,19 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
         {strip.length > STRIP_MAX && <span className="self-center text-caption text-subtle px-2">+{strip.length - STRIP_MAX}</span>}
       </div>
 
+      {isTrainer && removed.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-caption flex-shrink-0" data-testid="lk-removed">
+          <span className="text-subtle">{t("live_class.lk_removed_list")}</span>
+          {removed.map((r) => (
+            <button key={r.user_id} onClick={() => onModerate(r.user_id, "readmit")} data-testid="lk-readmit" data-identity={r.user_id}
+              aria-label={`${t("live_class.lk_readmit")} ${r.name}`}
+              className="px-2 py-1 rounded-tile bg-[#1E293B] text-line hover:text-white font-semibold">
+              {r.name} · {t("live_class.lk_readmit")}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* own controls */}
       <div className="flex items-center gap-2 flex-shrink-0" data-testid="lk-controls">
         <button onClick={() => toggle("mic")} disabled={state !== ConnectionState.Connected} aria-pressed={local.isMicrophoneEnabled}
@@ -316,25 +335,18 @@ function StageView({ room, state, hands, setHands, myHand, needsAudioClick, setN
           aria-label={t("live_class.camera")} className={btn(local.isCameraEnabled)} data-testid="lk-cam">
           {local.isCameraEnabled ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
         </button>
-        <button onClick={() => toggle("screen")} disabled={state !== ConnectionState.Connected || !shareAllowed} aria-pressed={local.isScreenShareEnabled}
-          aria-label={local.isScreenShareEnabled ? t("live_class.lk_stop_share") : t("live_class.lk_share_screen")}
-          title={shareAllowed ? undefined : t("live_class.lk_share_not_allowed")} className={btn(local.isScreenShareEnabled)} data-testid="lk-screen">
-          {local.isScreenShareEnabled ? <MonitorX className="w-4 h-4" /> : <MonitorUp className="w-4 h-4" />}
-        </button>
-        <button onClick={toggleHand} disabled={state !== ConnectionState.Connected} aria-pressed={hands.has(local.identity)}
-          aria-label={t("live_class.raise_hand")} className={btn(false, hands.has(local.identity) ? "!bg-warning-fill !text-white" : "")} data-testid="lk-hand">
-          <Hand className="w-4 h-4" />
-        </button>
+        {displayCapture && (
+          <button onClick={() => toggle("screen")} disabled={state !== ConnectionState.Connected || !shareAllowed} aria-pressed={local.isScreenShareEnabled}
+            aria-label={local.isScreenShareEnabled ? t("live_class.lk_stop_share") : t("live_class.lk_share_screen")}
+            title={shareAllowed ? undefined : t("live_class.lk_share_not_allowed")} className={btn(local.isScreenShareEnabled)} data-testid="lk-screen">
+            {local.isScreenShareEnabled ? <MonitorX className="w-4 h-4" /> : <MonitorUp className="w-4 h-4" />}
+          </button>
+        )}
         <button onClick={toggleAudioOnly} aria-pressed={audioOnly} aria-label={t("live_class.lk_audio_only")} title={t("live_class.lk_audio_only")}
           className={btn(audioOnly)} data-testid="lk-audio-only">
           <Headphones className="w-4 h-4" />
         </button>
         <span className="text-caption text-subtle ml-1 hidden md:inline">{audioOnly ? t("live_class.lk_audio_only_on") : ""}</span>
-        {isTrainer && hands.size > 0 && (
-          <span className="ml-auto text-caption text-amber-400 font-semibold flex items-center gap-1" data-testid="lk-hands-count">
-            <Hand className="w-3.5 h-3.5" /> {hands.size}
-          </span>
-        )}
       </div>
     </div>
   );

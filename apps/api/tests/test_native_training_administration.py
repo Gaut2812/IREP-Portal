@@ -10,7 +10,7 @@ from core.database import Base
 from core.config import settings
 from core.security import PLATFORM_TENANT, TokenPayload
 from models.schema import (AtRiskFlag, FlagAction, Batch, BatchTrainer, Branch, College, InterviewBooking, LiveMeeting,
-                           LiveMeetingMember, Notification, Recording, RecordingView, SessionAttendance, SessionItem, Student,
+                           Notification, Recording, RecordingView, SessionAttendance, SessionItem, Student,
                            StudentApplication, Trainer, User)
 from routers import portfolio, admin_colleges, assessments, content_library, discussions, interviews, live, placement_readiness, projects, schedule, syllabus
 from routers import student as student_routes
@@ -19,8 +19,12 @@ from services.courses import visible_courses
 from services.portfolio import portfolio as portfolio_for
 from services.live_sessions import build_student_live
 from services.readiness import refresh_readiness
-from services import openvidu
-from tests.test_openvidu import FakeMeet
+from services import livekit, recording as live_recording, storage as storage_service
+
+
+class _Bucket:
+    def signed_url(self, key, expires_seconds=900):
+        return f"https://bucket.invalid/{key}?X-Amz-Expires={expires_seconds}"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -159,10 +163,12 @@ def test_cross_college_onboarding_courses_and_discussions(monkeypatch):
         with pytest.raises(HTTPException) as denied:
             syllabus.trainer_syllabus(batch_id, outsider, db)
         assert denied.value.status_code == 404
-        monkeypatch.setattr(settings, "LIVE_CLASS_ADAPTER", "openvidu")
-        monkeypatch.setattr(settings, "OPENVIDU_CLASS_RECORDING", True)
-        meet = FakeMeet()
-        monkeypatch.setattr(openvidu, "request", meet)
+        monkeypatch.setattr(settings, "LIVE_CLASS_ADAPTER", "livekit")
+        monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "test-key")
+        monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "test-secret-0123456789abcdef0123456789")
+        monkeypatch.setattr(settings, "LIVEKIT_WS_URL", "wss://live.invalid")
+        monkeypatch.setattr("services.quotas.can_store_recording", lambda *args: True)
+        monkeypatch.setattr(storage_service, "_recording_factory", lambda: _Bucket())
         start = (datetime.datetime.now() + datetime.timedelta(days=1)).replace(hour=9, minute=0)
         proposal = schedule.ProposalIn(
             kind="new", batch_id=batch_id, title="Engineering workshop", start=start,
@@ -182,23 +188,22 @@ def test_cross_college_onboarding_courses_and_discussions(monkeypatch):
             discussions.get_messages(group_id, current_user=outsider, db=db)
         assert error.value.status_code == 404
         assert db.get(SessionItem, session_id).syllabus_topic_id == topic_id
-        with pytest.raises(HTTPException) as consent:
-            live.join_session(session_id, trainer, db)
-        assert consent.value.status_code == 422
-        live.join_session(session_id, trainer, db, recording_consent=True)
+        live.join_session(session_id, trainer, db)
         meeting = db.scalar(select(LiveMeeting).where(LiveMeeting.session_id == session_id))
-        metadata = {"roomId": meeting.external_meeting_id, "recording": {"recordingId": "verified-recording-01", "status": "active"}}
-        openvidu.handle_webhook(db, {"event": "recordingStarted", "data": metadata})
+        session = db.get(SessionItem, session_id)
+        # the trainer pressed Record; the recorder (LiveKit Egress) reports it is running
+        recording, _ = live_recording.start(db, session, meeting, trainer.sub, datetime.datetime.now())
+        recording.egress_id = "EG_workshop"
+        live_recording.apply_egress(db, recording, {"egressId": "EG_workshop", "status": "EGRESS_ACTIVE"})
         db.commit()
-        recording = db.scalar(select(Recording).where(Recording.session_id == session_id))
         assert recording.status == "recording"
         publish = syllabus.RecordingIn(title="Workshop replay", description="Worked examples", publish=True)
         with pytest.raises(HTTPException) as processing:
             syllabus.manage_recording(recording.id, publish, trainer, db)
         assert processing.value.status_code == 409
         db.rollback()
-        metadata["recording"].update(status="complete", duration=60)
-        openvidu.handle_webhook(db, {"event": "recordingEnded", "data": metadata})
+        live_recording.apply_egress(db, recording, {"egressId": "EG_workshop", "status": "EGRESS_COMPLETE",
+                                                    "fileResults": [{"size": "1048576", "duration": "60000000000"}]})
         db.commit()
         with pytest.raises(HTTPException) as unpublished:
             student_routes.get_recording_url(recording.id, learner, db)
@@ -210,7 +215,7 @@ def test_cross_college_onboarding_courses_and_discussions(monkeypatch):
         assert replays() == []
         assert syllabus.manage_recording(recording.id, publish, trainer, db)["published"]
         replay = student_routes.get_recording_url(recording.id, learner, db)
-        assert replay["url"].startswith("/protected-recording/")
+        assert replay["url"].startswith("https://bucket.invalid/recordings/")
         assert replays()[0]["published_at"].endswith("Z") and replays()[0]["duration_seconds"] == 60
         assert not replays()[0]["completed"]
         student_routes.update_recording_progress(recording.id, student_routes.RecordingProgressIn(position_seconds=24),
@@ -244,14 +249,13 @@ def test_cross_college_onboarding_courses_and_discussions(monkeypatch):
         trainer_join = live.join_session(private_id, trainer, db)
         assert interviews.interview_room(iv_id, learner, db)["session_id"] == private_id
         learner_join = live.join_session(private_id, learner, db)
-        assert trainer_join["join_url"] != learner_join["join_url"]
+        assert trainer_join["livekit"]["token"] != learner_join["livekit"]["token"]
         private_meeting = db.scalar(select(LiveMeeting).where(LiveMeeting.session_id == private_id))
-        member = db.scalar(select(LiveMeetingMember).where(
-            LiveMeetingMember.meeting_id == private_meeting.id, LiveMeetingMember.user_id == learner.sub))
-        openvidu.handle_webhook(db, {"event": "participantJoined", "data": {
-            "roomId": private_meeting.external_meeting_id,
-            "participant": {"participantIdentity": member.provider_member_id},
-        }})
+        # only the interview's own student and trainer count; anyone else in the room is ignored
+        for identity, sid in ((learner.sub, "PA_learner"), (other.sub, "PA_other")):
+            livekit.handle_webhook(db, {"event": "participant_joined", "id": f"EV_{sid}",
+                                        "room": {"name": private_meeting.external_meeting_id},
+                                        "participant": {"identity": identity, "sid": sid}})
         db.commit()
         assert live.end_session(private_id, trainer, db)["attendance"]["present"] == 1
         assert db.scalar(select(SessionAttendance).where(SessionAttendance.session_id == private_id)) is None

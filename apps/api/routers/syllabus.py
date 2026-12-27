@@ -87,8 +87,7 @@ def trainer_syllabus(batch_id: str, user=Depends(TRAINER), db: Session = Depends
             "program_id": allocation.program_id if allocation else None,
             "group_count": group_count(db, allocation.program_id) if allocation else 0,
             "recordings": recordings, "provider": settings.LIVE_CLASS_ADAPTER,
-            "automatic_recording": bool(allocation and settings.LIVE_CLASS_ADAPTER == "openvidu"
-                                        and settings.OPENVIDU_CLASS_RECORDING),
+            "automatic_recording": False,           # recording starts only when the trainer presses Record (D5)
             "summary": {"modules": len(result["modules"]), "topics": len(topics), "completed": completed,
                         "published": sum(r["published"] for r in recordings),
                         "percent": round(100 * completed / len(topics)) if topics else 0}}
@@ -220,7 +219,7 @@ def manage_recording(recording_id: str, req: RecordingIn, user=Depends(TRAINER),
     recording = trainer_recording(db, trainer, recording_id, write=True)
     if not recording or (req.batch_id and recording.batch_id != req.batch_id):
         raise HTTPException(404, "Class recording not found")
-    provider = bool(recording.provider_recording_id)
+    provider = bool(recording.egress_id)         # a LiveKit class recording
     published = recording.status == "ready" and (not provider or recording.published_at is not None)
     recording.title, recording.description = req.title, req.description or None
     if req.publish is not None and req.publish != published:
@@ -253,9 +252,6 @@ def link_class_topic(session_id: str, req: ClassTopicIn, user=Depends(TRAINER), 
     if session.status == "Cancelled" or not topic_for_batch(db, session.batch_id, req.topic_id):
         raise HTTPException(422, "Choose a topic from this class's training program")
     session.syllabus_topic_id = req.topic_id
-    meeting = db.scalar(select(LiveMeeting).where(LiveMeeting.session_id == session_id))
-    if not meeting and session.scheduled_start > datetime.datetime.now():
-        session.record_class = settings.LIVE_CLASS_ADAPTER == "openvidu" and settings.OPENVIDU_CLASS_RECORDING
     record_audit(db, user, "syllabus.class_linked", "session", session.id, {"topic_id": req.topic_id})
     db.commit()
     return {"session_id": session.id}

@@ -57,12 +57,12 @@ function Syntax({ text }: { text: string }) {
             key={i}
             className={
               /^(#|\/\/)/.test(s)
-                ? "text-slate-500 italic"
+                ? "text-muted italic"
                 : /^["']/.test(s)
-                  ? "text-emerald-800"
+                  ? "text-success"
                   : /^\d/.test(s)
-                    ? "text-blue-700"
-                    : "text-violet-800 font-semibold"
+                    ? "text-[var(--tr-text)]"
+                    : "text-violet font-semibold"
             }
           >
             {s}
@@ -130,22 +130,22 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
     }
   }
   function cell(l?: Line, side?: Side) {
-    if (!l) return <div className="bg-slate-50" />;
+    if (!l) return <div className="bg-surface-2" />;
     const s = side || (l.kind === "remove" ? "old" : "new");
     const n = l[s];
     const current = target?.line === n && target?.side === s;
     const related = comments.filter((c) => c.line_number === n && c.side === s);
     const color = {
-      add: "bg-emerald-50 border-emerald-400",
-      remove: "bg-rose-50 border-rose-300",
-      context: "bg-white border-transparent",
-      hunk: "bg-blue-50 text-blue-800 border-transparent",
+      add: "bg-success-soft border-success-line",
+      remove: "bg-danger-soft border-danger-line",
+      context: "bg-surface border-transparent",
+      hunk: "bg-[var(--tr-soft)] text-[var(--tr-text)] border-transparent",
     }[l.kind];
     return (
       <div className={"min-w-0 border-l-2 " + color}>
         <div className="flex font-mono text-[12.5px] leading-6 group">
-          {!side && <span className="shrink-0 w-10 text-right text-slate-500 select-none">{l.old}</span>}
-          <span className="shrink-0 w-10 pr-2 text-right text-slate-500 select-none">{side ? n : l.new}</span>
+          {!side && <span className="shrink-0 w-10 text-right text-muted select-none">{l.old}</span>}
+          <span className="shrink-0 w-10 pr-2 text-right text-muted select-none">{side ? n : l.new}</span>
           {canComment && n != null ? (
             <button
               title="Add line comment"
@@ -170,13 +170,13 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
           </code>
         </div>
         {related.map((c) => (
-          <div key={c.id} className="bg-blue-50 border-y border-blue-100 px-4 py-2 text-[13px]">
+          <div key={c.id} className="bg-[var(--tr-soft)] border-y border-line px-4 py-2 text-[13px]">
             <strong>{c.author_name}</strong>
             <p className="whitespace-pre-wrap">{c.comment_text}</p>
           </div>
         ))}
         {current && (
-          <div className="bg-white p-3 space-y-2">
+          <div className="bg-surface p-3 space-y-2">
             <label>
               Comment on line {n}
               <textarea
@@ -213,13 +213,13 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
           <PanelLeft size={16} />
         </button>
         <strong className="flex-1 min-w-[110px] font-mono">{file.filename}</strong>
-        <div className="rounded-tile bg-slate-100 p-1 flex">
+        <div className="rounded-tile bg-surface-2 p-1 flex">
           {["Unified", "Side by side"].map((name, i) => (
             <button
               key={name}
               className={
                 "rounded-tile py-1.5 px-2 font-semibold " +
-                (split === !!i ? "text-brand bg-white shadow-card" : "text-slate-600")
+                (split === !!i ? "text-brand bg-surface shadow-card" : "text-ink-soft")
               }
               aria-pressed={split === !!i}
               onClick={() => {
@@ -268,15 +268,15 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
       )}
       <div className={collapsed ? "" : "grid lg:grid-cols-[minmax(160px,20%)_minmax(0,1fr)]"}>
         {!collapsed && (
-          <aside className="bg-slate-50 p-2 border-r border-line">
-            <p className="font-semibold text-slate-600 text-xs p-2">Changed files ({files.length})</p>
+          <aside className="bg-surface-2 p-2 border-r border-line">
+            <p className="font-semibold text-ink-soft text-xs p-2">Changed files ({files.length})</p>
             {files.map((f, i) => (
               <button
                 key={f.id}
                 aria-pressed={index === i}
                 className={
                   "w-full flex items-start gap-2 p-2 text-xs text-left rounded-tile " +
-                  (index === i ? "text-brand bg-blue-100/70 font-semibold" : "hover:bg-slate-100")
+                  (index === i ? "text-brand bg-[var(--tr-soft)] font-semibold" : "hover:bg-surface-2")
                 }
                 onClick={() => {
                   setIndex(i);
@@ -290,8 +290,8 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
                 <span>
                   {f.filename}
                   <span className="block mt-1">
-                    <span className="text-emerald-700">+{f.additions}</span>{" "}
-                    <span className="text-rose-700">−{f.deletions}</span>
+                    <span className="text-success">+{f.additions}</span>{" "}
+                    <span className="text-danger">−{f.deletions}</span>
                   </span>
                 </span>
               </button>
@@ -300,7 +300,7 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
         )}
         <div data-testid="code-diff" className="min-w-0">
           {split && (
-            <div className="grid grid-cols-2 bg-slate-50 text-center py-2 text-xs font-semibold">
+            <div className="grid grid-cols-2 bg-surface-2 text-center py-2 text-xs font-semibold">
               <span>Before</span>
               <span>After</span>
             </div>
@@ -310,7 +310,7 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
           ) : (
             rows.map(({ left, right }, i) =>
               split && left?.kind !== "hunk" ? (
-                <div key={i} className="grid grid-cols-2 divide-x divide-slate-200">
+                <div key={i} className="grid grid-cols-2 divide-x divide-line">
                   {cell(left, "old")}
                   {cell(right, "new")}
                 </div>
@@ -326,7 +326,7 @@ export default function Diff({ data, refresh }: { data: Detail; refresh?: () => 
   return full ? (
     <dialog
       ref={ref}
-      className="m-0 h-dvh max-h-none w-screen max-w-none bg-white overscroll-contain"
+      className="m-0 h-dvh max-h-none w-screen max-w-none bg-surface overscroll-contain"
       aria-label="Full screen diff"
       onCancel={() => setFull(false)}
     >

@@ -56,3 +56,26 @@ def test_nightly_readiness_is_scheduled_and_its_handler_is_loaded():
     assert nightly["schedule"].hour == {1} and nightly["schedule"].minute == {30}     # 01:30 Asia/Kolkata
     outbox._load_handlers()
     assert "at_risk.parent_call" in outbox._HANDLERS                                  # held parent calls reach a worker
+
+
+def test_kicked_event_runs_alone_and_the_live_sweep_is_scheduled():
+    from irep_workers.celery_app import app, dispatch_outbox_one, live_finalize_due
+
+    assert "irep.outbox.dispatch_one" in app.tasks
+    assert app.conf.beat_schedule["live-finalize-due"] == {"task": "irep.live.finalize_due", "schedule": 60.0}
+    kicked, other = _pending_event(), _pending_event()
+    assert dispatch_outbox_one.run(kicked) == "done"
+    assert _status(kicked) == "done" and _status(other) == "pending"
+    assert dispatch_outbox_one.run(kicked) is None          # a repeated kick changes nothing
+    assert set(live_finalize_due.run()) == {"finalized", "rooms_closed"}
+
+
+def test_recording_sweeps_are_scheduled_and_run():
+    from celery.schedules import crontab
+    from irep_workers.celery_app import app, recording_expire, recording_sweep_stuck
+
+    assert app.conf.beat_schedule["recording-sweep-stuck"] == {"task": "irep.recording.sweep_stuck", "schedule": 300.0}
+    nightly = app.conf.beat_schedule["recording-expire"]
+    assert nightly["task"] == "irep.recording.expire" and nightly["schedule"] == crontab(hour=2, minute=15)
+    assert set(recording_sweep_stuck.run()) == {"changed"}
+    assert set(recording_expire.run()) == {"expired"}

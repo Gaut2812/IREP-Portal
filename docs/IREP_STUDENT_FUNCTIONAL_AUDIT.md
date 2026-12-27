@@ -1,5 +1,7 @@
 # IREP Student Portal functional audit
 
+> **Note (2026-12-27):** OpenVidu was removed from the portal on 2026-12-26. Live classes and interview rooms run on LiveKit (`docs/deploy/LIVEKIT.md`). OpenVidu results below are kept as the record of that day's testing.
+
 19 December 2026 · Existing Next.js and FastAPI application · Local isolated SQLite
 
 **Release assessment — hold production sign-off.** The local portal supports learning, evaluation and consent workflows. Real grading, compute, media, delivery and AI remain release gates. The follow-up integration run confirmed a refreshed readiness snapshot in all six authorized role views. The event-to-score conversion for several learning activities still needs a documented rule.

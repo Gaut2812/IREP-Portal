@@ -212,3 +212,28 @@ def test_guards():
     assert client.get(f"/api/v1/live/{SESSION}", headers=_token("usr_meena_01", "trainer", name="Meena S")).status_code == 404
     assert client.get(f"/api/v1/live/{SESSION}", headers=_token("usr_ramesh_01", "parent")).status_code == 403
     assert client.get(f"/api/v1/live/{SESSION}", headers=_token("usr_priya_01", "student", college_id="col_other_999")).status_code == 404
+
+
+@pytest.mark.link("L04")
+def test_two_votes_at_the_same_moment_answer_409_not_500(fresh_room):
+    """Plan v1.2 PR 3 load test: two tabs of one student vote together; both pass the "already voted?" check,
+    the second insert breaks the unique constraint. It must answer like any repeat vote."""
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session as OrmSession
+
+    state = {"raced": False}
+
+    def other_tab_votes_first(session, flush_context, instances):
+        if state["raced"] or not any(isinstance(o, LivePollVote) for o in session.new):
+            return
+        state["raced"] = True
+        session.add(LivePollVote(id="pv_race_other_tab", college_id="col_demo_001", poll_id="poll_rag_notes",
+                                 user_id="usr_priya_01", option_key="a"))
+
+    event.listen(OrmSession, "before_flush", other_tab_votes_first)
+    try:
+        r = client.post(f"/api/v1/live/{SESSION}/poll/vote", json={"option": "b"}, headers=PRIYA)
+    finally:
+        event.remove(OrmSession, "before_flush", other_tab_votes_first)
+    assert state["raced"]
+    assert r.status_code == 409 and r.json()["detail"] == "You have already voted"

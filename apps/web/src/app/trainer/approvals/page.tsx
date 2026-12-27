@@ -31,14 +31,14 @@ import {
   type Item,
   type State,
 } from "@/components/StudentRequests";
-import { workspace, panel, field, primary, secondary, tabStyle } from "@/components/workspaceStyles";
+import { workspace, panel, field, primary, secondary, tabStyle } from "@/components/trainer/workspaceStyles";
 import { Drawer } from "./Drawer";
 
 const metrics = [
-  ["all", "Total Requests", ListChecks, "bg-blue-50 text-brand"],
-  ["pending", "Pending Requests", Clock3, "bg-amber-50 text-amber-700"],
-  ["approved", "Approved Requests", CircleCheck, "bg-green-50 text-green-700"],
-  ["denied", "Rejected Requests", CircleX, "bg-red-50 text-red-700"],
+  ["all", "Total Requests", ListChecks, "bg-[var(--tr-soft)] text-brand"],
+  ["pending", "Pending Requests", Clock3, "bg-warning-soft text-warning"],
+  ["approved", "Approved Requests", CircleCheck, "bg-success-soft text-success"],
+  ["denied", "Rejected Requests", CircleX, "bg-danger-soft text-danger"],
 ] as const;
 const tabs = { all: "All Requests", ...states };
 const size = 10;
@@ -170,16 +170,16 @@ function Dashboard() {
             onClick={() => reset(key)}
             className={
               panel +
-              " flex items-center gap-3 p-3 sm:p-4 text-left hover:border-brand " +
-              (key === tab ? "ring-1 ring-brand" : "")
+              " tr-focus flex items-center gap-3 p-4 text-left transition-shadow sm:p-5 hover:shadow-[0_0_0_2px_var(--tr-400),var(--shadow-card)] " +
+              (key === tab ? "shadow-[0_0_0_2px_var(--tr-600),var(--shadow-card)]" : "")
             }
           >
-            <span className={"flex size-10 rounded-card items-center justify-center shrink-0 " + color}>
+            <span className={"flex size-11 rounded-full items-center justify-center shrink-0 " + color}>
               <Icon size={21} />
             </span>
             <span>
-              <span className="block text-slate-600 text-xs sm:text-[13px] font-medium">{name}</span>
-              <strong className="block text-2xl tabular-nums" data-testid={"count-" + key}>
+              <span className="block text-muted text-label font-medium">{name}</span>
+              <strong className="block text-[28px] font-semibold leading-tight tracking-[-0.03em] tabular-nums" data-testid={"count-" + key}>
                 {items ? count(key) : "—"}
               </strong>
             </span>
@@ -208,7 +208,7 @@ function Dashboard() {
         </div>
         <div className="p-4 sm:px-5 flex flex-wrap gap-2 items-center">
           <label className="relative flex-1 min-w-[min(100%,225px)]">
-            <Search className="absolute left-3 top-2.5 text-slate-400" size={17} />
+            <Search className="absolute left-3 top-2.5 text-subtle" size={17} />
             <input
               type="search"
               className={field + " pl-9"}
@@ -308,18 +308,18 @@ function Dashboard() {
                   <CheckCheck size={29} />
                 </span>
                 <h2 className="text-xl font-semibold mt-3">You&apos;re all caught up!</h2>
-                <p className="mb-4 mt-1 text-slate-600">There are no student requests awaiting your review.</p>
+                <p className="mb-4 mt-1 text-ink-soft">There are no student requests awaiting your review.</p>
                 {tab !== "decided" && (
                   <button className={primary} onClick={() => reset("decided")}>
                     <History size={16} />
                     View Request History
                   </button>
                 )}
-                {!all.length && <p className="text-slate-500 mt-3">No requests have been submitted yet.</p>}
+                {!all.length && <p className="text-muted mt-3">No requests have been submitted yet.</p>}
               </>
             ) : (
               <>
-                <Inbox className="mx-auto text-slate-400 mb-2" />
+                <Inbox className="mx-auto text-subtle mb-2" />
                 <h2 className="font-semibold mb-2">
                   {tab === "decided" && !active ? "No decisions yet" : "No matching requests"}
                 </h2>
@@ -333,7 +333,7 @@ function Dashboard() {
           <>
             <div className="overflow-x-auto">
               <table className="w-full text-left max-lg:block">
-                <thead className="max-lg:hidden bg-slate-50 text-slate-600 text-xs border-y border-line">
+                <thead className="max-lg:hidden bg-surface-2 text-ink-soft text-xs border-y border-line">
                   <tr>
                     {[
                       "Request ID",
@@ -355,20 +355,20 @@ function Dashboard() {
                     <tr
                       key={it.type + it.id}
                       data-testid={"approval-" + it.type}
-                      className="hover:bg-blue-50/40 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2 max-lg:p-4 lg:[&>td]:px-2.5 lg:[&>td]:py-4"
+                      className="hover:bg-surface-2 max-lg:grid max-lg:grid-cols-2 max-lg:gap-2 max-lg:p-4 lg:[&>td]:px-2.5 lg:[&>td]:py-4"
                     >
-                      <td className="text-xs font-mono text-slate-600 lg:pl-5! max-lg:col-span-2 lg:w-32 lg:max-w-32">
+                      <td className="text-xs font-mono text-ink-soft lg:pl-5! max-lg:col-span-2 lg:w-32 lg:max-w-32">
                         {it.id}
                       </td>
                       <td>
                         <Person item={it} />
                       </td>
-                      <td className="text-slate-600">{it.batch}</td>
+                      <td className="text-ink-soft">{it.batch}</td>
                       <td className="max-lg:col-span-2 lg:min-w-40">
                         <Category kind={it.type} />
-                        <p className="text-xs text-slate-500 mt-1">{summary(it)}</p>
+                        <p className="text-xs text-muted mt-1">{summary(it)}</p>
                       </td>
-                      <td className="text-slate-600 lg:min-w-28">{stamp(it.requested_at)}</td>
+                      <td className="text-ink-soft lg:min-w-28">{stamp(it.requested_at)}</td>
                       <td>
                         <Status value={it.status} />
                       </td>
@@ -380,7 +380,7 @@ function Dashboard() {
                 </tbody>
               </table>
             </div>
-            <footer className="flex flex-wrap justify-between items-center gap-3 p-4 border-t border-line text-slate-600">
+            <footer className="flex flex-wrap justify-between items-center gap-3 p-4 border-t border-line text-ink-soft">
               <span>
                 {start + 1}–{Math.min(start + size, rows.length)} of {rows.length} requests
               </span>

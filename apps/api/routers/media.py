@@ -9,27 +9,10 @@ from sqlalchemy.orm import Session
 from core.config import settings
 from core.database import get_db
 from models.schema import Recording, Student, User
-from services import provider_recordings
 from services.live_sessions import verify_signed
 from services.storage import get_storage
 
 router = APIRouter(tags=["Media"])
-
-
-@router.get("/protected-recording/{recording_id}/{student_id}")
-def get_protected_recording(
-    recording_id: str, student_id: str, exp: int, sig: str,
-    byte_range: str | None = Header(default=None, alias="Range"), db: Session = Depends(get_db),
-):
-    if not verify_signed(provider_recordings.playback_key(recording_id, student_id), exp, sig):
-        raise HTTPException(403, "Link expired or invalid")
-    student = db.get(Student, student_id)
-    account = db.get(User, student.user_id) if student else None
-    recording = db.get(Recording, recording_id)
-    if (not account or not account.is_active or account.role != "student" or account.college_id != student.college_id
-            or not provider_recordings.can_play(db, recording, student)):
-        raise HTTPException(404, "Recording not found")
-    return provider_recordings.stream(recording, byte_range)
 
 
 @router.get("/trainer-replay/{recording_id}/{trainer_id}")
@@ -47,8 +30,12 @@ def trainer_replay(recording_id: str, trainer_id: str, exp: int, sig: str,
     rec = trainer_recording(db, trainer, recording_id)
     if not rec or rec.status not in ("ready", "unpublished"):
         raise HTTPException(404, "Recording unavailable")
-    if rec.provider_recording_id:
-        return provider_recordings.stream(rec, byte_range)
+    if rec.storage == "s3":                  # a LiveKit recording in the bucket: a 15-minute signed link
+        from services.recording import signed_link
+        url = signed_link(rec)
+        if not url:
+            raise HTTPException(404, "Recording unavailable")
+        return RedirectResponse(url, status_code=302)
     if not rec.storage_key.startswith("recordings/"):
         raise HTTPException(404, "Recording unavailable")
     return _serve_media(rec.storage_key, preview=True)

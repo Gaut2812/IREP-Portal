@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
 import { fetchApi } from "@/lib/api";
 import { useProfilePhoto } from "@/lib/useProfilePhoto";
+import { TrainerShell } from "@/components/trainer/TrainerShell";
 import { KeyRound, Settings,
   LifeBuoy,
   LayoutDashboard, BookOpen, Code2, FileCheck2, Cpu,
@@ -264,6 +265,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children, pageTitle = "Dashb
       </div>}
     </>
   );
+
+  // The trainer portal uses the Fernly design (components/trainer/TrainerShell.tsx); full-height
+  // lab workspaces keep this shell's icon rail.
+  if (role === "trainer" && !workspace) {
+    return (
+      <TrainerShell pageTitle={pageTitle} pageSubtitle={pageSubtitle} pageActions={pageActions} header={header} titleInTopBar={titleInTopBar}>
+        {children}
+      </TrainerShell>
+    );
+  }
 
   return (
     <div className="irep-app-shell fixed inset-0 flex bg-canvas overflow-hidden">

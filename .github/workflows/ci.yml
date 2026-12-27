@@ -232,10 +232,15 @@ jobs:
       - run: pip install pytest pyyaml
       - name: Build Caddy with the rate-limit module
         run: docker build -q -f infra/prod/caddy.Dockerfile -t irep-caddy:test infra/prod
-      - name: backup.sh / restore.sh with real age; Caddy per-IP limits live; Compose checks
+      - name: Build Caddy with the layer-4 module (LiveKit media server)
+        run: docker build -q -t irep-caddy-l4:test infra/livekit/prod/caddy
+      - name: backup.sh / restore.sh with real age; Caddy per-IP limits live; Compose checks; media server templates
         env:
           CADDY_IT: "1"
-        run: python -m pytest infra/prod/tests -q -p no:cacheprovider
+          LIVEKIT_CADDY_IT: "1"
+        run: |
+          (cd infra/livekit/prod && docker compose --profile recording config --quiet)
+          python -m pytest infra/prod/tests infra/livekit/prod/tests -q -p no:cacheprovider
 
   link-gate:
     name: Link gate (docs/INTERCONNECT.md)

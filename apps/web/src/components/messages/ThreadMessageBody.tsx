@@ -54,10 +54,10 @@ export function ThreadMessageBody({ m, text, meta, onChanged }: {
       {editing ? (
         <form onSubmit={save} className="flex flex-col gap-1.5" data-testid="dm-edit-form">
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} maxLength={4000} aria-label={t("discussions.edit")} autoFocus
-            data-testid="dm-edit-input" className="w-full px-2 py-1 rounded-tile text-xs text-ink bg-white border border-line" />
+            data-testid="dm-edit-input" className="w-full px-2 py-1 rounded-tile text-xs text-ink bg-surface border border-line" />
           <div className="flex justify-end gap-1.5">
             <button type="button" onClick={() => setEditing(false)} className="px-2 py-1 rounded-tile text-caption font-semibold bg-white/20">{t("discussions.cancel_edit")}</button>
-            <button type="submit" data-testid="dm-edit-save" className="px-2 py-1 rounded-tile text-caption font-semibold bg-white text-brand">{t("discussions.edit")}</button>
+            <button type="submit" data-testid="dm-edit-save" className="px-2 py-1 rounded-tile text-caption font-semibold bg-surface text-brand">{t("discussions.edit")}</button>
           </div>
           {error && <p className="text-caption" role="alert">{error}</p>}
         </form>

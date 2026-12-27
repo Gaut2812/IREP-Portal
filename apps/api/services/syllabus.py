@@ -56,7 +56,7 @@ def syllabus(db: Session, allocation: ProgramBatch, *, student_id: str | None = 
     ).all()
     recordings = db.scalars(select(Recording).where(
         Recording.batch_id == allocation.batch_id, Recording.college_id == owner,
-        Recording.session_id.in_([row.id for row, _ in sessions]), Recording.provider_recording_id.is_not(None))
+        Recording.session_id.in_([row.id for row, _ in sessions]), Recording.egress_id.is_not(None))
         .order_by(Recording.created_at, Recording.id))
     by_session = {}
     for recording in recordings:
@@ -98,7 +98,7 @@ def academic_recordings(db, student):
         RecordingView, (RecordingView.recording_id == Recording.id) & (RecordingView.student_id == student.id)
     ).outerjoin(SessionItem, SessionItem.id == Recording.session_id).where(
         Recording.batch_id == student.batch_id, Recording.college_id == student.college_id,
-        Recording.provider_recording_id.is_(None), Recording.status == "ready",
+        Recording.egress_id.is_(None), Recording.status == "ready",
         (Recording.session_id.is_(None) | (
             (SessionItem.batch_id == student.batch_id) & (SessionItem.college_id == student.college_id)
             & SessionItem.interview_id.is_(None) & (SessionItem.status != "Cancelled")
@@ -123,7 +123,7 @@ def group_recordings(db, batch, allocation, modules):
     # Older academic replays were released as soon as they became ready.
     rows = db.execute(select(Recording, SessionItem).outerjoin(SessionItem, Recording.session_id == SessionItem.id)
                       .where(Recording.batch_id == batch.id, Recording.college_id == batch.college_id,
-                             Recording.provider_recording_id.is_(None),
+                             Recording.egress_id.is_(None),
                              (Recording.session_id.is_(None) | (
                                  (SessionItem.batch_id == batch.id) & (SessionItem.college_id == batch.college_id)
                                  & SessionItem.interview_id.is_(None) & (SessionItem.status != "Cancelled"))))
@@ -151,7 +151,7 @@ def trainer_recording(db, trainer, recording_id, *, write=False):
     if rec.session_id and (not session or session.interview_id or session.status == "Cancelled"
                            or session.batch_id != rec.batch_id or session.college_id != rec.college_id):
         return None
-    if rec.provider_recording_id:
+    if rec.egress_id:                       # a LiveKit class recording: linked to a syllabus topic
         return rec if session and session.syllabus_topic_id and topic_for_batch(
             db, rec.batch_id, session.syllabus_topic_id) else None
     return rec if not db.get(ProgramBatch, rec.batch_id) else None

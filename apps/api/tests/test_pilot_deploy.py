@@ -36,7 +36,7 @@ def _prod(**over):
         STUDY_BUDDY_ADAPTER="fake", LIVE_CLASS_ADAPTER="teams", GRAPH_TENANT_ID="t", GRAPH_CLIENT_ID="c",
         GRAPH_CLIENT_SECRET="s", NOTIFY_ADAPTER="live", SMTP_HOST="smtp.example.in", SMTP_FROM="no-reply@example.in",
         SMS_PROVIDER="off", PARENT_OTP_CHANNEL="email", STORAGE_ADAPTER="local", OUTBOX_RUNNER="celery",
-        AV_ADAPTER="clamd",
+        AV_ADAPTER="clamd", REALTIME_ADAPTER="valkey", REALTIME_URL="redis://:x@valkey:6379/2",
     )
     good.update(over)
     return settings.model_copy(update=good)
@@ -57,7 +57,8 @@ def test_development_defaults_are_refused_in_production():
            "GITHUB_WEBHOOK_SECRET": "dev_github_webhook_secret"}      # same on SQLite and the PostgreSQL CI job
     found = "\n".join(problems(settings.model_copy(update=dev)))
     for needle in ("AUTH_PROVIDER must be keycloak", "JWT_SECRET_KEY", "PUBLIC_BASE_URL", "PostgreSQL",
-                   "NOTIFY_ADAPTER must be live", "SMTP_HOST", "OUTBOX_RUNNER", "GITHUB_WEBHOOK_SECRET"):
+                   "NOTIFY_ADAPTER must be live", "SMTP_HOST", "OUTBOX_RUNNER", "GITHUB_WEBHOOK_SECRET",
+                   "REALTIME_ADAPTER must be valkey"):
         assert needle in found, needle
 
 
@@ -69,7 +70,7 @@ def test_development_defaults_are_refused_in_production():
     ({"PARENT_OTP_CHANNEL": "sms"}, "PARENT_OTP_CHANNEL=sms needs SMS_PROVIDER=fast2sms or msg91"),
     ({"STORAGE_ADAPTER": "s3"}, "STORAGE_ADAPTER must be local"),
     ({"GRAPH_CLIENT_SECRET": ""}, "LIVE_CLASS_ADAPTER=teams needs"),
-    ({"LIVE_CLASS_ADAPTER": "fake"}, "LIVE_CLASS_ADAPTER must be teams"),
+    ({"LIVE_CLASS_ADAPTER": "fake"}, "LIVE_CLASS_ADAPTER must be livekit"),
     ({"KEYCLOAK_URL": "http://id.example.in"}, "KEYCLOAK_URL must be the https"),
     ({"ALLOW_DEMO_ADAPTERS": "judge0,study_buddy", "LAB_ADAPTER": "jupyterhub", "JUPYTERHUB_URL": "http://hub:8000",
       "JUPYTERHUB_API_TOKEN": "t"}, "FORGE_ADAPTER must be forgejo"),

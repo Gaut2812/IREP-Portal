@@ -2270,6 +2270,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/live/{session_id}/recording/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Recording
+         * @description Record this class (plan v1.2 PR 6): only when the trainer asks (D5), on LiveKit, with room in the college's
+         *     storage (L36). The recorder is started through the outbox after commit; the REC badge follows its report.
+         */
+        post: operations["start_recording_api_v1_live__session_id__recording_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live/{session_id}/recording/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Recording */
+        post: operations["stop_recording_api_v1_live__session_id__recording_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trainer/recordings/{recording_id}/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trainer Recording Url
+         * @description A 15-minute link to a recording of one of the trainer's own classes.
+         */
+        get: operations["trainer_recording_url_api_v1_trainer_recordings__recording_id__url_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trainer/live/sessions": {
         parameters: {
             query?: never;
@@ -2519,26 +2577,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/webhooks/openvidu": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Openvidu Webhook
-         * @description OpenVidu Meet callbacks: x-signature = HMAC-SHA256('<x-timestamp>.<raw body>') keyed with the API key.
-         */
-        post: operations["openvidu_webhook_api_v1_webhooks_openvidu_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/webhooks/bbb": {
         parameters: {
             query?: never;
@@ -2716,23 +2754,6 @@ export interface paths {
          *     for ended ones (the Celery beat runs the same for every college).
          */
         post: operations["trigger_teams_sync_api_v1_admin_jobs_teams_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/protected-recording/{recording_id}/{student_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Protected Recording */
-        get: operations["get_protected_recording_protected_recording__recording_id___student_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -16635,6 +16656,105 @@ export interface operations {
             };
         };
     };
+    start_recording_api_v1_live__session_id__recording_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Role"?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_recording_api_v1_live__session_id__recording_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Role"?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trainer_recording_url_api_v1_trainer_recordings__recording_id__url_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-Role"?: string | null;
+            };
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trainer_live_sessions_api_v1_trainer_live_sessions_get: {
         parameters: {
             query?: {
@@ -16704,9 +16824,7 @@ export interface operations {
     };
     join_session_api_v1_sessions__session_id__join_post: {
         parameters: {
-            query?: {
-                recording_consent?: boolean;
-            };
+            query?: never;
             header?: {
                 "X-Demo-Role"?: string | null;
             };
@@ -17121,38 +17239,6 @@ export interface operations {
             };
         };
     };
-    openvidu_webhook_api_v1_webhooks_openvidu_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-timestamp"?: string | null;
-                "x-signature"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     bbb_webhook_api_v1_webhooks_bbb_post: {
         parameters: {
             query?: never;
@@ -17483,43 +17569,6 @@ export interface operations {
                 "X-Demo-Role"?: string | null;
             };
             path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_protected_recording_protected_recording__recording_id___student_id__get: {
-        parameters: {
-            query: {
-                exp: number;
-                sig: string;
-            };
-            header?: {
-                Range?: string | null;
-            };
-            path: {
-                recording_id: string;
-                student_id: string;
-            };
             cookie?: never;
         };
         requestBody?: never;

@@ -1,5 +1,7 @@
 # IREP Virtual Lab: functionality report
 
+> **Note (2026-12-27):** OpenVidu was removed from the portal on 2026-12-26. Live classes and interview rooms run on LiveKit (`docs/deploy/LIVEKIT.md`). OpenVidu results below are kept as the record of that day's testing.
+
 23 December 2026. Tested on one Windows 11 development computer (16 GB RAM, Docker Desktop with 12 CPUs and 8 GB, NVIDIA RTX 3050 6 GB).
 
 The lab screens changed on 25 December 2026. See [domain-specific interfaces](VIRTUAL_LAB_DOMAIN_SPECIFIC_IMPLEMENTATION.md). This report still describes the execution services.

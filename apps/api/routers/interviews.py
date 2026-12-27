@@ -16,8 +16,8 @@ from core.tenant import get_student_for_user, get_trainer_for_user
 from models.schema import (Batch, DriveRound, Event, Interview, InterviewBooking, InterviewComment, InterviewRubricScore,
                            InterviewSlot, MockDrive, Student, Trainer, User)
 from services.interviews import (ROUND_LABEL, SCALE_HELP, build_student_interviews, book_slot, cancel_booking, criterion_help, rubric_config,
-                                 interview_recording, recording_url, evaluation, check_schedule)
-from services import interview_rooms, provider_recordings, readiness
+                                 recording_url, evaluation, check_schedule)
+from services import interview_rooms, readiness
 from services.cohort_naming import group_label
 from services.training_scope import assigned_batches, batch_students
 from services.notifications import notify_user
@@ -107,13 +107,10 @@ def get_recording(interview_id: str, current_user: TokenPayload = Depends(requir
     iv = db.execute(select(Interview).filter_by(id=interview_id, student_id=student.id)).scalar_one_or_none()
     if not iv or not iv.submitted_at:
         raise HTTPException(status_code=404, detail="Interview not found")
+    # only a recording the trainer uploaded; interview rooms are not recorded
     if iv.recording_key and not interview_rooms.meeting_for(db, iv):
         return {"url": recording_url(iv), "duration_min": iv.duration_min}
-    recording = interview_recording(db, iv)
-    if not provider_recordings.can_play(db, recording, student):
-        raise HTTPException(status_code=404, detail="No recording for this interview")
-    expires = datetime.datetime.now() + datetime.timedelta(minutes=15)
-    return {"url": provider_recordings.playback_url(recording, student, expires), "duration_min": recording.duration_min}
+    raise HTTPException(status_code=404, detail="No recording for this interview")
 
 
 @router.post("/interviews/{interview_id}/room")
@@ -133,7 +130,7 @@ def create_slot(req: SlotCreate, current_user: TokenPayload = Depends(require_ro
         raise HTTPException(status_code=422, detail="round_type must be technical, hr or ai_coding")
     if req.starts_at.tzinfo is not None or req.starts_at <= datetime.datetime.now():
         raise HTTPException(422, "Choose a future time in the timetable timezone")
-    if req.allow_recording and (settings.LIVE_CLASS_ADAPTER != "openvidu" or not settings.OPENVIDU_INTERVIEW_RECORDING):
+    if req.allow_recording:
         raise HTTPException(422, "Interview recording is disabled by the video policy")
     assigned = assigned_batches(trainer)
     learner = None
@@ -238,13 +235,12 @@ def trainer_interviews(lang: str = "en", current_user: TokenPayload = Depends(TR
 
     def iv_row(i: Interview) -> dict:
         meeting = interview_rooms.meeting_for(db, i)
-        recording = interview_recording(db, i, ready_only=False) if meeting else None
         state = interview_rooms.lifecycle(i, meeting, now)
         booking = db.scalar(select(InterviewBooking.id).where(InterviewBooking.interview_id == i.id))
         return {"id": i.id, "student_id": i.student_id, "student": names.get(i.student_id, "Student"), "round_number": i.round_number,
                 "round_type": i.round_type, "round_label": _round_label(i.round_type, lang), "scheduled_at": i.scheduled_at.isoformat(),
                 "duration_min": i.duration_min, "overall": i.overall_score, "has_recording": bool(i.recording_key and not meeting),
-                "has_private_room": meeting is not None, "recording_status": recording.status if recording else None,
+                "has_private_room": meeting is not None, "recording_status": None,
                 "status": state, "can_start": bool(booking and state in ("Booked", "In Progress") and interview_rooms.join_window(i, now)),
                 "can_evaluate": i.submitted_at is None and i.status != "no_show" and (
                     state == "Evaluation Pending" or (i.scheduled_at <= now and not meeting)),
@@ -257,7 +253,7 @@ def trainer_interviews(lang: str = "en", current_user: TokenPayload = Depends(TR
                    "criteria": [{"key": c["key"], "label": c["label_ta"] if lang == "ta" else c["label_en"], "help": criterion_help(c, lang)}
                                 for c in cfg.criteria]},
         "batches": [{"id": b.id, "name": group_label(b)} for b in db.scalars(assigned_batches(trainer))],
-        "recording_enabled": settings.LIVE_CLASS_ADAPTER == "openvidu" and settings.OPENVIDU_INTERVIEW_RECORDING,
+        "recording_enabled": False,                  # interview rooms are not recorded
         "slots": [{"id": sl.id, "starts_at": sl.starts_at.isoformat(), "duration_min": sl.duration_min, "round_type": sl.round_type,
                    "round_label": _round_label(sl.round_type, lang), "batch_id": sl.batch_id,
                    "booked_by": names.get(bookings[sl.id].student_id) if sl.id in bookings else None,

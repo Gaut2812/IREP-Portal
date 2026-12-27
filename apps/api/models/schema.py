@@ -123,7 +123,6 @@ class SessionItem(TenantModel):
         ForeignKey("syllabus_topics.id", name="fk_session_syllabus_topic"), index=True)
     interview_id: Mapped[Optional[str]] = mapped_column(
         ForeignKey("interviews.id", name="fk_session_interview"), unique=True, index=True)
-    record_class: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 class SessionAttendance(TenantModel):
     __tablename__ = "session_attendance"
@@ -1399,6 +1398,7 @@ class SupportMessage(TenantModel):
 
 class Recording(TenantModel):
     __tablename__ = "recordings"
+    __table_args__ = (UniqueConstraint("egress_id", name="uq_recordings_egress_id"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("sessions.id"), nullable=True, index=True)
@@ -1410,9 +1410,15 @@ class Recording(TenantModel):
     has_transcript: Mapped[bool] = mapped_column(Boolean, default=False)
     has_summary: Mapped[bool] = mapped_column(Boolean, default=False)
     recorded_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="ready")           # processing, ready, over_quota
+    # starting, recording, processing, ready, failed, over_quota, expired (live recordings: services/recording.py)
+    status: Mapped[str] = mapped_column(String(16), default="ready")
     size_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # counts against the MoU storage_gb (L36)
-    provider_recording_id: Mapped[Optional[str]] = mapped_column(String(255), unique=True, index=True)
+    egress_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # LiveKit Egress id (unique)
+    storage: Mapped[str] = mapped_column(String(8), default="local", server_default="local")   # local | s3
+    started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
+    started_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)   # users.id of the trainer
+    error: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    expires_on: Mapped[Optional[datetime.date]] = mapped_column(Date, nullable=True)   # RECORDING_RETENTION_DAYS (D6)
     description: Mapped[Optional[str]] = mapped_column(Text)
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer)
     published_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime)
@@ -1450,11 +1456,11 @@ class LiveMeeting(TenantModel):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(64), ForeignKey("sessions.id"), unique=True, index=True)
-    provider: Mapped[str] = mapped_column(String(16), default="fake")            # fake, bbb, teams, livekit, openvidu
+    provider: Mapped[str] = mapped_column(String(16), default="fake")            # fake, bbb, teams, livekit
     external_meeting_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     started_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
     ended_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime, nullable=True)
-    is_recording: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_recording: Mapped[bool] = mapped_column(Boolean, default=False)    # only the recorder's status turns it on
     sharing_user_name: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     shared_file: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     shared_source: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
@@ -1472,6 +1478,8 @@ class LiveMeeting(TenantModel):
     unmatched_attendees: Mapped[list] = mapped_column(JSON, default=list)   # Teams names the trainer must confirm
     # LiveKit: users.id of students the trainer allowed to share their screen in this class
     share_grants: Mapped[list] = mapped_column(JSON, default=list)
+    # LiveKit: users.id the trainer removed from this class; join refuses them until "Let back in"
+    removed_user_ids: Mapped[list] = mapped_column(JSON, default=list)
 
 
 class JoinEvent(TenantModel):
@@ -1482,24 +1490,11 @@ class JoinEvent(TenantModel):
     user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id"), index=True)
     event: Mapped[str] = mapped_column(String(16), nullable=False)               # joined, left
     at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, index=True)
-    source: Mapped[str] = mapped_column(String(16), default="portal")            # portal, webhook, click, teams, livekit, openvidu
+    source: Mapped[str] = mapped_column(String(16), default="portal")            # portal, webhook, click, teams, livekit
     external_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # provider webhook id (LiveKit retries)
+    participant_sid: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # LiveKit connection: join/leave pair per sid
 
     __table_args__ = (UniqueConstraint("external_id", name="uq_join_events_external_id"),)
-
-
-class LiveMeetingMember(TenantModel):
-    """OpenVidu Meet: one room member per person per class. The member's personal link (fixed name, own secret) is
-    fetched from OpenVidu at each join and never stored; webhooks name the member (participantIdentity == member id)."""
-    __tablename__ = "live_meeting_members"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    meeting_id: Mapped[str] = mapped_column(String(64), ForeignKey("live_meetings.id", name="fk_live_meeting_members_meeting_id_live_meetings"), index=True)
-    user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", name="fk_live_meeting_members_user_id_users"), index=True)
-    provider_member_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
-    role: Mapped[str] = mapped_column(String(16), nullable=False)          # moderator (trainer) or speaker (student)
-
-    __table_args__ = (UniqueConstraint("meeting_id", "user_id", name="uq_live_meeting_members_meeting_user"),)
 
 
 class LivePoll(TenantModel):

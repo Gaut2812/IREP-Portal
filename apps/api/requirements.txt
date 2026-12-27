@@ -12,4 +12,4 @@ pytest==9.2.0
 alembic==1.20.1
 psycopg2-binary==2.9.13
 PyYAML==6.0.3
-boto3==1.45.7
+boto3==1.45.7                  # live-class recordings in an S3-compatible bucket (services/storage.S3Storage)

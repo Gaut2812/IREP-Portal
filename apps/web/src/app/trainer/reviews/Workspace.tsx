@@ -141,7 +141,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
         </p>
       )}
       {message && (
-        <p className="font-semibold text-teal-800" role="status">
+        <p className="font-semibold text-[var(--tr-text)]" role="status">
           {message}
         </p>
       )}
@@ -151,7 +151,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
           <header className={panel + " p-4 sm:p-5 space-y-3"}>
             <div className="flex flex-wrap gap-3 items-center">
               <div className="flex-1 min-w-[55%]">
-                <div className="flex flex-wrap items-center gap-2 mb-1 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center gap-2 mb-1 text-xs text-ink-soft">
                   <GitPullRequest size={16} className="text-brand" />
                   <strong>{current.pr_number}</strong> · {origins[current.origin]} <Badge state={current.status} />
                 </div>
@@ -170,7 +170,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
                 </div>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ink-soft">
               <strong className="text-ink">{current.author_name}</strong>
               <span>{current.group}</span>
               <span>
@@ -186,9 +186,9 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
               {current.source_branch ? (
                 <>
                   <GitBranch size={15} />
-                  <code className="bg-blue-50 rounded px-2 py-1 text-brand">{current.source_branch}</code>
+                  <code className="bg-[var(--tr-soft)] rounded px-2 py-1 text-brand">{current.source_branch}</code>
                   <ArrowRight size={14} />
-                  <code className="rounded px-2 py-1 bg-slate-100">{current.target_branch}</code>
+                  <code className="rounded px-2 py-1 bg-surface-2">{current.target_branch}</code>
                 </>
               ) : (
                 <span>Direct code submission</span>
@@ -214,7 +214,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
               </label>
             </div>
             {data.revision !== current.revision && (
-              <p className="text-amber-800">
+              <p className="text-warning">
                 Viewing revision {data.revision}. Status and checks apply to the latest revision.
               </p>
             )}
@@ -226,7 +226,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
                 <ListChecks size={16} className="text-brand" />
                 Automated checks <CheckStatus pr={current} />
               </button>
-              <span className="text-xs text-slate-600">{current.automated_checks_summary}</span>
+              <span className="text-xs text-ink-soft">{current.automated_checks_summary}</span>
               {data.task && !student && (
                 <Link
                   className="ml-auto text-brand font-semibold"
@@ -269,7 +269,7 @@ export default function ReviewWorkspace({ student = false }: { student?: boolean
                   <Icon size={16} />
                   {name}
                   {key === "files" && (
-                    <span className="text-xs px-1.5 rounded-tile bg-slate-100">{data.files.length}</span>
+                    <span className="text-xs px-1.5 rounded-tile bg-surface-2">{data.files.length}</span>
                   )}
                 </button>
               ))}
@@ -433,9 +433,9 @@ function Checks({ data }: { data: Detail }) {
         <details key={i} className="border border-line rounded-tile p-3">
           <summary className="cursor-pointer font-semibold">
             {name}
-            <span className="float-right text-slate-600 font-medium">{value ?? "Not Run"}</span>
+            <span className="float-right text-ink-soft font-medium">{value ?? "Not Run"}</span>
           </summary>
-          <p className="pt-2 text-slate-600">
+          <p className="pt-2 text-ink-soft">
             {value == null
               ? "No result recorded for this revision."
               : origins[data.pr.origin] +
@@ -468,7 +468,7 @@ function Timeline({ data, feedback, view }: { data: Detail; feedback?: boolean; 
           <div className="flex gap-2 flex-wrap items-center">
             <strong>{events[h.action]}</strong>
             <span>{h.actor}</span>
-            <time className="text-xs text-slate-500">{time(h.at)}</time>
+            <time className="text-xs text-muted">{time(h.at)}</time>
             <button className="text-brand font-semibold ml-auto" onClick={() => view(h.revision)}>
               Revision {h.revision}
             </button>
@@ -490,7 +490,7 @@ function Timeline({ data, feedback, view }: { data: Detail; feedback?: boolean; 
             {Object.entries(h.ratings || {}).map(
               ([k, v]) =>
                 v != null && (
-                  <span key={k} className="bg-slate-100 rounded-tile px-2 py-1 text-xs">
+                  <span key={k} className="bg-surface-2 rounded-tile px-2 py-1 text-xs">
                     {criteria[k as keyof typeof criteria]} · {v}/5
                   </span>
                 ),

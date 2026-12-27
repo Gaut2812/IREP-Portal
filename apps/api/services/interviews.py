@@ -106,12 +106,6 @@ def eligible_slots(db, student):
     )
 
 
-def interview_recording(db, interview, *, ready_only=True):
-    recordings = select(Recording).join(SessionItem, SessionItem.id == Recording.session_id).where(
-        SessionItem.interview_id == interview.id, Recording.provider_recording_id.is_not(None))
-    if ready_only:
-        recordings = recordings.where(Recording.status == "ready")
-    return db.scalar(recordings.order_by(Recording.created_at.desc()).limit(1))
 
 
 def booking_summary(db, interview, now):
@@ -147,8 +141,7 @@ def evaluation(db, latest, interviewer, cfg, lang="en"):
         "overall": latest.overall_score, "max": cfg.max_score, "chips": verdict_chips(latest.overall_score, cfg, lang) if latest.overall_score is not None else [],
         "rubric": [{"key": c["key"], "label": c["label_ta"] if lang == "ta" else c["label_en"], "score": scores[c["key"]], "max": cfg.max_score} for c in cfg.criteria if c["key"] in scores],
         "feedback": (latest.feedback_ta if lang == "ta" and latest.feedback_ta else latest.feedback_en),
-        "has_recording": bool((latest.recording_key and not meeting_for(db, latest))
-                              or (latest.recording_consent_at and interview_recording(db, latest))),
+        "has_recording": bool(latest.recording_key and not meeting_for(db, latest)),
         "comments": [{"id": c.id, "at_seconds": c.at_seconds, "label": f"{c.at_seconds // 60}:{c.at_seconds % 60:02d}", "text": c.text, "author": c.author_name} for c in comments],
     }
 

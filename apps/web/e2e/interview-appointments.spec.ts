@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { test, expect, type Page } from "@playwright/test";
 import { bearer, loginAs } from "./helpers/auth";
 
@@ -56,17 +56,26 @@ test("student receives an invitation, time change and cancellation", async ({ br
   } finally { await trainer.close(); }
 });
 
-test("OpenVidu links, attendance, completion and published evaluation", async ({ browser, page }) => {
+// What livekit-server sends: Authorization = HS256 JWT {iss: api key, sha256: base64(sha256(body))}
+// (keys from the isolated fixture in apps/api/tests/playwright_app.py)
+const LK_KEY = "interview-browser-fixture";
+const LK_SECRET = "interview-browser-fixture-secret-0123456789";
+const b64url = (s: string | Buffer) => Buffer.from(s).toString("base64url");
+function livekitWebhookAuth(body: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const claims = b64url(JSON.stringify({ iss: LK_KEY, nbf: now - 10, exp: now + 300,
+    sha256: createHash("sha256").update(body).digest("base64") }));
+  return `${head}.${claims}.${createHmac("sha256", LK_SECRET).update(`${head}.${claims}`).digest("base64url")}`;
+}
+const tokenSub = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString()).sub as string;
+
+test("LiveKit interview room: own tokens, attendance, completion and published evaluation", async ({ browser, page }) => {
   const fixture = process.env.IREP_PLAYWRIGHT_INTERVIEW_ADAPTER === "fixture";
-  test.skip(!fixture && process.env.IREP_PLAYWRIGHT_LOCAL_MEET !== "1", "Needs a local Meet server or the isolated Meet fixture");
+  test.skip(!fixture && process.env.IREP_PLAYWRIGHT_LOCAL_MEET !== "1", "Needs a LiveKit server or the isolated LiveKit fixture");
   const trainer = await browser.newPage();
   try {
     const { token } = await loginAs(page, "student");
-    if (fixture) {
-      for (const participant of [trainer, page]) {
-        await participant.route("http://meet.invalid/**", route => route.fulfill({ contentType: "text/html", body: "<p>Meet fixture</p>" }));
-      }
-    }
     await loginAs(trainer, "trainer");
     const id = await createInvitation(trainer, 5);
     await acceptInvitation(page, id);
@@ -78,29 +87,27 @@ test("OpenVidu links, attendance, completion and published evaluation", async ({
     const [started] = await Promise.all([join(trainer), trainer.getByRole("button", { name: "Start Interview", exact: true }).click()]);
     expect(started.status()).toBe(200);
     const first = await started.json();
-    expect(first.provider).toBe("openvidu");
+    expect(first.provider).toBe("livekit");
     await expect(row.getByRole("button", { name: "Join Interview" })).toBeEnabled({ timeout: 16000 });
     await page.screenshot({ path: test.info().outputPath("upcoming.png") });
     const [joined] = await Promise.all([join(page), row.getByRole("button", { name: "Join Interview" }).click()]);
     expect(joined.status()).toBe(200);
     const second = await joined.json();
-    expect(second.provider).toBe("openvidu");
-    expect(Boolean(first.join_url && second.join_url && first.join_url !== second.join_url)).toBe(true);
+    expect(second.provider).toBe("livekit");
+    expect(first.livekit.room).toBe(second.livekit.room);
+    expect(first.livekit.token).not.toBe(second.livekit.token);          // each person gets their own token
     expect(new URL(page.url()).pathname).toEqual(new URL(trainer.url()).pathname);
-    await expect(page.locator("iframe").first()).toBeVisible();
+    await expect(page.getByTestId("live-classroom")).toBeVisible();
     if (fixture) {
-      for (const url of [first.join_url, second.join_url]) {
-        const link = new URL(url);
-        expect(link.hostname).toBe("meet.invalid");
-        const stamp = String(Date.now());
-        const body = JSON.stringify({ event: "participantJoined", data: {
-          roomId: link.pathname.split("/").pop(), participant: { participantIdentity: link.searchParams.get("secret") },
-        } });
-        const signature = createHmac("sha256", "interview-browser-fixture").update(stamp + "." + body).digest("hex");
-        const event = await page.request.post(api + "/webhooks/openvidu", {
-          headers: { "content-type": "application/json", "x-timestamp": stamp, "x-signature": signature }, data: body,
+      for (const joinToken of [first.livekit.token, second.livekit.token]) {
+        const identity = tokenSub(joinToken);
+        const body = JSON.stringify({ event: "participant_joined", id: `EV_${identity}_${Date.now()}`,
+          room: { name: first.livekit.room }, participant: { identity, sid: `PA_${identity}` } });
+        const event = await page.request.post(api + "/webhooks/livekit", {
+          headers: { "content-type": "application/webhook+json", authorization: livekitWebhookAuth(body) }, data: body,
         });
         expect(event.status()).toBe(200);
+        expect((await event.json()).applied).toBe(true);
       }
     }
     trainer.once("dialog", d => void d.accept());

@@ -172,4 +172,5 @@ def test_caddy_accepts_the_rendered_layer4_config(tmp_path):
     assert render(tmp_path, {**GOOD, **RECORDING}).returncode == 0
     r = subprocess.run(["docker", "run", "--rm", "-v", f"{tmp_path / 'rendered'}:/cfg:ro", "irep-caddy-l4:test",
                         "caddy", "validate", "--config", "/cfg/caddy.json"], capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr[-2000:]
+    # a panic prints its message first and a long stack after it: keep both ends
+    assert r.returncode == 0, r.stderr[:1500] + "\n...\n" + r.stderr[-1500:]

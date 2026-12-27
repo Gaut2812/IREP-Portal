@@ -369,7 +369,7 @@ def test_removed_student_cannot_rejoin_until_let_back_in(lk):
     db = SessionLocal()
     try:
         actions = [(a.detail or {}).get("action") for a in db.execute(select(AuditLog).where(
-            AuditLog.entity_id == SID, AuditLog.action == "live.moderate")).scalars()]
+            AuditLog.entity_id == SID, AuditLog.action == "live.moderate").order_by(AuditLog.created_at)).scalars()]
         assert actions == ["remove", "readmit"]
     finally:
         db.close()

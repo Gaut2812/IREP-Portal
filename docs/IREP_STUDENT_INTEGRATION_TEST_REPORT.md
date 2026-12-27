@@ -1,5 +1,7 @@
 # Student Portal integration and regression record
 
+> **Note (2026-12-27):** OpenVidu was removed from the portal on 2026-12-26. Live classes and interview rooms run on LiveKit (`docs/deploy/LIVEKIT.md`). OpenVidu results below are kept as the record of that day's testing.
+
 19 December 2026 · Isolated local demo data · **Production release on hold**
 
 [Functional coverage](IREP_STUDENT_FUNCTIONAL_AUDIT.md) · [Scoring rules](IREP_STUDENT_BUSINESS_LOGIC_REPORT.md) · [Root causes and changed files](IREP_STUDENT_BUG_FIX_REPORT.md)

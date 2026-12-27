@@ -1683,7 +1683,9 @@ def update_recording_progress(recording_id: str, req: RecordingProgressIn,
         raise HTTPException(404, "Recording not found")
     duration = recording.duration_seconds or recording.duration_min * 60 or None
     position = min(req.position_seconds, duration) if duration is not None else req.position_seconds
-    completed = req.ended and position > 0 and (duration is None or position >= duration - 2)
+    # a LiveKit (Egress) recording knows its real length, so it must be played to the end; an uploaded one
+    # only has a rough duration_min, so reaching the player's end is enough
+    completed = req.ended and position > 0 and (not recording.egress_id or duration is None or position >= duration - 2)
     saved = db.execute(update(RecordingView).where(
         RecordingView.student_id == student.id, RecordingView.recording_id == recording_id,
     ).values(watched_seconds=case((RecordingView.watched_seconds < position, position), else_=RecordingView.watched_seconds),

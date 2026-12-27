@@ -192,3 +192,34 @@ def test_demo_recording_without_a_file_plays_a_sample_clip(monkeypatch):
     assert r2.headers["location"] == r1.headers["location"]          # same recording, same clip
     monkeypatch.setattr(_s, "ENVIRONMENT", "production")
     assert c.get(url, follow_redirects=False).status_code == 200      # production: no sample clip
+
+
+def test_replay_completion_needs_the_end_only_for_livekit_recordings():
+    """An uploaded replay only knows a rough duration_min, so reaching the player's end completes it;
+    a LiveKit (Egress) recording knows its real length and must be played to the end."""
+    from models.schema import Recording, RecordingView
+    rid = "rec_hist_w1_0"
+    db = SessionLocal()
+    try:
+        db.execute(delete(RecordingView).where(RecordingView.recording_id == rid))
+        db.commit()
+    finally:
+        db.close()
+    assert client.get(f"/api/v1/student/recordings/{rid}/url", headers=PRIYA).status_code == 200
+    db = SessionLocal()
+    try:
+        rec = db.get(Recording, rid)
+        rec.egress_id, rec.duration_seconds = "EG_test_completion", 900
+        db.commit()
+        r = client.patch(f"/api/v1/student/recordings/{rid}/progress", headers=PRIYA, json={"position_seconds": 15, "ended": True})
+        assert r.status_code == 200 and r.json()["completed"] is False        # Egress: 15 s of a 900 s recording
+        rec.egress_id, rec.duration_seconds = None, None
+        db.commit()
+        r = client.patch(f"/api/v1/student/recordings/{rid}/progress", headers=PRIYA, json={"position_seconds": 15, "ended": True})
+        assert r.status_code == 200 and r.json()["completed"] is True         # uploaded: the player reached its end
+    finally:
+        db.execute(delete(RecordingView).where(RecordingView.recording_id == rid))
+        rec = db.get(Recording, rid)
+        rec.egress_id, rec.duration_seconds = None, None
+        db.commit()
+        db.close()

@@ -24,6 +24,7 @@ export const TR = {
   at_risk_open: "Review at-risk students",
   readiness_hint: "Average readiness by batch. Solid bars are placement ready (75+); hatched bars are below 75.",
   bar_label: "{batch}, readiness {score}",
+  not_evaluated: "Not Evaluated",
 
   avg_title: "Average readiness",
   avg_caption: "Across your batches",

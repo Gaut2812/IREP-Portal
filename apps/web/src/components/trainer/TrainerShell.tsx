@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { useAuth } from "@/lib/AuthContext";
+import { fetchApi } from "@/lib/api";
 import { useLanguage } from "@/lib/LanguageContext";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { BrandMark } from "@/components/ui/BrandMark";
@@ -71,6 +72,30 @@ export function TrainerShell({ children, pageTitle, pageSubtitle, pageActions, h
     return () => { document.removeEventListener("mousedown", onClick); document.removeEventListener("keydown", onKey); };
   }, []);
 
+  // pending approval requests, shown on the Approvals item (refreshed every 30 s, on focus and on "approvals-changed")
+  const [pending, setPending] = useState<number>();
+  useEffect(() => {
+    let live = true, serial = 0;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const ticket = ++serial;
+      try {
+        const result = await fetchApi<{ pending: number }>("/trainer/approvals/count");
+        if (live && ticket === serial) setPending(result.pending);
+      } catch { /* keep the last count during brief network interruptions */ }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("approvals-changed", refresh);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("approvals-changed", refresh);
+    };
+  }, [user?.id, pathname]);
+
   const [firstShow] = useState(() => !shellShown);
   useEffect(() => { shellShown = true; }, []);
 
@@ -82,7 +107,7 @@ export function TrainerShell({ children, pageTitle, pageSubtitle, pageActions, h
   const groups: { label: string; items: NavItem[] }[] = [
     { label: TR.nav_teach, items: [
       { label: t("nav.dashboard"), href: "/trainer", icon: LayoutDashboard },
-      { label: t("nav.batches"), href: "/trainer/batches", icon: Users },
+      { label: "My Learning Groups", href: "/trainer/batches", icon: Users },
       { label: "Courses", href: "/trainer/courses", icon: BookOpen },
       { label: t("nav.schedule"), href: "/trainer/schedule", icon: Calendar },
       { label: t("nav.live_classroom"), href: "/trainer/live", icon: Radio },
@@ -160,6 +185,12 @@ export function TrainerShell({ children, pageTitle, pageSubtitle, pageActions, h
                         on ? "font-semibold text-ink" : "text-muted hover:text-ink")}>
                       <Icon className={cn("h-5 w-5 flex-none transition-colors", on && "text-[var(--tr-text)]")} strokeWidth={1.8} />
                       {!compact && <span className="min-w-0 truncate">{item.label}</span>}
+                      {item.href === "/trainer/approvals" && pending !== undefined && (
+                        <span data-testid="pending-badge" aria-label={pending + " pending requests"}
+                          className={cn("rounded-full text-caption font-semibold leading-5 tabular-nums text-center",
+                            compact ? "absolute right-2 top-0 min-w-5 px-1" : "ml-auto min-w-5 px-1.5",
+                            pending ? "bg-warning-soft text-warning" : "bg-[var(--tr-soft)] text-muted")}>{pending}</span>
+                      )}
                     </Link>
                   </li>
                 );

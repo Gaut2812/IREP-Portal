@@ -51,6 +51,11 @@
   --color-teal: var(--tr-600);
   --color-teal-hover: var(--tr-700);
   --color-action: var(--tr-700);
+  /* the standard sidebar blues, used as accents on some shared trainer screens */
+  --color-side: var(--tr-700);
+  --color-side-2: var(--tr-800);
+  --color-navy: var(--tr-950);
+  --color-navy-2: var(--tr-800);
   --color-action-hover: var(--tr-800);
   --radius-card: 20px;
   --radius-tile: 12px;
@@ -194,19 +199,18 @@
 
 .irep-trainer .tr-grid {
   display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-areas: "s1 s2" "s3 s4" "an an" "sc sc" "qa qa" "su su" "pg pg" "lv lv" "ds ds";
+  grid-template-areas: "s1 s2" "s3 s4" "an an" "sc sc" "qa qa" "su su" "pg pg" "lv lv";
 }
 .irep-trainer .tr-side, .irep-trainer .tr-main { display: contents; }
 @media (min-width: 768px) {
-  .irep-trainer .tr-grid { gap: 16px; grid-template-areas: "s1 s2" "s3 s4" "an an" "sc qa" "su su" "pg lv" "ds ds"; align-items: start; }
+  .irep-trainer .tr-grid { gap: 16px; grid-template-areas: "s1 s2" "s3 s4" "an an" "sc qa" "su su" "pg lv"; align-items: start; }
 }
 @media (min-width: 1280px) {
   .irep-trainer .tr-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch;
     grid-template-areas:
       "s1 s1 s1 s2 s2 s2 s3 s3 s3 s4 s4 s4"
-      "mn mn mn mn mn mn mn mn mn sd sd sd"
-      "ds ds ds ds ds ds ds ds ds ds ds ds";
+      "mn mn mn mn mn mn mn mn mn sd sd sd";
   }
   /* The main column (readiness, schedule, support) and the side column size on their own,
      so a tall side column never stretches a card into empty space. */

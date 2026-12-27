@@ -146,9 +146,9 @@ export function ChipLink({ href, children, icon: Icon }: { href: string; childre
 }
 
 /** KPI card; the first one is the dark "hero" card. `value` null shows a dash. */
-export function StatCard({ area, hero, title, value, suffix = "", trend, note, href, linkLabel, children }: {
+export function StatCard({ area, hero, title, value, suffix = "", trend, note, href, linkLabel, linkTestId, children }: {
   area: string; hero?: boolean; title: string; value: number | null; suffix?: string;
-  trend?: { value: number; up: boolean } | null; note: ReactNode; href?: string; linkLabel?: string; children?: ReactNode;
+  trend?: { value: number; up: boolean } | null; note: ReactNode; href?: string; linkLabel?: string; linkTestId?: string; children?: ReactNode;
 }) {
   return (
     <motion.article variants={cardV} whileHover={{ y: -4, transition: { duration: 0.45, ease: E_OUT } }} style={{ gridArea: area }}
@@ -156,7 +156,7 @@ export function StatCard({ area, hero, title, value, suffix = "", trend, note, h
       <div className="relative z-[1] flex items-start justify-between gap-2.5">
         <h3 className="text-[14px] font-medium tracking-[-0.015em] sm:text-[16px]">{title}</h3>
         {href && (
-          <Link href={href} aria-label={linkLabel ?? fmt(TR.kpi_open, { title })}
+          <Link href={href} aria-label={linkLabel ?? fmt(TR.kpi_open, { title })} data-testid={linkTestId}
             className={cn("tr-focus grid h-[30px] w-[30px] flex-none place-items-center rounded-full transition-[transform,background-color,color] duration-300 [transition-timing-function:cubic-bezier(.22,1,.36,1)] hover:rotate-45 sm:h-[38px] sm:w-[38px]",
               hero ? "bg-[var(--tr-mint)] text-[var(--tr-950)] hover:bg-[var(--tr-400)]" : "text-ink shadow-[inset_0_0_0_1.5px_currentColor] hover:bg-ink hover:text-surface")}>
             <ArrowUpRight className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -181,13 +181,15 @@ export function StatCard({ area, hero, title, value, suffix = "", trend, note, h
 }
 
 /** Batch readiness as the template's pill bars; the tooltip follows the selected bar. */
-export function ReadinessCard({ title, subtitle, batches, area }: {
-  title: string; subtitle?: string; area: string; batches: { batch_id: string; batch: string; score: number }[];
+export function ReadinessCard({ title, subtitle, batches, area, hrefFor }: {
+  title: string; subtitle?: string; area: string; batches: { batch_id: string; batch: string; score: number | null }[];
+  /** when given, each group name links to its page */
+  hrefFor?: (batchId: string) => string;
 }) {
   const cardRef = useRef<HTMLElement | null>(null);
   const barRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const tipRef = useRef<HTMLDivElement | null>(null);
-  const lowest = batches.reduce((lo, b, i) => (b.score < batches[lo].score ? i : lo), 0);
+  const lowest = batches.reduce((lo, b, i) => ((b.score ?? Infinity) < (batches[lo].score ?? Infinity) ? i : lo), 0);
   const [sel, setSel] = useState(lowest);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [ready, setReady] = useState(false);
@@ -226,17 +228,24 @@ export function ReadinessCard({ title, subtitle, batches, area }: {
         {batches.map((bar, i) => (
           <li key={bar.batch_id} className="grid min-w-0 max-w-[88px] flex-1 grid-rows-[1fr_auto] gap-2.5">
             <button ref={(el) => { barRefs.current[i] = el; }} type="button"
-              aria-label={fmt(TR.bar_label, { batch: bar.batch, score: bar.score })} aria-pressed={sel === i}
+              aria-label={fmt(TR.bar_label, { batch: bar.batch, score: bar.score ?? TR.not_evaluated })} aria-pressed={sel === i}
               onPointerEnter={() => setSel(i)} onFocus={() => setSel(i)} onClick={() => setSel(i)}
-              style={{ height: `${Math.max(bar.score, 8)}%` }}
+              style={{ height: `${Math.max(bar.score ?? 0, 8)}%` }}
               className="tr-focus relative min-h-10 w-full self-end overflow-hidden rounded-full [-webkit-tap-highlight-color:transparent]">
               <motion.span initial={{ y: "101%" }} animate={{ y: "0%" }} transition={{ duration: 0.6, ease: E_P4, delay: 0.15 + i * 0.04 }}
                 className={cn("absolute inset-0 rounded-[inherit] transition-[filter] hover:brightness-110",
-                  bar.score >= 75 ? (sel === i ? "bg-[var(--tr-strong)]" : "bg-[var(--tr-700)]") : "tr-hatch")} />
+                  bar.score !== null && bar.score >= 75 ? (sel === i ? "bg-[var(--tr-strong)]" : "bg-[var(--tr-700)]") : "tr-hatch")} />
             </button>
-            <span className={cn("truncate text-center text-caption", sel === i ? "font-semibold text-ink" : "text-[var(--tr-faint)]")} title={bar.batch}>
-              {bar.batch}
-            </span>
+            {hrefFor ? (
+              <Link href={hrefFor(bar.batch_id)} title={bar.batch}
+                className={cn("tr-focus truncate rounded-tile text-center text-caption hover:text-[var(--tr-text)] hover:underline", sel === i ? "font-semibold text-ink" : "text-[var(--tr-faint)]")}>
+                {bar.batch}
+              </Link>
+            ) : (
+              <span className={cn("truncate text-center text-caption", sel === i ? "font-semibold text-ink" : "text-[var(--tr-faint)]")} title={bar.batch}>
+                {bar.batch}
+              </span>
+            )}
           </li>
         ))}
       </ol>
@@ -245,7 +254,7 @@ export function ReadinessCard({ title, subtitle, batches, area }: {
           animate={{ x: pos.x, y: pos.y, opacity: ready ? 1 : 0, scale: ready ? 1 : 0.8 }}
           transition={{ x: { duration: 0.45, ease: E_OUT }, y: { duration: 0.45, ease: E_OUT }, opacity: { duration: 0.3 }, scale: { type: "spring", bounce: 0, duration: 0.45 } }}
           className="tr-stem pointer-events-none absolute left-0 top-0 z-[2] whitespace-nowrap rounded-[7px] bg-surface px-2 py-[3px] text-caption font-semibold shadow-[0_0_0_1px_var(--color-line),0_6px_16px_-8px_rgb(19_26_21/0.35)]">
-          {b.score}%
+          {b.score === null ? TR.not_evaluated : `${b.score}%`}
         </motion.div>
       )}
     </motion.section>

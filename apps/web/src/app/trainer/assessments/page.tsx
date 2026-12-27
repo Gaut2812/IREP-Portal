@@ -29,10 +29,10 @@ const destination = (p: Panel, tab: Tab) => path(tab) + (p.item ? "&" + p.kind +
 function Overview({ data }: { data: Data | null }) {
   const items = [...(data?.problems ?? []), ...(data?.tests ?? [])];
   const stats = [
-    ["Total Coding Problems", data?.problems.length, CodeXml, "bg-blue-50 text-side"],
-    ["Total Practice Tests", data?.tests.length, ClipboardList, "bg-violet-50 text-violet-600"],
-    ["Published Assessments", items.filter(i => i.status === "published").length, CheckCircle2, "bg-emerald-50 text-emerald-700"],
-    ["Draft Assessments", items.filter(i => i.status === "draft").length, FilePenLine, "bg-amber-50 text-amber-700"],
+    ["Total Coding Problems", data?.problems.length, CodeXml, "bg-[var(--tr-soft)] text-side"],
+    ["Total Practice Tests", data?.tests.length, ClipboardList, "bg-violet-soft text-violet"],
+    ["Published Assessments", items.filter(i => i.status === "published").length, CheckCircle2, "bg-success-soft text-success"],
+    ["Draft Assessments", items.filter(i => i.status === "draft").length, FilePenLine, "bg-warning-soft text-warning"],
   ] as const;
   return <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 lg:gap-4">
     {stats.map(([title, count, Icon, tone]) => <div key={title} className={card + " p-3 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"}>
@@ -160,8 +160,8 @@ function Workspace() {
     <button onClick={() => create("problem")}><CodeXml /> Coding Problem</button>
     <button onClick={() => create("test")}><ClipboardList /> Practice Test</button>
   </Menu>;
-  const alerts = <>{error && <p role="alert" data-testid="assess-error" className="rounded-tile p-3 my-2 bg-red-50 text-danger text-sm">{error}</p>}
-    {message && <p role="status" data-testid="assess-msg" className="rounded-tile p-3 my-2 bg-emerald-50 text-emerald-800 text-sm">{message}</p>}</>;
+  const alerts = <>{error && <p role="alert" data-testid="assess-error" className="rounded-tile p-3 my-2 bg-danger-soft text-danger text-sm">{error}</p>}
+    {message && <p role="status" data-testid="assess-msg" className="rounded-tile p-3 my-2 bg-success-soft text-success text-sm">{message}</p>}</>;
   const remove = async () => {
     if (!item) return;
     const r = await send<{ mode: string }>(endpoint(item), undefined, "DELETE");

@@ -206,13 +206,13 @@ export default function Editor({
             aria-current={step === i ? "step" : undefined}
             className={
               "flex items-center gap-2 border-b-2 pb-3 text-xs font-semibold " +
-              (i <= step ? "text-brand border-brand" : "text-slate-500 border-line")
+              (i <= step ? "text-brand border-brand" : "text-muted border-line")
             }
           >
             <span
               className={
                 "grid place-items-center size-6 rounded-full shrink-0 " +
-                (i <= step ? "bg-side text-white" : "bg-slate-100")
+                (i <= step ? "bg-side text-white" : "bg-surface-2")
               }
             >
               {i < step ? <Check size={15} /> : i + 1}
@@ -385,7 +385,7 @@ export default function Editor({
           ) : (
             <>
               {form.sprints.map((s, i) => (
-                <fieldset key={i} className="rounded-card bg-slate-50 border border-line p-4 space-y-3">
+                <fieldset key={i} className="rounded-card bg-surface-2 border border-line p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <strong>Sprint {i + 1}</strong>
                     {form.sprints.length > 1 && (
@@ -556,7 +556,7 @@ export default function Editor({
             </>
           ))}
         {step === 3 && (
-          <div className="rounded-card p-4 space-y-3 bg-blue-50">
+          <div className="rounded-card p-4 space-y-3 bg-[var(--tr-soft)]">
             <strong className="text-base">
               {form.project_title} · {form.domain}
             </strong>
@@ -580,7 +580,7 @@ export default function Editor({
               <p>{form.sprint_goal}</p>
             ) : (
               form.sprints.map((s, i) => (
-                <div key={i} className="pt-2 border-t border-blue-200">
+                <div key={i} className="pt-2 border-t border-brand-line">
                   <strong>{s.name}</strong> · {date(s.starts_on)} – {date(s.ends_on)}
                   <p>
                     {s.goal} {s.milestones}

@@ -49,10 +49,10 @@ export default function ReviewsPage() {
 }
 
 const metrics = [
-  ["total", "Total Submissions", GitPullRequest, "bg-blue-50 text-brand"],
-  ["pending", "Pending Reviews", Clock3, "bg-amber-50 text-amber-700"],
-  ["approved", "Approved Reviews", CircleCheck, "bg-teal-50 text-teal-700"],
-  ["changes_requested", "Changes Requested", MessageSquareDiff, "bg-orange-50 text-orange-700"],
+  ["total", "Total Submissions", GitPullRequest, "bg-[var(--tr-soft)] text-brand"],
+  ["pending", "Pending Reviews", Clock3, "bg-warning-soft text-warning"],
+  ["approved", "Approved Reviews", CircleCheck, "bg-[var(--tr-soft)] text-[var(--tr-text)]"],
+  ["changes_requested", "Changes Requested", MessageSquareDiff, "bg-warning-faint text-warning"],
 ] as const;
 
 function Dashboard() {
@@ -121,7 +121,7 @@ function Dashboard() {
         <h2 className="font-semibold tracking-tight text-[22px]">Code reviews</h2>
         <button
           onClick={() => setHelp(true)}
-          className="p-1 text-slate-500 hover:text-brand"
+          className="p-1 text-muted hover:text-brand"
           aria-label="How code review works"
         >
           <CircleHelp size={18} />
@@ -134,7 +134,7 @@ function Dashboard() {
               <Icon size={22} />
             </div>
             <div>
-              <div className="text-slate-600 font-medium">{name}</div>
+              <div className="text-ink-soft font-medium">{name}</div>
               <strong className="text-2xl tabular-nums">{data?.counts[key] ?? "—"}</strong>
             </div>
           </div>
@@ -157,7 +157,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             {(["student", "title"] as const).map((k) => (
               <label className="flex-1 relative min-w-[165px]" key={k}>
-                <Search size={16} className="absolute left-3 top-3 text-slate-500" />
+                <Search size={16} className="absolute left-3 top-3 text-muted" />
                 <input
                   type="search"
                   className={field + " pl-9"}
@@ -184,7 +184,7 @@ function Dashboard() {
               {select("batch_id", "All learning groups", opt?.groups || {})}
               {select("project", "All projects", Object.fromEntries((opt?.projects || []).map((v) => [v, v])))}
               {select("team", "All teams", Object.fromEntries((opt?.teams || []).map((v) => [v, v])))}
-              <label className="flex items-center gap-2 text-slate-600">
+              <label className="flex items-center gap-2 text-ink-soft">
                 Submitted
                 <input
                   aria-label="Submission date"
@@ -213,7 +213,7 @@ function Dashboard() {
             {data.prs.length ? (
               <table className="block xl:table w-full text-left xl:table-fixed" aria-busy={loading}>
                 <caption className="sr-only">Pull request queue</caption>
-                <thead className="hidden xl:table-header-group bg-slate-50 text-slate-600 text-xs">
+                <thead className="hidden xl:table-header-group bg-surface-2 text-ink-soft text-xs">
                   <tr>
                     {["Submission", "Student", "Project / team", "Checks", "Submitted", "Status", "Action"].map(
                       (h, i) => (
@@ -232,13 +232,13 @@ function Dashboard() {
                   {data.prs.map((pr) => (
                     <tr
                       key={pr.id}
-                      className="grid grid-cols-2 md:grid-cols-3 gap-3 xl:table-row p-4 border-t border-line hover:bg-blue-50/40"
+                      className="grid grid-cols-2 md:grid-cols-3 gap-3 xl:table-row p-4 border-t border-line hover:bg-surface-2"
                     >
                       <td className="col-span-2 md:col-span-3 xl:p-3">
                         <div className="flex gap-2 items-center text-xs mb-1 font-semibold text-brand">
                           <GitPullRequest size={15} />
                           {pr.pr_number}
-                          <span className="font-medium text-slate-500">{origins[pr.origin]}</span>
+                          <span className="font-medium text-muted">{origins[pr.origin]}</span>
                         </div>
                         <strong>{pr.title}</strong>
                       </td>
@@ -254,7 +254,7 @@ function Dashboard() {
                         <span className="xl:hidden block text-xs text-muted">Checks</span>
                         <CheckStatus pr={pr} />
                       </td>
-                      <td className="xl:p-3 text-xs text-slate-600">{time(pr.submitted_at)}</td>
+                      <td className="xl:p-3 text-xs text-ink-soft">{time(pr.submitted_at)}</td>
                       <td className="xl:p-3">
                         <Badge state={pr.status} />
                       </td>
@@ -273,7 +273,7 @@ function Dashboard() {
               </table>
             ) : (
               <div className="text-center space-y-2 py-10">
-                <GitPullRequest className="mx-auto text-slate-400" />
+                <GitPullRequest className="mx-auto text-subtle" />
                 <h3 className="font-semibold">
                   {data.counts.total ? "No reviews match these filters" : "No submissions yet"}
                 </h3>
@@ -286,7 +286,7 @@ function Dashboard() {
                 )}
               </div>
             )}
-            <div className="flex flex-wrap gap-3 items-center p-4 border-t border-line text-xs text-slate-600">
+            <div className="flex flex-wrap gap-3 items-center p-4 border-t border-line text-xs text-ink-soft">
               <span className="mr-auto">{data.matched} submissions</span>
               <label>
                 Per page{" "}

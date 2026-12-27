@@ -3,13 +3,13 @@ import { Check, Search, X } from "lucide-react";
 import { type Assignment, type Content, type Group, type Item, type Question, date, field, languages, options, toggle } from "./model";
 
 const colors: Record<string, string> = {
-  Easy: "bg-emerald-50 text-emerald-700", Medium: "bg-amber-50 text-amber-800", Hard: "bg-red-50 text-red-700",
-  published: "bg-emerald-50 text-emerald-700", active: "bg-emerald-50 text-emerald-700",
-  scheduled: "bg-blue-50 text-blue-700", completed: "bg-violet-50 text-violet-700", draft: "bg-amber-50 text-amber-800",
+  Easy: "bg-success-soft text-success", Medium: "bg-warning-soft text-warning", Hard: "bg-danger-soft text-danger",
+  published: "bg-success-soft text-success", active: "bg-success-soft text-success",
+  scheduled: "bg-[var(--tr-soft)] text-[var(--tr-text)]", completed: "bg-violet-soft text-violet", draft: "bg-warning-soft text-warning",
 };
 export function Badge({ value }: { value?: string | null }) {
   if (!value) return <span className="text-muted">Unrated</span>;
-  return <span className={"inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold capitalize " + (colors[value] ?? "bg-slate-100 text-slate-600")}>
+  return <span className={"inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold capitalize " + (colors[value] ?? "bg-surface-2 text-ink-soft")}>
     <span className="rounded-full w-1.5 h-1.5 bg-current" />{value}
   </span>;
 }
@@ -28,11 +28,11 @@ export function Drawer({ title, caption, close, children, busy, text }: {
     onKeyDownCapture={e => { if (e.key === "Escape" && dialog.current?.querySelector('[role="alertdialog"]')) e.preventDefault(); }}
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}
     className="fixed inset-y-0 ml-auto h-dvh max-h-dvh w-full max-w-[860px] bg-surface-2 text-ink backdrop:bg-navy/40 shadow-pop overscroll-contain">
-    <div className="sticky top-0 z-10 bg-white border-b border-line px-4 sm:px-7 py-4">
+    <div className="sticky top-0 z-10 bg-surface border-b border-line px-4 sm:px-7 py-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0"><div className="text-xs font-semibold text-side mb-1">{caption}</div>
           <h2 id="drawer-title" className="text-xl font-semibold break-words" data-testid="assess-heading">{title}</h2></div>
-        <button aria-label="Close" disabled={busy} onClick={close} className="p-2 rounded-tile hover:bg-slate-100"><X size={20} /></button>
+        <button aria-label="Close" disabled={busy} onClick={close} className="p-2 rounded-tile hover:bg-surface-2"><X size={20} /></button>
       </div>{text}
     </div>
     <div className="text-[13px] leading-relaxed">{children}</div>
@@ -58,9 +58,9 @@ export function Menu({ trigger, children, name, primary }: { trigger: ReactNode;
   }, [open]);
   return <div ref={ref} className="relative inline-block">
     <button type="button" aria-label={name} aria-expanded={open} data-testid={primary ? "assess-new" : "row-actions"}
-      className={primary ? "inline-flex items-center gap-2 rounded-tile bg-side px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover shadow-card" : "rounded-tile p-2 hover:bg-blue-50 hover:text-side text-ink-soft"}
+      className={primary ? "inline-flex items-center gap-2 rounded-tile bg-side px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-hover shadow-card" : "rounded-tile p-2 hover:bg-[var(--tr-soft)] hover:text-side text-ink-soft"}
       onClick={e => { const y = e.currentTarget.getBoundingClientRect().top; setAbove(y > innerHeight / 2 && innerHeight - y < 420); setOpen(!open); }}>{trigger}</button>
-    {open && <div className={"absolute z-30 w-60 p-1.5 border border-line rounded-card text-ink bg-white shadow-pop max-h-[48dvh] overflow-auto text-left [&_button]:w-full [&_button]:flex [&_button]:items-center [&_button]:gap-2.5 [&_button]:text-[13px] [&_button]:rounded-tile [&_button]:px-3 [&_button]:py-2 [&_button:hover]:bg-brand-soft [&_svg]:size-4 " +
+    {open && <div className={"absolute z-30 w-60 p-1.5 border border-line rounded-card text-ink bg-surface shadow-pop max-h-[48dvh] overflow-auto text-left [&_button]:w-full [&_button]:flex [&_button]:items-center [&_button]:gap-2.5 [&_button]:text-[13px] [&_button]:rounded-tile [&_button]:px-3 [&_button]:py-2 [&_button:hover]:bg-brand-soft [&_svg]:size-4 " +
       (primary ? "left-0 sm:left-auto sm:right-0 " : "right-0 ") + (above ? "bottom-full mb-1" : "top-full mt-1")}
       onClick={() => setOpen(false)}>{children}</div>}
   </div>;

@@ -105,7 +105,7 @@ export default function PortfolioReviews({
             load();
           }}
         >
-          <div className="p-3 bg-blue-50 rounded-tile">
+          <div className="p-3 bg-[var(--tr-soft)] rounded-tile">
             <strong>Evidence from {current.student}</strong>
             <p className="whitespace-pre-wrap">{current.evidence}</p>
           </div>

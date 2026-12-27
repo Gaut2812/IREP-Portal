@@ -9,7 +9,7 @@ const problemSteps = ["Basic information", "Test cases", "Execution settings", "
 const blankQuestion: Question = { question_text: "", topic: "", difficulty: null, section_name: "Quantitative", correct_option: "A",
   option_a: "", option_b: "", option_c: "", option_d: "", explanation: "" };
 const sample = { name: "Sample", input_data: "", expected_output: "", is_hidden: false };
-export const footer = "sticky bottom-0 flex flex-wrap items-center justify-end gap-2 px-4 sm:px-7 py-4 bg-white border-t border-line";
+export const footer = "sticky bottom-0 flex flex-wrap items-center justify-end gap-2 px-4 sm:px-7 py-4 bg-surface border-t border-line";
 export const pad = "space-y-5 p-4 sm:p-7";
 const columns = "grid sm:grid-cols-2 gap-4";
 function Field({ label, children }: { label: string; children: ReactNode }) {

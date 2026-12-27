@@ -59,9 +59,9 @@ export function statusError(e: unknown) {
 }
 export function Status({ value }: { value: State }) {
   const colors = {
-    pending: "bg-amber-50 text-amber-800 ring-amber-200",
-    approved: "bg-green-50 text-green-800 ring-green-200",
-    denied: "bg-red-50 text-red-700 ring-red-200",
+    pending: "bg-warning-soft text-warning ring-warning-line",
+    approved: "bg-success-soft text-success ring-success-line",
+    denied: "bg-danger-soft text-danger ring-danger-line",
   };
   return (
     <span
@@ -143,16 +143,16 @@ export function Details({ item }: { item: Item }) {
         {Object.entries(fields).map(([key, v]) =>
           v ? (
             <div key={key} className="flex flex-wrap justify-between gap-2">
-              <dt className="text-slate-500">{key}</dt>
+              <dt className="text-muted">{key}</dt>
               <dd className="font-medium">{v}</dd>
             </div>
           ) : null,
         )}
       </dl>
       {item.type === "lab_access" && (
-        <p className="text-slate-600">Access only. Launch checks resource availability and quota.</p>
+        <p className="text-ink-soft">Access only. Launch checks resource availability and quota.</p>
       )}
-      {d.access_block && <p className="text-red-700">{d.access_block}</p>}
+      {d.access_block && <p className="text-danger">{d.access_block}</p>}
       {d.reason && (
         <div>
           <h4 className="font-semibold mb-1">Reason</h4>
@@ -169,7 +169,7 @@ export function Details({ item }: { item: Item }) {
       ) : null}
       {item.decided_at && (
         <div className="border-t border-line pt-3">
-          <p className="text-slate-600">
+          <p className="text-ink-soft">
             {item.decided_by} · {stamp(item.decided_at)}
           </p>
           <strong>{item.status === "denied" ? "Rejection reason" : "Trainer remarks"}</strong>

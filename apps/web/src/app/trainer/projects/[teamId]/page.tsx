@@ -77,7 +77,7 @@ function Details() {
   }, [load]);
   const p = project;
   return (
-    <div className="bg-canvas -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-6rem)] text-[13px] [overflow-wrap:anywhere] space-y-4 [--color-brand:#1E6FD9] [--color-teal:#00B3A7]">
+    <div className="text-label [overflow-wrap:anywhere] space-y-4">
       <Link href={base} className="inline-flex items-center font-semibold gap-1 text-brand">
         <ArrowLeft size={16} />
         All Projects
@@ -94,7 +94,7 @@ function Details() {
             <div className="flex flex-wrap items-center gap-3 py-4">
               <div className="flex-1 min-w-[50%] space-y-1">
                 <h2 className="font-semibold text-xl">{p.project_title}</h2>
-                <p className="text-slate-600">{[p.domain, p.name, ...p.groups].filter(Boolean).join(" · ")}</p>
+                <p className="text-ink-soft">{[p.domain, p.name, ...p.groups].filter(Boolean).join(" · ")}</p>
               </div>
               <Status project={p} />
             </div>
@@ -108,7 +108,7 @@ function Details() {
                     "flex items-center gap-2 py-3 border-b-2 font-semibold " +
                     (key === tab
                       ? "text-brand border-brand"
-                      : "text-slate-600 border-transparent hover:text-brand")
+                      : "text-muted border-transparent hover:text-ink")
                   }
                 >
                   <Icon size={16} />
@@ -128,7 +128,7 @@ function Details() {
                   <h4 className="font-semibold">Technology stack</h4>
                   <div className="flex gap-2 flex-wrap">
                     {p.tech_stack?.split(",").map((v, i) => (
-                      <span key={i} className="bg-blue-50 text-blue-800 rounded-tile px-2 py-1">
+                      <span key={i} className="bg-[var(--tr-soft)] text-[var(--tr-text)] rounded-tile px-2 py-1">
                         {v.trim()}
                       </span>
                     )) || "Not specified"}
@@ -264,7 +264,7 @@ function Contributions({ project: p }: { project: Project }) {
     <section className={panel + " p-4 sm:p-5 space-y-4"}>
       <h3 className="font-semibold text-base">Individual contributions</h3>
       <table className="block xl:table w-full text-left xl:table-fixed">
-        <thead className="hidden xl:table-header-group text-slate-600">
+        <thead className="hidden xl:table-header-group text-muted">
           <tr>
             {[
               "Student / role",

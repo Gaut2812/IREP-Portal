@@ -93,24 +93,24 @@ export default function TrainerProjectsPage() {
       (p.project_title + " " + p.name).toLowerCase().includes(query.trim().toLowerCase()),
   );
   const stats = [
-    { name: "Total Projects", value: projects.length, icon: FolderKanban, color: "text-blue-700 bg-blue-50" },
+    { name: "Total Projects", value: projects.length, icon: FolderKanban, color: "text-[var(--tr-text)] bg-[var(--tr-soft)]" },
     {
       name: "Active Projects",
       value: projects.filter((p) => p.status === "active").length,
       icon: PlayCircle,
-      color: "text-violet-700 bg-violet-50",
+      color: "text-violet bg-violet-soft",
     },
     {
       name: "Pending Project Reviews",
       value: projects.reduce((n, p) => n + p.pending_reviews + Number(p.can_approve), otherReviews),
       icon: ClipboardCheck,
-      color: "text-amber-700 bg-amber-50",
+      color: "text-warning bg-warning-soft",
     },
     {
       name: "Completed Projects",
       value: projects.filter((p) => p.status === "completed").length,
       icon: CircleCheckBig,
-      color: "text-teal-700 bg-teal-50",
+      color: "text-[var(--tr-text)] bg-[var(--tr-soft)]",
     },
   ];
   function reset() {
@@ -133,7 +133,7 @@ export default function TrainerProjectsPage() {
   return (
     <RoleGuard allowedRoles={["trainer"]}>
       <AppShell pageTitle="Projects">
-        <div className="space-y-6 text-[13px] text-ink [--color-brand:#1E6FD9] [--color-teal:#00B3A7] bg-canvas -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-4 min-h-[calc(100dvh-5rem)]">
+        <div className="space-y-6 text-label text-ink">
           <div className="flex flex-wrap gap-3 justify-between items-center">
             <h2 className="text-[22px] font-semibold tracking-tight">Projects &amp; Sprints</h2>
             <button
@@ -147,7 +147,7 @@ export default function TrainerProjectsPage() {
             </button>
           </div>
           {message && (
-            <p role="status" data-testid="project-msg" className="font-semibold text-teal-800">
+            <p role="status" data-testid="project-msg" className="font-semibold text-[var(--tr-text)]">
               {message}
             </p>
           )}
@@ -163,7 +163,7 @@ export default function TrainerProjectsPage() {
                   <Icon size={22} />
                 </span>
                 <div>
-                  <p className="text-slate-600 font-medium text-xs sm:text-[13px]">{name}</p>
+                  <p className="text-ink-soft font-medium text-xs sm:text-[13px]">{name}</p>
                   <strong className="text-2xl">{data ? value : "—"}</strong>
                 </div>
               </div>
@@ -202,14 +202,14 @@ export default function TrainerProjectsPage() {
                       "py-2 text-xs sm:text-[13px] sm:py-3.5 border-b-2 font-semibold " +
                       (filter === key
                         ? "border-brand text-brand"
-                        : "border-transparent text-slate-600 hover:text-brand")
+                        : "border-transparent text-ink-soft hover:text-brand")
                     }
                   >
                     {tabs[key]}
                   </button>
                 ))}
               </div>
-              <div className="flex rounded-tile p-1 my-2 bg-slate-100">
+              <div className="flex rounded-tile p-1 my-2 bg-surface-2">
                 {[LayoutGrid, List].map((Icon, i) => (
                   <button
                     key={i}
@@ -217,7 +217,7 @@ export default function TrainerProjectsPage() {
                     aria-pressed={list === !!i}
                     onClick={() => setList(!!i)}
                     className={
-                      "p-1.5 rounded-tile " + (list === !!i ? "bg-white text-brand shadow-card" : "text-muted")
+                      "p-1.5 rounded-tile " + (list === !!i ? "bg-surface text-brand shadow-card" : "text-muted")
                     }
                   >
                     <Icon size={17} />
@@ -227,7 +227,7 @@ export default function TrainerProjectsPage() {
             </div>
             <div className="grid grid-cols-2 gap-2 sm:gap-3 py-3 xl:grid-cols-[1.65fr_1fr_1fr_1fr]">
               <label className="relative col-span-2 sm:col-span-1">
-                <Search size={16} className="absolute left-3 top-3 text-slate-500" />
+                <Search size={16} className="absolute left-3 top-3 text-muted" />
                 <input
                   type="search"
                   aria-label="Search projects or teams"
@@ -398,7 +398,7 @@ function ProjectCard({
       >
         <div className="space-y-3">
           <div className="flex items-start gap-3">
-            <span className="shrink-0 rounded-card p-2.5 text-brand bg-blue-50">
+            <span className="shrink-0 rounded-card p-2.5 text-brand bg-[var(--tr-soft)]">
               <FolderKanban size={21} />
             </span>
             <div className="min-w-0 flex-1">
@@ -407,11 +407,11 @@ function ProjectCard({
                   {p.project_title}
                 </Link>
               </h3>
-              <p className="text-slate-500 mt-1">{p.domain || "Unspecified domain"}</p>
+              <p className="text-muted mt-1">{p.domain || "Unspecified domain"}</p>
             </div>
             <details className="relative shrink-0">
               <summary
-                className="cursor-pointer list-none rounded-tile hover:bg-slate-100 p-1"
+                className="cursor-pointer list-none rounded-tile hover:bg-surface-2 p-1"
                 aria-label="Project actions"
               >
                 <Ellipsis size={20} />
@@ -457,7 +457,7 @@ function ProjectCard({
               </div>
             </details>
           </div>
-          <div className="flex gap-x-4 gap-y-1 flex-wrap text-slate-600">
+          <div className="flex gap-x-4 gap-y-1 flex-wrap text-ink-soft">
             <span className="flex items-center gap-1.5">
               <Users size={15} />
               {p.name}
@@ -481,7 +481,7 @@ function ProjectCard({
             <span>{p.progress_pct}%</span>
           </div>
           <Progress value={p.progress_pct} />
-          <div className="flex gap-3 flex-wrap justify-between text-slate-600 text-xs">
+          <div className="flex gap-3 flex-wrap justify-between text-ink-soft text-xs">
             <span className="flex items-center gap-1.5">
               <CheckCheck size={15} />
               {p.completed}/{p.total_tasks} tasks complete
@@ -511,7 +511,7 @@ function ProjectCard({
               <div key={m.student_id} className="grid grid-cols-[1fr_1fr_auto] gap-3 items-center">
                 <span>{m.name}</span>
                 <Progress value={m.progress} />
-                <span className="tabular-nums text-slate-600">
+                <span className="tabular-nums text-ink-soft">
                   {m.completed}/{m.assigned} tasks
                 </span>
               </div>
@@ -519,7 +519,7 @@ function ProjectCard({
           </div>
           <div className="space-y-2">
             <h4 className="font-semibold">Project progress · {p.project_progress}%</h4>
-            <p className="text-slate-600">{p.sprint?.goal || "No sprint objective recorded"}</p>
+            <p className="text-ink-soft">{p.sprint?.goal || "No sprint objective recorded"}</p>
             <div className="flex flex-wrap gap-4 font-semibold text-brand">
               <Link href={path + "?tab=board"}>{p.task_reviews} task reviews</Link>
               <Link href={path + "?tab=evaluation"}>{p.pending_reviews} student submissions pending</Link>

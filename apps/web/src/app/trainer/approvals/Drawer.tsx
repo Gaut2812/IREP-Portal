@@ -14,7 +14,7 @@ import {
   types,
   type Item,
 } from "@/components/StudentRequests";
-import { field, primary, secondary } from "@/components/workspaceStyles";
+import { field, primary, secondary } from "@/components/trainer/workspaceStyles";
 import { fetchApi } from "@/lib/api";
 
 type Decision = "approve" | "deny";
@@ -93,14 +93,14 @@ export function Drawer({
           e.preventDefault();
           if (!busy) close();
         }}
-        className="ml-auto mr-0 inset-y-0 h-dvh max-h-dvh w-full max-w-[min(100vw,32rem)] bg-white text-ink shadow-pop backdrop:bg-slate-950/40 overscroll-contain text-[13px] [overflow-wrap:anywhere] [--color-brand:#1E6FD9]"
+        className="ml-auto mr-0 inset-y-0 h-dvh max-h-dvh w-full max-w-[min(100vw,32rem)] bg-surface text-ink shadow-pop backdrop:bg-ink/40 overscroll-contain text-[13px] [overflow-wrap:anywhere]"
       >
-        <header className="sticky top-0 z-10 bg-white flex items-center justify-between gap-2 border-b border-line px-5 py-4">
+        <header className="sticky top-0 z-10 bg-surface flex items-center justify-between gap-2 border-b border-line px-5 py-4">
           <div>
             <h2 id="request-heading" className="font-semibold text-lg">
               {pending ? "Review request" : "Request details"}
             </h2>
-            <p className="text-xs text-slate-500 font-mono">{item.id}</p>
+            <p className="text-xs text-muted font-mono">{item.id}</p>
           </div>
           <button className={secondary} aria-label="Close drawer" disabled={busy} onClick={close}>
             <X size={16} />
@@ -113,11 +113,11 @@ export function Drawer({
               <Status value={item.status} />
             </div>
             <p>{item.batch}</p>
-            <p className="text-slate-600">Training program · {item.program || "Not recorded"}</p>
+            <p className="text-ink-soft">Training program · {item.program || "Not recorded"}</p>
           </div>
           <div className="flex justify-between gap-3 flex-wrap">
             <Category kind={item.type} />
-            <span className="text-slate-500">Submitted {stamp(item.requested_at)}</span>
+            <span className="text-muted">Submitted {stamp(item.requested_at)}</span>
           </div>
           <Details item={item} />
           <div className="border-t border-line pt-4">
@@ -128,7 +128,7 @@ export function Drawer({
                 {item.detail.filename || "View proof"}
               </button>
             ) : (
-              <p className="text-slate-500">None attached</p>
+              <p className="text-muted">None attached</p>
             )}
           </div>
           {previous.length > 0 && (
@@ -141,7 +141,7 @@ export function Drawer({
                     <Status value={i.status} />
                   </div>
                   <p>{summary(i)}</p>
-                  <p className="text-slate-500">
+                  <p className="text-muted">
                     {stamp(i.requested_at)} · {i.id}
                   </p>
                   <p>{i.decision_note}</p>
@@ -151,7 +151,7 @@ export function Drawer({
           )}
           {pending && (
             <label className="block font-semibold">
-              Trainer remarks <span className="text-xs font-normal text-slate-500">(required to reject)</span>
+              Trainer remarks <span className="text-xs font-normal text-muted">(required to reject)</span>
               <textarea
                 rows={3}
                 data-testid="deny-note"
@@ -165,7 +165,7 @@ export function Drawer({
               />
             </label>
           )}
-          {cert && pending && <p className="text-slate-600">Review the current proof before approving.</p>}
+          {cert && pending && <p className="text-ink-soft">Review the current proof before approving.</p>}
           {stale && <p role="alert">This request has changed. Close and reopen it to see the latest details.</p>}
           {error && (
             <p role="alert" className="text-danger">
@@ -174,11 +174,11 @@ export function Drawer({
           )}
         </div>
         {pending && (
-          <footer className="sticky bottom-0 bg-white border-t border-line p-4 flex gap-3">
+          <footer className="sticky bottom-0 bg-surface border-t border-line p-4 flex gap-3">
             <button
               disabled={busy || stale}
               data-testid="deny"
-              className={secondary + " flex-1 text-red-700! border-red-200!"}
+              className={secondary + " flex-1 text-danger! border-danger-line!"}
               onClick={() => ask("deny")}
             >
               <X size={16} /> Reject
@@ -218,7 +218,7 @@ export function Drawer({
               Cancel
             </button>
             <button
-              className={primary + (reject ? " bg-red-700!" : "")}
+              className={primary + (reject ? " bg-danger!" : "")}
               disabled={busy || stale}
               data-testid={decision + "-confirm"}
               onClick={submit}

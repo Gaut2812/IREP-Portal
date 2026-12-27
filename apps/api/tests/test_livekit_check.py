@@ -187,3 +187,38 @@ def test_golive_runs_the_livekit_check_only_for_livekit(cloud):
     assert calls == [(settings.PUBLIC_BASE_URL.rstrip("/") + "/api/v1/webhooks/livekit", "turn.college.in")]
     ok, msg = golive_check.check_livekit({}, settings, lambda *a, **k: [("server", True, "")])
     assert not ok and "LIVEKIT_TURN_DOMAIN is not set" in msg
+
+
+LOCAL_HOOK = "http://127.0.0.1:8000/api/v1/webhooks/livekit"
+
+
+def test_local_webhook_is_a_warning_in_development(cloud, capsys):
+    """LiveKit Cloud cannot call this computer: the presence sync covers it, so it is not a failure."""
+    client = transport()
+    assert livekit_check.run(LOCAL_HOOK, "development", client, turn_domain="", verify_tls=certs_ok) == 0
+    out = capsys.readouterr().out
+    assert "warn  webhook:" in out and "cannot call 127.0.0.1" in out and "presence sync" in out
+    assert "ok    presence_sync: on, every" in out
+    assert "1 warning(s)" in out
+
+
+def test_local_webhook_still_fails_outside_development(cloud, capsys):
+    found = dict((n, ok) for n, ok, _ in livekit_check.results(
+        LOCAL_HOOK, "production", transport(), turn_domain="", verify_tls=certs_ok))
+    assert found["webhook"] is True                           # reachable here, but no warning outside development
+    assert livekit_check.is_local(LOCAL_HOOK) and not livekit_check.is_local(WEBHOOK)
+
+
+def test_presence_sync_off_fails(cloud, monkeypatch, capsys):
+    monkeypatch.setattr(settings, "LIVEKIT_PRESENCE_SYNC", False)
+    assert check(transport()) == 1
+    assert "FAIL  presence_sync: LIVEKIT_PRESENCE_SYNC is off" in capsys.readouterr().out
+
+
+def test_default_webhook_url_uses_the_api_in_development(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "http://localhost:3000")
+    assert livekit_check.default_webhook_url() == "http://127.0.0.1:8000" + settings.API_V1_PREFIX + "/webhooks/livekit"
+    monkeypatch.setattr(settings, "ENVIRONMENT", "demo")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://demo.example.in")
+    assert livekit_check.default_webhook_url() == WEBHOOK

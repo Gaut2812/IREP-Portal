@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
+from core.config import settings
 from core.database import SessionLocal
 from core.security import create_access_token
 from main import app
@@ -32,7 +33,10 @@ AIDS = "bat_aids_s5_aids"
 
 
 @pytest.fixture
-def session_factory():
+def session_factory(monkeypatch):
+    # portal join rows count only on the fake adapter; on LiveKit attendance comes from its webhooks
+    # (test_live_attendance.py), so a developer's .env with LIVE_CLASS_ADAPTER=livekit must not change this test
+    monkeypatch.setattr(settings, "LIVE_CLASS_ADAPTER", "fake")
     made = []
 
     def make(start_offset_min: int, minutes: int = 60, batch: str = AIDS, stype: str = "In-lab / Hybrid"):

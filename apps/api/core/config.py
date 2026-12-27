@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     LIVEKIT_WS_URL: str = os.getenv("LIVEKIT_WS_URL", "ws://localhost:7880")        # as students' browsers reach it (wss:// in production)
     LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "devkey")                  # livekit-server --dev defaults
     LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "irep_dev_livekit_secret_not_for_production")
+    # Presence sync: every LIVEKIT_PRESENCE_SYNC_SECONDS the API asks LiveKit who is in each live class and fills in
+    # joins and leaves no webhook brought (a lost webhook; LiveKit Cloud with an API on a developer's computer).
+    LIVEKIT_PRESENCE_SYNC: bool = os.getenv("LIVEKIT_PRESENCE_SYNC", "true").lower() in ("1", "true", "yes")
+    LIVEKIT_PRESENCE_SYNC_SECONDS: int = int(os.getenv("LIVEKIT_PRESENCE_SYNC_SECONDS", "20"))
     # Live-class recording (plan v1.2 PR 6; decisions D4-D6): off unless a person turns it on. The recorder
     # (LiveKit Egress on the media VM) uploads to an S3-compatible bucket with keys from its own config; the API
     # only signs 15-minute playback links. Other files (certificates, reports) stay on STORAGE_ADAPTER.

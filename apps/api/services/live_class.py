@@ -358,6 +358,20 @@ def _register_tick() -> None:
 
     on_tick("live.finalize_due", _sweep)
 
+    synced = {"at": 0.0}
+
+    def _presence(session_factory) -> None:
+        """LiveKit presence sync (services/livekit.sync_presence): fills in joins and leaves no webhook brought."""
+        if time.monotonic() - synced["at"] < settings.LIVEKIT_PRESENCE_SYNC_SECONDS:
+            return
+        synced["at"] = time.monotonic()
+        from services.livekit import sync_presence
+        from services.realtime import publish_sync
+        for sid in sync_presence(session_factory):
+            publish_sync(f"live:{sid}", {"type": "participants", "session_id": sid})
+
+    on_tick("live.presence_sync", _presence)
+
 
 def record_join_event(db: Session, session: SessionItem, user_id: str, event: str, at: datetime.datetime, source: str = "portal") -> JoinEvent:
     je = JoinEvent(id=f"je_{uuid.uuid4().hex[:18]}", college_id=session.college_id, session_id=session.id,

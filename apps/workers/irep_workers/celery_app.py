@@ -28,6 +28,7 @@ app.conf.update(
         "labs-cloud-sweep": {"task": "irep.labs.cloud_sweep", "schedule": 300.0},
         "labs-auto-submit": {"task": "irep.labs.auto_submit", "schedule": 60.0},
         "live-finalize-due": {"task": "irep.live.finalize_due", "schedule": 60.0},
+        "live-presence-sync": {"task": "irep.live.presence_sync", "schedule": float(settings.LIVEKIT_PRESENCE_SYNC_SECONDS)},
         "recording-sweep-stuck": {"task": "irep.recording.sweep_stuck", "schedule": 300.0},
         "recording-expire": {"task": "irep.recording.expire", "schedule": crontab(hour=2, minute=15)},
     },
@@ -110,6 +111,20 @@ def labs_auto_submit() -> dict:
         stopped = settle_live(db)
         db.commit()
         return {"due": n, "stopped": stopped}
+
+
+@app.task(name="irep.live.presence_sync", ignore_result=True)
+def live_presence_sync() -> int:
+    """Every LIVEKIT_PRESENCE_SYNC_SECONDS: ask LiveKit who is in each live class and fill in joins and leaves no
+    webhook brought (services/livekit.sync_presence). Off unless LIVE_CLASS_ADAPTER=livekit and LIVEKIT_PRESENCE_SYNC."""
+    from core.database import SessionLocal
+    from services.livekit import sync_presence
+    from services.realtime import publish_sync
+
+    changed = sync_presence(SessionLocal)
+    for sid in changed:
+        publish_sync(f"live:{sid}", {"type": "participants", "session_id": sid})
+    return len(changed)
 
 
 @app.task(name="irep.live.finalize_due", ignore_result=True)

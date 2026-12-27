@@ -62,8 +62,13 @@ The check prints no secrets. It cannot prove that Cloud signs with the same key:
    seconds (that is the webhook); hand raise, mute and remove work; **End** closes the room for both.
 4. The Cloud dashboard's session list should show a room named `irep-<college>-<session>`.
 
-If attendance never moves but video works, the webhook is failing. See the webhook's delivery log in Cloud.
+If attendance only moves every 20 s or so, the webhook is failing and the presence sync is covering for it
+(`LIVEKIT_PRESENCE_SYNC`, on by default). See the webhook's delivery log in Cloud.
 A 401 there means the signing key is not `LIVEKIT_API_KEY`.
+
+On a developer's computer Cloud cannot call the API at all: `ops/livekit_check.py` then shows the webhook
+as `warn` (not `FAIL`) and attendance comes from the presence sync. If `clock` fails on Windows, run
+`w32tm /resync` from an administrator prompt (webhook signatures allow 60 s, join tokens 10 s).
 
 ## Day before a demo
 

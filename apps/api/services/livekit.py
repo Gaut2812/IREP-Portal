@@ -15,6 +15,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 import time
 from typing import Optional
 
@@ -28,7 +29,10 @@ from core.config import settings
 from models.schema import JoinEvent, LiveMeeting, SessionItem, User
 from services.outbox import emit, handler as outbox_handler
 
+log = logging.getLogger(__name__)
+
 PROVIDER = "livekit"
+WEBHOOK_CLOCK_LEEWAY = 60       # seconds
 PRESENCE_EVENTS = {"participant_joined": "joined", "participant_left": "left",
                    "participant_connection_aborted": "left"}     # aborted: that connection is gone
 STUDENT_SOURCES = ["camera", "microphone"]
@@ -101,8 +105,9 @@ def verify_webhook(body: bytes, authorization: Optional[str]) -> bool:
         return False
     token = authorization[7:] if authorization.lower().startswith("bearer ") else authorization
     try:
+        # 60 s for clock drift between the media server and the API, the leeway livekit-server allows our tokens
         claims = jwt.decode(token, settings.LIVEKIT_API_SECRET, algorithms=["HS256"],
-                            options={"verify_aud": False, "verify_sub": False})
+                            options={"verify_aud": False, "verify_sub": False, "leeway": WEBHOOK_CLOCK_LEEWAY})
     except JWTError:
         return False
     if claims.get("iss") != settings.LIVEKIT_API_KEY:
@@ -150,6 +155,8 @@ def handle_webhook(db: Session, payload: dict) -> dict:
         if ext_id and db.execute(select(JoinEvent.id).where(JoinEvent.external_id == ext_id)).first():
             return {"session_id": s.id, "event": event, "applied": False}      # retry of an event we already have
         kind = PRESENCE_EVENTS[event]
+        if conn and _has_event(db, s.id, conn, kind):
+            return {"session_id": s.id, "event": event, "applied": False}      # the presence sync wrote it already
         if kind == "joined" and not m.started_at:
             m.started_at = at
         kick = []
@@ -182,8 +189,117 @@ def handle_webhook(db: Session, payload: dict) -> dict:
     return {"session_id": s.id, "event": event, "applied": False}
 
 
+def _has_event(db: Session, session_id: str, conn: str, kind: str) -> bool:
+    return db.execute(select(JoinEvent.id).where(JoinEvent.session_id == session_id, JoinEvent.participant_sid == conn,
+                                                 JoinEvent.event == kind, JoinEvent.source == PROVIDER)).first() is not None
+
+
 # ---------------------------------------------------------------------------
-# RoomService (called only from outbox handlers)
+# Presence sync: ListParticipants for each live class, as a safety net for webhooks
+# ---------------------------------------------------------------------------
+
+GONE_STATES = ("DISCONNECTED", 3)
+
+
+def _joined_at(participant: dict, now: datetime.datetime) -> datetime.datetime:
+    """LiveKit's own join time (Twirp JSON sends int64 as strings), campus-local naive like webhook times."""
+    try:
+        if participant.get("joinedAtMs"):
+            return datetime.datetime.fromtimestamp(int(participant["joinedAtMs"]) / 1000).replace(microsecond=0)
+        return datetime.datetime.fromtimestamp(int(participant["joinedAt"]))
+    except (KeyError, TypeError, ValueError):
+        return now
+
+
+def _sync_row(s: SessionItem, user_id: str, conn: str, kind: str, at: datetime.datetime) -> JoinEvent:
+    key = f"sync:{conn}:{kind}"[:64]          # unique external_id: two sync runs can never both write it
+    return JoinEvent(id=f"je_lk_{hashlib.sha1(key.encode()).hexdigest()[:24]}", college_id=s.college_id, session_id=s.id,
+                     user_id=user_id, event=kind, at=at, source=PROVIDER, external_id=key, participant_sid=conn)
+
+
+def apply_presence(db: Session, meeting_id: str, participants: list, now: datetime.datetime) -> dict:
+    """Bring one class's join events in line with LiveKit's participant list. Each connection (sid) gets at most
+    one "joined" and one "left", whichever of the webhook and this sync writes it first. Returns
+    {"session_id", "changed", "kick"}; "kick" holds remove events to run after commit."""
+    from services.live_class import class_member
+
+    out = {"session_id": None, "changed": False, "kick": []}
+    m = db.get(LiveMeeting, meeting_id)
+    if m is None or m.provider != PROVIDER or m.ended_at or m.finalized:
+        return out
+    s = db.execute(select(SessionItem).where(SessionItem.id == m.session_id,
+                                             SessionItem.college_id == m.college_id)).scalar_one_or_none()
+    if s is None:
+        return out
+    out["session_id"] = s.id
+    present = {(p.get("sid") or "")[:64]: p for p in participants
+               if p.get("sid") and p.get("state") not in GONE_STATES}
+    rows = db.execute(select(JoinEvent.participant_sid, JoinEvent.event, JoinEvent.user_id).where(
+        JoinEvent.session_id == s.id, JoinEvent.source == PROVIDER, JoinEvent.participant_sid.is_not(None))).all()
+    seen: dict = {}
+    for conn, kind, user_id in rows:
+        seen.setdefault(conn, {"kinds": set(), "user_id": user_id})["kinds"].add(kind)
+    removed = set(m.removed_user_ids or [])
+
+    for conn, p in present.items():
+        if conn in seen:
+            continue                                        # this connection is already recorded
+        user = class_member(db, s, p.get("identity") or "")
+        if user is None:
+            continue                                        # not a member of this class (or the recorder)
+        at = _joined_at(p, now)
+        db.add(_sync_row(s, user.id, conn, "joined", at))
+        if not m.started_at:
+            m.started_at = at
+        if user.id in removed:
+            out["kick"].append(queue_moderation(db, s, m, user.id, "remove").id)   # joined with a token from before the removal
+        out["changed"] = True
+    for conn, info in seen.items():
+        if "joined" in info["kinds"] and "left" not in info["kinds"] and conn not in present:
+            db.add(_sync_row(s, info["user_id"], conn, "left", now))
+            out["changed"] = True
+    if out["changed"]:
+        try:
+            db.flush()
+        except IntegrityError:                              # another sync run wrote the same rows first
+            db.rollback()
+            return {"session_id": s.id, "changed": False, "kick": []}
+    return out
+
+
+def sync_presence(session_factory, now: Optional[datetime.datetime] = None) -> list:
+    """One round for every live LiveKit class; returns the session ids whose presence changed. LiveKit is called
+    with no database transaction open, and an error skips that class for this round: an unreachable server is
+    not an empty room."""
+    if settings.LIVE_CLASS_ADAPTER != PROVIDER or not settings.LIVEKIT_PRESENCE_SYNC:
+        return []
+    with session_factory() as db:
+        rooms = [(m.id, m.external_meeting_id) for m in db.execute(select(LiveMeeting).where(
+            LiveMeeting.provider == PROVIDER, LiveMeeting.started_at.is_not(None), LiveMeeting.ended_at.is_(None),
+            LiveMeeting.finalized.is_not(True))).scalars()]
+    if not rooms:
+        return []
+    from services.outbox import kick
+    svc, changed = get_room_service(), []
+    for meeting_id, room in rooms:
+        try:
+            listing = svc.call("ListParticipants", room, {"room": room})
+        except (LiveKitError, httpx.HTTPError) as e:
+            log.warning("presence sync: %s skipped (%s)", room, type(e).__name__)
+            continue
+        participants = [] if listing.get("not_found") else listing.get("participants") or []
+        with session_factory() as db:
+            result = apply_presence(db, meeting_id, participants, now or datetime.datetime.now())
+            db.commit()
+        for event_id in result["kick"]:
+            kick(event_id)
+        if result["changed"]:
+            changed.append(result["session_id"])
+    return changed
+
+
+# ---------------------------------------------------------------------------
+# RoomService (called from outbox handlers and the presence sync, never inside a request)
 # ---------------------------------------------------------------------------
 
 class RoomService:

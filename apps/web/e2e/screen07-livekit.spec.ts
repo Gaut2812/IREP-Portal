@@ -7,6 +7,8 @@ import { loginAs } from "./helpers/auth";
  * LIVE_CLASS_ADAPTER=livekit, then LIVEKIT_E2E=1. The default suite stays on the fake adapter.
  * The isolated server provides a fresh session without a meeting. For a separately
  * hosted test API, select a new class using LIVEKIT_E2E_SESSION.
+ * LiveKit Cloud with an API on this computer: Cloud cannot reach the API's webhook, so presence comes from the
+ * presence sync (ListParticipants every LIVEKIT_PRESENCE_SYNC_SECONDS, 20 s by default); the waits below allow it.
  */
 const isolated = !!process.env.CI || process.env.PLAYWRIGHT_ISOLATED_SERVERS === "1";
 const SESSION = process.env.LIVEKIT_E2E_SESSION || (isolated ? "pw_attendance" : "sess_thu_rag");
@@ -45,8 +47,8 @@ test.describe("Screen 07 on LiveKit", () => {
       await expect(student.page.getByTestId("lk-audio-only")).toHaveAttribute("aria-label", "Audio only (saves data)");
       await expect(student.page.getByTestId("lk-screen")).toBeDisabled();             // not granted yet
 
-      // LiveKit's participant_joined webhook marks her in the room (attendance source)
-      await expect(student.page.getByTestId("auto-attendance")).toContainText("Joined", { timeout: 20_000 });
+      // LiveKit's participant_joined webhook (or the presence sync) marks her in the room (attendance source)
+      await expect(student.page.getByTestId("auto-attendance")).toContainText("Joined", { timeout: 45_000 });
 
       // trainer sees her tile; raise hand reaches the trainer
       const tile = trainer.page.locator('[data-testid="lk-tile"][data-identity="usr_priya_01"]');
@@ -58,8 +60,8 @@ test.describe("Screen 07 on LiveKit", () => {
       await expect(tile.getByTestId("lk-tile-hand")).toBeVisible({ timeout: 10_000 });
       await expect(trainer.page.getByTestId("hands-queue").locator("[data-testid^='lower-']")).toHaveCount(1);
 
-      // spotlight puts her on the main view for everyone
-      await trainer.page.getByTestId(`spotlight-usr_priya_01`).click();
+      // spotlight puts her on the main view for everyone (the trainer's "In class" list comes from LiveKit presence)
+      await trainer.page.getByTestId(`spotlight-usr_priya_01`).click({ timeout: 45_000 });
       await expect(student.page.getByTestId("lk-main")).toHaveAttribute("data-identity", "usr_priya_01", { timeout: 10_000 });
       await trainer.page.getByTestId(`spotlight-usr_priya_01`).click();               // clear it again
       await expect(student.page.getByTestId("lk-main")).toHaveAttribute("data-identity", "usr_arun_01", { timeout: 10_000 });

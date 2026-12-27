@@ -23,7 +23,15 @@ deployed yet**: the media node, TURN and the firewall rules below need a person'
    the old connection's late "left". Only members of the class count (`live_class.class_member`):
    students of its batch, also in shared-program classes, and its trainers. `room_finished` after
    the scheduled end finalizes attendance (75% rule). Retries are deduplicated by the webhook id;
-   the handler runs off the event loop (LiveKit gives up after 10 s).
+   the handler runs off the event loop (LiveKit gives up after 10 s). Webhook signatures allow 60 s of
+   clock difference (`livekit.WEBHOOK_CLOCK_LEEWAY`).
+   **Presence sync** (`livekit.sync_presence`, Celery beat `irep.live.presence_sync`; the API's outbox
+   thread in development): every `LIVEKIT_PRESENCE_SYNC_SECONDS` (20) it reads `ListParticipants` for
+   each live room and writes the joins and leaves no webhook brought (a lost webhook, or LiveKit Cloud
+   calling an API on a developer's computer). Rows are keyed by connection, so a later webhook for the
+   same join is not counted twice. A leave the sync notices is stamped when it notices it (at most one
+   interval late). LiveKit calls happen with no database session open; if LiveKit is down the round is
+   skipped. Turn off with `LIVEKIT_PRESENCE_SYNC=false`.
 3. A sweep (`live_class.finalize_due`, Celery beat `irep.live.finalize_due` every 60 s; the API's
    outbox thread in development) finalizes classes nobody ended: empty after the scheduled end,
    ended at the last "left"; still occupied 30 minutes after it, the room is closed. Audited as

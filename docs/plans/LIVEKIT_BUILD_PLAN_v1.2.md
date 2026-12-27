@@ -580,3 +580,22 @@ No later PR may add a failure to this list.
 - Join tokens stay at 10 minutes and never outlive an interview.
 - Trainer pages: SIBI's versions were taken (they carry new features and API shapes); the Fernly shell, theme
   and settings stay. The Fernly page layouts from commit 295953e can be re-applied on top.
+
+## 18. Presence sync (2026-12-27)
+
+- Found while checking the demo on LiveKit Cloud: Cloud cannot call an API on a developer's computer, so no
+  join reached attendance, the trainer's "In class" list stayed empty and spotlight had no one to pick.
+  A lost webhook in production would do the same to one student.
+- `livekit.sync_presence` (every `LIVEKIT_PRESENCE_SYNC_SECONDS`, default 20; beat `irep.live.presence_sync`,
+  outbox tick `live.presence_sync` in development) compares `ListParticipants` with the open connections and
+  writes the missing "joined" (LiveKit's `joinedAt`) and "left" (when noticed) rows, source `livekit`,
+  keyed by `participant_sid`. Webhooks for a connection the sync already wrote are ignored, and the other way
+  round. Removed students are removed again (one `moderate` event per new connection). Ended or finalized
+  classes and other adapters are not asked; LiveKit errors skip the round.
+- Webhook verification allows 60 s of clock difference (this PC was 17 s ahead). Needs a person's review
+  (auth-adjacent), as does the new Celery beat entry.
+- `ops/livekit_check.py`: in development the default webhook address is the API (`127.0.0.1:8000`, not
+  `PUBLIC_BASE_URL`, which is the web app), a localhost webhook is `warn`, a new `presence_sync` line fails
+  when the sync is off, and the clock hint covers Windows.
+- The real-media spec (`LIVEKIT_E2E=1`) no longer skips attendance and spotlight on Cloud
+  (`LIVEKIT_E2E_NO_WEBHOOKS` is gone); tests: `tests/test_live_presence_sync.py`.

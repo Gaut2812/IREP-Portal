@@ -13,7 +13,12 @@ Each line says what it proves:
                render-config.sh writes it into both keys: and webhook.api_key (infra/livekit/prod)
   5. certificates  valid certificates for the LIVEKIT_URL name and, with --turn-domain, the TURN name (media server
                for real classes; LiveKit Cloud has no TURN name of ours)
-  6. clock     the media server's clock is within 5 s of this one (tokens and webhooks carry expiry times)
+  6. clock     the media server's clock is within 5 s of this one (tokens and webhooks carry expiry times;
+               both sides allow 60 s, so 5 s is an early warning)
+  7. presence_sync  LIVEKIT_PRESENCE_SYNC is on: joins and leaves no webhook brought are filled in from
+               ListParticipants every LIVEKIT_PRESENCE_SYNC_SECONDS
+In development a webhook address on this computer (localhost) is a warning, not a failure: LiveKit Cloud cannot
+call it, and the presence sync records who is in class instead (up to LIVEKIT_PRESENCE_SYNC_SECONDS late).
 Nothing secret is printed. ops/golive_check.py runs these when LIVE_CLASS_ADAPTER=livekit.
 """
 import argparse
@@ -48,8 +53,32 @@ HINTS = {
                    "run it inside the API container (docker compose run --rm api python ops/livekit_check.py)",
     "certificates": "DNS A records for both names -> the media VM, ports 80/443 open in both firewalls, "
                     "then docker compose logs caddy on the media VM",
-    "clock": "sudo timedatectl set-ntp true on both servers",
+    "clock": "Linux: sudo timedatectl set-ntp true on both servers; Windows (development): w32tm /resync in an "
+             "administrator prompt, or Settings > Time > Sync now",
+    "presence_sync": "set LIVEKIT_PRESENCE_SYNC=true (the default) so a lost webhook does not cost a student attendance",
 }
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+WARN = "warn"            # works here, but not as a real class needs it (development only)
+
+
+def is_local(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in LOCAL_HOSTS or host.endswith(".localhost")
+
+
+def default_webhook_url() -> str:
+    """The webhook address LiveKit should call. On the demo and production servers the API is served on
+    PUBLIC_BASE_URL; in development PUBLIC_BASE_URL is the web app (:3000), so use the API itself."""
+    base = settings.PUBLIC_BASE_URL.rstrip("/")
+    if settings.ENVIRONMENT == "development" and is_local(base):
+        base = "http://127.0.0.1:8000"
+    return base + settings.API_V1_PREFIX + "/webhooks/livekit"
+
+
+def check_presence_sync() -> str:
+    if not settings.LIVEKIT_PRESENCE_SYNC:
+        raise CheckFailed("LIVEKIT_PRESENCE_SYNC is off")
+    return f"on, every {settings.LIVEKIT_PRESENCE_SYNC_SECONDS} s"
 MAX_CLOCK_SKEW = 5.0
 
 
@@ -169,6 +198,7 @@ def results(webhook_url: str, environment: str = settings.ENVIRONMENT, client: O
         ("webhook_key", lambda: check_webhook_key(http, webhook_url)),
         ("certificates", lambda: check_certificates(turn_domain, verify_tls or tls_ok)),
         ("clock", lambda: check_clock(seen)),
+        ("presence_sync", check_presence_sync),
     ]
     out = []
     for name, check in checks:
@@ -177,6 +207,10 @@ def results(webhook_url: str, environment: str = settings.ENVIRONMENT, client: O
             continue
         try:
             note = check()
+            if name == "webhook" and environment == "development" and is_local(webhook_url):
+                out.append((name, WARN, f"{note}, but LiveKit Cloud cannot call {urlparse(webhook_url).hostname}: "
+                                        "the presence sync records who is in class instead"))
+                continue
             out.append((name, True, note or ""))
         except CheckFailed as e:
             out.append((name, False, f"{e} -> {HINTS[name]}"))
@@ -189,20 +223,26 @@ def run(webhook_url: str, environment: str = settings.ENVIRONMENT, client: Optio
         turn_domain: str = "", verify_tls: Optional[Callable[[str], None]] = None) -> int:
     found = results(webhook_url, environment, client, turn_domain, verify_tls)
     for name, ok, msg in found:
-        if ok:
+        if ok == WARN:
+            print(f"warn  {name}: {msg}")
+        elif ok:
             print(f"ok    {name}" + (f": {msg}" if msg else ""))
         else:
             text, _, hint = msg.partition(" -> ")
             print(f"FAIL  {name}: {text}" + (f"\n      -> {hint}" if hint else ""))
     failed = sum(1 for _, ok, _ in found if not ok)
-    print("all checks passed: join a test class from two devices" if not failed else f"{failed} check(s) failed")
+    warned = sum(1 for _, ok, _ in found if ok == WARN)
+    print(f"{failed} check(s) failed" if failed else
+          f"all checks passed ({warned} warning(s)): join a test class from two devices" if warned else
+          "all checks passed: join a test class from two devices")
     return 1 if failed else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--webhook-url",
-                    default=settings.PUBLIC_BASE_URL.rstrip("/") + settings.API_V1_PREFIX + "/webhooks/livekit")
+    ap.add_argument("--webhook-url", default=default_webhook_url(),
+                    help="the address set in LiveKit Cloud > Settings > Webhooks (default: PUBLIC_BASE_URL, or this "
+                         "computer's API on :8000 in development)")
     ap.add_argument("--turn-domain", default="", help="the media server's TURN name (turn.<domain>), to check its certificate")
     args = ap.parse_args()
     return run(args.webhook_url, turn_domain=args.turn_domain)
